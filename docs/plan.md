@@ -468,6 +468,7 @@ The crates come from the `soksem` Appendix D table, which was measured on 2026-1
 | `serde-rs/serde`, `serde-rs/json` | Serialization |
 | `askama-rs/askama` | HTML templates |
 | `RustCrypto/AEADs` | `aes-gcm` for sealed inputs |
+| `RustCrypto/hashes` | `sha2` for participant token hashes. Measured 2026-12-11: 2,454 stars, last push 2026-12-10, crate license MIT OR Apache-2.0 (GitHub reports none at the repository root). Added in V3. |
 | `rust-random/rand` | Tokens and room keys |
 | `clap-rs/clap` | `verify` subcommands |
 | `time-rs/time`, `uuid-rs/uuid` | Times and ids |

@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use engine::{PercentileTable, SegmentKey, Sex, TableError, Won};
+use engine::{MAX_AMOUNT, PercentileTable, SegmentKey, Sex, TableError, Won};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -319,7 +319,8 @@ impl Inputs {
                 .parse::<i64>()
                 .ok()
                 .and_then(|n| n.checked_mul(layout.amount_unit_won))
-                .ok_or_else(|| bad(col_net, "is not a whole amount"))?;
+                .filter(|won| won.abs() <= MAX_AMOUNT)
+                .ok_or_else(|| bad(col_net, "is not a whole amount within ±1조 won"))?;
             let weight = parse_weight(cell(col_weight))
                 .ok_or_else(|| bad(col_weight, "is not a positive weight"))?;
             let size = cell(col_size)

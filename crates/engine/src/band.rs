@@ -68,6 +68,11 @@ const fn narrowest(edges: &[i64]) -> i64 {
 /// The narrowest bounded won band the shared report shows.
 pub const NARROWEST_MONEY_BAND: Won = Won(narrowest(&SAVINGS_EDGES));
 
+/// The narrowest bounded tier a couple segment may have. The shared report names the tier,
+/// so a partner who knows their own net assets learns the other's within one tier width.
+/// A table with a narrower STABLE or PRIME tier is refused when it is built or loaded.
+pub const NARROWEST_NET_ASSET_TIER: Won = Won(10_000_000);
+
 // The take-home bound holds by construction only while every per-partner flow band,
 // including the bottom one [0, first edge), is at least as wide as the narrowest shared band.
 const _: () = assert!(narrowest(&FLOW_EDGES) >= NARROWEST_MONEY_BAND.0);

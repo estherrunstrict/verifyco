@@ -7,7 +7,7 @@ mod report;
 mod table;
 mod types;
 
-pub use band::{MoneyBand, NARROWEST_MONEY_BAND, PercentBand};
+pub use band::{MoneyBand, NARROWEST_MONEY_BAND, NARROWEST_NET_ASSET_TIER, PercentBand};
 pub use report::{private_result, shared_report};
 pub use table::{MissingSegment, PercentileTable, SegmentKey, TableError};
 pub use types::{

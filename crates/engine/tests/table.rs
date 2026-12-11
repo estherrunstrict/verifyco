@@ -1,6 +1,6 @@
 //! Building a table directly: the same checks as deserializing, plus the tier-width rule.
 
-use engine::{NARROWEST_MONEY_BAND, PercentileTable, SegmentKey, TableError, Tier, Won};
+use engine::{NARROWEST_NET_ASSET_TIER, PercentileTable, SegmentKey, TableError, Tier, Won};
 
 const TABLE: &str = include_str!("../../../fixtures/mdis/synthetic-table.json");
 
@@ -44,7 +44,7 @@ fn new_rebuilds_the_committed_table() {
 }
 
 #[test]
-fn a_couple_tier_narrower_than_the_narrowest_band_is_refused() {
+fn a_couple_tier_narrower_than_the_minimum_is_refused() {
     assert!(new(vec![(couple(), cutoffs(10_000_000, false))]).is_ok());
     let err = new(vec![(couple(), cutoffs(10_000_000, true))]).unwrap_err();
     assert_eq!(
@@ -55,10 +55,15 @@ fn a_couple_tier_narrower_than_the_narrowest_band_is_refused() {
             width: 0,
         }
     );
-    // PRIME spans percentiles 70 to 90: 20 steps.
-    let step = NARROWEST_MONEY_BAND.0 / 20 - 1;
+    // PRIME spans percentiles 70 to 90: 20 steps. Exactly the minimum passes; one won less fails.
+    let step = NARROWEST_NET_ASSET_TIER.0 / 20;
+    assert!(new(vec![(couple(), cutoffs(step, false))]).is_ok());
+    let mut short = cutoffs(step, false);
+    for c in &mut short[89..] {
+        c.0 -= 1;
+    }
     assert!(matches!(
-        new(vec![(couple(), cutoffs(step, false))]),
+        new(vec![(couple(), short)]),
         Err(TableError::NarrowTier {
             tier: Tier::Prime,
             ..

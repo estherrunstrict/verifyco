@@ -23,7 +23,7 @@ Run these steps once a year, after MDIS publishes the new microdata.
 4. Write `mdis/<year>/published.toml` from the KOSIS release: the mean net assets in 만원, and the shares of households below ₩300M and at or above ₩1B in basis points. Give each figure its KOSIS table id, the date you read it, and a tolerance.
 5. Run `verify table check mdis/<year>/microdata.csv --layout mdis/<year>/layout.toml`. It compares the weighted figures with `published.toml` beside the layout and exits non-zero on any miss. Fix the layout, not the figures, until it passes.
 6. Run `verify table build mdis/<year>/microdata.csv --layout mdis/<year>/layout.toml --out mdis/<year>/table.json`. The build runs the same check first and writes nothing when it fails.
-7. Read the thin-segment warnings (segments with fewer than 30 sample households). If many segments are thin, widen the age bands in the layout to 10 years and build again.
+7. Read the thin-segment warnings (segments with fewer than 30 sample households). If many segments are thin, or the build refuses a narrow couple tier, widen the age bands in the layout to 10 years and build again. The check covers all households, so it does not catch a wrong sex code or household-size column: compare the segment sample counts with the survey documentation.
 8. Point `TABLE_PATH` at the new table. Every report prints its source line with the survey year and the reference date.
 9. Keep the table local until the approval gate clears. After that, release it as the operator decides.
 
@@ -32,7 +32,7 @@ Run these steps once a year, after MDIS publishes the new microdata.
 - **Weights.** Each household counts with its survey weight. The k-th cutoff is the smallest net-asset value at which the cumulative weight reaches k% of the segment's total. Weights and amounts are integers throughout, so the same inputs always give the same bytes.
 - **Segments.** Single-person households by sex and age band, and two-person households by age band. Age is the survey year minus the birth year. For a two-person household the older of the two members sets the age band, as the engine does for a couple. The layout's `spouse_birth_year` column names the second member; without it, the householder's year is used.
 - **Other households** (three or more people, or ages outside every band) count toward the published figures but fall in no segment.
-- **Tier width.** A couple segment whose STABLE or PRIME tier is narrower than the narrowest band the report shows is refused, because the tier would then reveal the other partner's net assets almost exactly.
+- **Tier width.** A couple segment whose STABLE or PRIME tier is narrower than ₩10M is refused, when the table is built and when it is loaded, because the shared tier would then reveal the other partner's net assets almost exactly. Thin couple segments are the usual cause.
 - `verify table check` and `verify table build` also print the weighted median over all households. It is not a table segment.
 
 ## The 2026 survey, for reference only

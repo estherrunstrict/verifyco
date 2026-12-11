@@ -126,15 +126,15 @@ impl From<PercentileTable> for RawTable {
     }
 }
 
-/// The shared report names a couple's tier, so a bounded tier narrower than the narrowest
-/// band the report shows would tell one partner the other's net assets almost exactly.
-/// `no_inversion` measures spans against the tier width and cannot catch a narrow tier.
+/// The shared report names a couple's tier, so a narrow bounded tier would tell one partner
+/// the other's net assets almost exactly. `no_inversion` measures spans against the tier
+/// width and cannot catch a narrow tier, so the table refuses one.
 fn check_tier_widths(segment: SegmentKey, cutoffs: &[Won]) -> Result<(), TableError> {
     let at = |p: u8| cutoffs[usize::from(p) - 1].0;
     for pair in TIER_FLOORS.windows(2) {
         let ((_, top), (tier, floor)) = (pair[0], pair[1]);
-        let width = at(top) - at(floor);
-        if width < band::NARROWEST_MONEY_BAND.0 {
+        let width = at(top).saturating_sub(at(floor));
+        if width < band::NARROWEST_NET_ASSET_TIER.0 {
             return Err(TableError::NarrowTier {
                 segment,
                 tier,
@@ -368,8 +368,8 @@ impl fmt::Display for TableError {
                 width,
             } => write!(
                 f,
-                "{segment}: the {tier:?} tier is {width} won wide, under the narrowest report band {}",
-                band::NARROWEST_MONEY_BAND.0
+                "{segment}: the {tier:?} tier is {width} won wide, under the minimum {}",
+                band::NARROWEST_NET_ASSET_TIER.0
             ),
         }
     }

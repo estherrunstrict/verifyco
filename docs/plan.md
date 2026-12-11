@@ -4,13 +4,13 @@ Phase 0 ships a free couple calculator. Each partner types their own numbers. Bo
 The point of phase 0 is one measurement, the share of invited partners who join within 7 days. 간편인증, payment, and the Clean Pass wait for phase 1.
 The rule the program holds is that no partner's raw numbers outlive the request that computes the report, and no shared figure lets one partner work out the other's numbers.
 The app is Rust, built in a new repository, with modules copied from `/Volumes/ORICO/soksem` where the brief says so.
-The PRs are V0, V1, V2, V3, V4, V5, in that order. `docs/brief.md` is the product brief.
+The PRs are V0, V1, V2, V3, V4, V5, in that order, then V6, which the operator added on 2026-12-11. `docs/brief.md` is the product brief.
 
 ## How to read this
 
 One box is one unit of work. Every box names the evidence that checks it. A nested box is a sub-step of the box above it. Check a box only when its evidence exists, a file, a log line, a screenshot, a test run, or a SHA. The body is a how-to. The appendices explain and record.
 
-The program runs `~/.claude/skills/poteto-mode/playbooks/autopilot-stack.md`. The operator lands every PR. V4 and V5 change an interaction and stop at merge-ready for the operator's review.
+The program runs `~/.claude/skills/poteto-mode/playbooks/autopilot-stack.md`. The operator lands every PR. V4, V5, and V6 change an interaction and stop at merge-ready for the operator's review.
 
 Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
@@ -43,11 +43,13 @@ Tests alone are not sufficient verification. A PR is verified only when its unit
   - [ ] V2 after V1.
   - [ ] V4 after V2 and V3. Base V4 on V3 and merge the V2 branch into the stack below it first.
   - [ ] V5 after V4.
+  - [ ] V6 after V5. It branches from `main` after V5 merged.
 - [ ] Hold the file boundaries.
   - [ ] V1 and V2 touch only `crates/engine/**`, `fixtures/engine/**`, `fixtures/mdis/**`, `tables/**`, and `crates/app/src/cli/**`. `crates/engine/Cargo.toml` lists no dependency other than `serde`, so the engine cannot reach the database or the network.
   - [ ] V3 touches only `crates/app/src/rooms/**`, `crates/app/src/cli/**`, and `migrations/**`.
   - [ ] V4 and V5 do not change `crates/engine/**` or `crates/app/src/rooms/state.rs`.
-- [ ] Hold the review gate. V4 and V5 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
+  - [ ] V6 touches only the engine table, types, and report code and its tests, `crates/app/src/table/**`, `crates/app/src/cli/table.rs`, `crates/app/src/http/room.rs`, `crates/app/templates/**`, `crates/app/tests/**`, `tables/**`, and `docs/**`. It does not change `crates/app/src/rooms/**` or `migrations/**`.
+- [ ] Hold the review gate. V4, V5, and V6 change an interaction. They wait for the operator's review in chat with screenshots and a video before merge.
 
 ### PR mechanics, for every PR
 
@@ -425,6 +427,69 @@ Each live lane runs in its own git worktree at the PR head, with its own Postgre
 - [ ] Rebased onto its parent branch after the verdict, patch-id unchanged.
 - [ ] The root appends V5 to the stack and the operator lands it bottom-up.
 
+## Build the table from published KOSIS figures (V6)
+
+**Depends on.** V5. The operator added this PR on 2026-12-11 as design D2. It branches from `main` after V5 merged.
+
+**Files.**
+
+- [ ] Create `tables/published/2026.toml`. It holds the published 2026 figures, each with its KOSIS table id or release table, URL, and read date.
+- [ ] Create `crates/app/src/table/published.rs`, `crates/app/tests/table_published.rs`, and `tables/kosis-2026.json`, the table built from the TOML.
+- [ ] Edit `crates/engine/src/table.rs`, `crates/engine/src/types.rs`, `crates/engine/src/report.rs`, `crates/app/src/cli/table.rs`, `crates/app/src/http/room.rs`, `crates/app/templates/private.html`, and `crates/app/templates/report.html`.
+- [ ] Edit `tables/README.md` and `docs/brief.md`.
+
+**Build.**
+
+- [ ] `PercentileTable` gains a `method` field, `microdata` or `published-scaled`. A table without the field is `microdata`, and a `microdata` table writes no field, so `fixtures/mdis/synthetic-table.json` stays valid byte for byte.
+- [ ] `PrivateResult` and `SharedReport` carry the table's method. For `published-scaled`, `private_result` rounds the percentile down to a multiple of 5, so the private page shows 상위 5, 10, 15 and so on.
+- [ ] `verify table published <toml> --out <json>` builds the national curve. It interpolates the CDF linearly through the P10 to P90 boundaries and the bracket shares. Above P90 it fits a Pareto tail to the top-decile mean. It writes 99 cutoffs per segment in whole 만원.
+- [ ] Each segment curve is `a + b * Q(p)`, with `a` and `b` solved so that the segment's published median and mean hold exactly on the curve. The 1인 curve fills the single-person segments for both sexes and all ages. The couple segments are the householder age bands 29세 이하, 30대, 40대, 50대, and 60세 이상, chosen by the older partner's age.
+- [ ] The command writes nothing when the curve misses the published mean or a quintile mean by more than the tolerance in the TOML, when the knots are out of order, when a segment's `b` is not positive, or when a couple tier is narrower than ₩10M.
+- [ ] For a `published-scaled` table, the private page says 1인 가구 중 with no sex or age. The shared report says 가구주 30대 가구 중, shows 추정(공표통계 기반), and prints a Korean source line with the six-part KOSIS attribution. It never shows a single-person percentile.
+- [ ] `tables/README.md` and `docs/brief.md` describe both table paths and name the 통계데이터센터 custom table (₩150,000 per table, commercial use UNCONFIRMED) as the upgrade.
+
+**You see.**
+
+- [ ] `cargo run -q -- table published tables/published/2026.toml --out /tmp/k.json` prints `check passed`, the mean and quintile means beside the published values, the tail exponent, P95, and P99, and writes a file equal to `tables/kosis-2026.json`.
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `crates/app/tests/table_published.rs` rebuilds `tables/kosis-2026.json` byte for byte, checks each segment's median against its published value, and checks that a mean miss beyond the tolerance writes no file. Run `scripts/check.sh`.
+- [ ] `crates/engine/tests/no_inversion.rs` runs the reverse-calculation property on `tables/kosis-2026.json` as well as on the synthetic table. `crates/app/tests/room_http.rs` checks the published wording on both pages.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on `opus` at the PR head, per the boot recipe. Lanes 3, 4, 5, and 6 use `TABLE_PATH=tables/kosis-2026.json`, which holds published figures only.
+
+- [ ] Lane 1. Regression lane against trunk. Trunk has no `table published` command. Record that, then build the table at the head. Save `v6-l1-build.txt`. Pass when the output prints `check passed` and the file equals `tables/kosis-2026.json`.
+- [ ] Lane 2. Raise the mean in a copy of the TOML by more than its tolerance. Save `v6-l2-mean-miss.txt`. Pass when the command exits non-zero, prints the expected and actual mean, and writes no file.
+- [ ] Lane 3. Run the two-page flow with the published table, partner A born 1994. Save `v6-l3-private.png`. Pass when A's private page says 1인 가구 중, names no sex or age, and shows a multiple of 5.
+- [ ] Lane 4. Open the shared report of that room with both partners born in the 1990s. Save `v6-l4-report.png`. Pass when it says 가구주 30대 가구 중, shows 추정(공표통계 기반) and the six-part source line, and the word 부부 does not appear.
+- [ ] Lane 5. Read the page source and network log of the shared report from lane 4. Save `v6-l5-source.txt`. Pass when no single-person percentile and no input amount appears.
+- [ ] Lane 6. Run `verify engine` with the published table for a partner whose net assets equal the 1인 median, 8,100만원. Save `v6-l6-median.txt`. Pass when the private percentile is 50.
+- [ ] Lane 7. Run the flow with the synthetic table. Save `v6-l7-synthetic.png`. Pass when the pages keep the V4 wording with sex, age, and 부부 가구, and show no 추정(공표통계 기반) line.
+- [ ] Lane 8. Set the 29세 이하 mean in a copy of the TOML to its median plus 100만원. Save `v6-l8-narrow.txt`. Pass when the command refuses, names the narrow tier, and writes no file.
+- [ ] Lane 9. Swap two decile boundaries in a copy of the TOML. Save `v6-l9-knots.txt`. Pass when the command refuses and names the knot out of order.
+- [ ] Lane 10. Run `cargo nextest run -p engine no_inversion --no-capture`. Save `v6-l10-inversion.txt`. Pass when the property passes on both tables and the output prints the seed and the number of couples.
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. The wall time of `verify table published`, and the p95 of `verify bench engine` with each table.
+- [ ] Probe. Run the release build of `verify table published` 3 times. Run `verify bench engine` at trunk and at the head.
+- [ ] Baseline. Record first that trunk has no published command, then record trunk's engine p95.
+- [ ] Rule. Fail when the build median exceeds 1 second or the engine p95 exceeds 1 ms.
+
+**Review gate.** The operator reviews before merge, because the private page and the shared report change.
+
+- [ ] Take screenshots of the private result and the shared report at 390 px with the published table. Save them under `/Volumes/ORICO/.verifyco-build/swarm-v6/review/` and copy them into `docs/media/v6-review-private.png` and `docs/media/v6-review-report.png`.
+- [ ] Record a short video of the flow with the published table. Save it as `docs/media/v6-review.mp4`.
+- [ ] Post the screenshots and the video to the operator. Stop at merge-ready. Wait for the operator's go.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA.
+- [ ] Review comments triaged per `~/.claude/skills/poteto-mode/references/bugbot-triage.md`.
+- [ ] Rebased onto current trunk after the verdict, patch-id unchanged.
+- [ ] The operator lands V6.
+
 ## Close the program
 
 - [ ] Every box above is checked with its evidence.
@@ -454,6 +519,7 @@ No prototype ran for this plan. Two questions stay unproven.
 - **Clean Pass scope.** The brief limits the Clean Pass to public records (decision 7). No PR in this plan reads credit-bureau data. A phase 1 plan must confirm that CODEF serves the personal 국세 and 지방세 납세증명 with 간편인증 before building on them.
 - **Health data.** 국가건강검진 results are 민감정보 under 개인정보보호법 article 23. The brief's health checkup module stays out of every PR in this plan until its legal review and batch check clear.
 - **Marriage history data.** 법원행정처 moved in 2026 to block scraping of 전자가족관계등록시스템. The brief's marriage history module stays out of every PR in this plan until its gate clears.
+- **Published-figure curve.** V6 builds the table from published aggregates, not from microdata. The curve between published knots is linear, the tail above P90 is a Pareto fit, and each segment is a linear rescale of the national curve. The private percentile is shown in 5-point bands and the report says 추정(공표통계 기반). The 통계데이터센터 custom table is the upgrade once its commercial use is confirmed.
 - **Synergy model.** Savings capacity from self-typed numbers is a guess. The report labels it an estimate, per the brief.
 
 ## Appendix D. Links and reading list
@@ -468,10 +534,10 @@ The crates come from the `soksem` Appendix D table, which was measured on 2026-1
 | `serde-rs/serde`, `serde-rs/json` | Serialization |
 | `askama-rs/askama` | HTML templates |
 | `RustCrypto/AEADs` | `aes-gcm` for sealed inputs |
-| `RustCrypto/hashes` | `sha2` for participant token hashes. Measured 2026-12-11: 2,454 stars, last push 2026-12-10, crate license MIT OR Apache-2.0 (GitHub reports none at the repository root). Added in V3. |
+| `RustCrypto/hashes` | `sha2` for participant token hashes. Measured on 2026-12-11 with 2,454 stars, last push 2026-12-10, crate license MIT OR Apache-2.0 (GitHub reports none at the repository root). Added in V3. |
 | `rust-random/rand` | Tokens and room keys |
-| `toml-rs/toml` | `toml` for `layout.toml` and `published.toml`. Measured 2026-12-11: 1,099 stars, last push 2026-12-01, license Apache-2.0 (crate MIT OR Apache-2.0). Added in V2. |
-| `BurntSushi/rust-csv` | `csv` for the microdata file. Measured 2026-12-11: 1,970 stars, last push 2026-08-04, license Unlicense (crate Unlicense OR MIT). Added in V2. |
+| `toml-rs/toml` | `toml` for `layout.toml` and `published.toml`. Measured on 2026-12-11 with 1,099 stars, last push 2026-12-01, license Apache-2.0 (crate MIT OR Apache-2.0). Added in V2. |
+| `BurntSushi/rust-csv` | `csv` for the microdata file. Measured on 2026-12-11 with 1,970 stars, last push 2026-08-04, license Unlicense (crate Unlicense OR MIT). Added in V2. |
 | `clap-rs/clap` | `verify` subcommands |
 | `time-rs/time`, `uuid-rs/uuid` | Times and ids |
 | `dtolnay/thiserror` | Error types |

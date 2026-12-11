@@ -22,6 +22,18 @@ pub enum BenchTarget {
         #[arg(long, default_value_t = 10_000)]
         runs: usize,
     },
+    /// Open rooms on Postgres and time the second submit. Needs DATABASE_URL.
+    Room {
+        #[arg(long, default_value_t = 500)]
+        rooms: usize,
+    },
+}
+
+impl BenchTarget {
+    /// Whether the target reads DATABASE_URL, so `main` loads the config first.
+    pub fn needs_database(&self) -> bool {
+        matches!(self, BenchTarget::Room { .. })
+    }
 }
 
 pub fn run(target: &BenchTarget) -> ExitCode {
@@ -31,6 +43,10 @@ pub fn run(target: &BenchTarget) -> ExitCode {
             table,
             runs,
         } => engine(fixture, table.as_deref(), *runs),
+        BenchTarget::Room { .. } => {
+            eprintln!("verify bench: bench room runs from main with a database");
+            ExitCode::FAILURE
+        }
     }
 }
 

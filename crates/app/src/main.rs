@@ -7,6 +7,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use verify::cli::bench::BenchTarget;
 use verify::config::Config;
 
 #[derive(Parser)]
@@ -27,6 +28,8 @@ enum Command {
     Migrate,
     /// Print both private results and the shared report for a couple fixture.
     Engine(verify::cli::engine::EngineArgs),
+    /// Create, submit to, expire, and inspect couple rooms.
+    Room(verify::cli::room::RoomArgs),
     /// Time a code path.
     Bench {
         #[command(subcommand)]
@@ -39,8 +42,10 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     match &cli.command {
         Command::Engine(args) => return verify::cli::engine::run(args),
-        Command::Bench { target } => return verify::cli::bench::run(target),
-        Command::Serve { .. } | Command::Migrate => {}
+        Command::Bench { target } if !target.needs_database() => {
+            return verify::cli::bench::run(target);
+        }
+        Command::Serve { .. } | Command::Migrate | Command::Room(_) | Command::Bench { .. } => {}
     }
     let config = match Config::from_env() {
         Ok(config) => config,
@@ -52,6 +57,10 @@ async fn main() -> ExitCode {
     let result = match cli.command {
         Command::Serve { port } => serve(&config, port).await,
         Command::Migrate => migrate(&config).await,
+        Command::Room(args) => verify::cli::room::run(&config, args).await,
+        Command::Bench {
+            target: BenchTarget::Room { rooms },
+        } => verify::cli::room::bench(&config, rooms).await,
         Command::Engine(_) | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }

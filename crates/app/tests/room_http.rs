@@ -407,6 +407,13 @@ async fn an_expired_room_says_it_has_ended() {
         .execute(&s.pool)
         .await
         .unwrap();
+    let first_view = s.get(&format!("/r/{}", overdue.b)).await;
+    assert_eq!(first_view.page(), "expired");
+    assert_eq!(
+        sealed_rows(&s.pool, overdue.id).await,
+        0,
+        "the ended page says the input is gone"
+    );
     for path in [
         format!("/r/{}", overdue.b),
         format!("/r/{}/report", overdue.a),
@@ -471,6 +478,27 @@ async fn the_key_never_reaches_a_log_line_or_a_stored_row() {
             !log.contains(token.as_str()),
             "a log line holds a participant token"
         );
+    }
+}
+
+/// Two submits by the same partner at once: only one response carries the percentile.
+#[tokio::test]
+async fn a_double_submit_shows_the_percentile_once() {
+    let s = serve().await;
+    for _ in 0..5 {
+        let room = s.create().await;
+        let (first, second) = tokio::join!(
+            s.submit(&room.a, &room.key, input("a")),
+            s.submit(&room.a, &room.key, input("a"))
+        );
+        let shown = [&first, &second]
+            .iter()
+            .filter(|r| r.status == 200 && r.body.contains("big-num"))
+            .count();
+        assert_eq!(shown, 1, "{} {}", first.status, second.status);
+        let refused = [&first, &second].iter().filter(|r| r.status == 409).count();
+        assert_eq!(refused, 1);
+        assert_eq!(sealed_rows(&s.pool, room.id).await, 1);
     }
 }
 

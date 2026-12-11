@@ -2,10 +2,12 @@
 //! from the fragment and sends it in the submit body, and nothing here logs a body.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use askama::Template;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -61,6 +63,59 @@ pub fn routes(rooms: Rooms) -> Router {
             post(submit).layer(DefaultBodyLimit::max(SUBMIT_BODY_LIMIT)),
         )
         .with_state(rooms)
+}
+
+/// Adds the request log, the not-found page, and the security headers to the whole app.
+pub fn wrap(app: Router) -> Router {
+    app.route_layer(middleware::from_fn(log_request))
+        .fallback(not_found)
+        .layer(middleware::map_response(security_headers))
+}
+
+/// One line per request. It names the route pattern, never the path, so no participant token
+/// reaches the log, and it never reads a body, so no room key does.
+async fn log_request(request: Request, next: middleware::Next) -> Response {
+    let method = request.method().clone();
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or_else(|| "-".to_owned(), |p| p.as_str().to_owned());
+    let started = Instant::now();
+    let response = next.run(request).await;
+    tracing::info!(
+        %method,
+        route,
+        status = response.status().as_u16(),
+        ms = started.elapsed().as_secs_f64() * 1000.0,
+        "request"
+    );
+    response
+}
+
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; \
+    img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
+    frame-ancestors 'none'";
+
+/// Pages hold results, so nothing is cached unless a handler says so (the static files do).
+async fn security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CSP),
+    );
+    response
 }
 
 /// Where a partner stands in their room, which decides the page they see.
@@ -154,6 +209,18 @@ impl Rooms {
                 view,
             },
         ))
+    }
+
+    /// The ended page. A room past its time that no sweep has expired yet is expired first, so
+    /// its sealed input is gone before the page says so.
+    async fn ended(&self, seat: &Seat) -> Response {
+        if seat.view.status != RoomStatus::Expired
+            && let Err(err) = self.store.expire_due(OffsetDateTime::now_utc()).await
+        {
+            tracing::error!(error = %err, "expiring overdue rooms failed");
+            return failure_page(Failure::Internal);
+        }
+        render(ExpiredPage, StatusCode::OK)
     }
 
     async fn shared_report(&self, room_id: RoomId) -> Result<SharedReport, Failure> {
@@ -321,7 +388,7 @@ fn level_label(level: &VerificationLevel) -> &'static str {
 }
 
 /// Any path no route matches.
-pub async fn not_found() -> Response {
+async fn not_found() -> Response {
     failure_page(Failure::NotFound)
 }
 
@@ -348,7 +415,7 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
         Stage::Input => input(&token, &seat),
         Stage::Waiting => waiting(&token, &seat, now),
         Stage::Opened => report(&rooms, &token, &seat).await,
-        Stage::Expired => render(ExpiredPage, StatusCode::OK),
+        Stage::Expired => rooms.ended(&seat).await,
     }
 }
 
@@ -359,7 +426,7 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
     };
     match seat.stage(OffsetDateTime::now_utc()) {
         Stage::Join { .. } | Stage::Input => input(&token, &seat),
-        Stage::Expired => render(ExpiredPage, StatusCode::OK),
+        Stage::Expired => rooms.ended(&seat).await,
         Stage::Waiting | Stage::Opened => to_room(&token).into_response(),
     }
 }
@@ -386,7 +453,7 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
         return failure_page(Failure::NotFound);
     }
     match seat.stage(OffsetDateTime::now_utc()) {
-        Stage::Expired => render(ExpiredPage, StatusCode::OK),
+        Stage::Expired => rooms.ended(&seat).await,
         Stage::Opened => to_room(&token).into_response(),
         stage => render(
             InvitePage {
@@ -408,7 +475,7 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     let now = OffsetDateTime::now_utc();
     match seat.stage(now) {
         Stage::Opened => report(&rooms, &token, &seat).await,
-        Stage::Expired => render(ExpiredPage, StatusCode::OK),
+        Stage::Expired => rooms.ended(&seat).await,
         Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&token, &seat, now),
     }
 }
@@ -533,6 +600,13 @@ async fn submit(
         Ok(outcome) => outcome,
         Err(err) => return submit_error(err),
     };
+    // Two submits by the same partner can both pass the check above. The later one re-seals the
+    // input (WAITING_FOR_PARTNER -> WAITING_FOR_PARTNER) and gets no percentile, so only one
+    // response ever carries it.
+    if outcome.from == RoomStatus::WaitingForPartner && outcome.to == RoomStatus::WaitingForPartner
+    {
+        return api_error(StatusCode::CONFLICT, "already_submitted");
+    }
     let private = match engine::private_result(input.engine(), &rooms.table) {
         Ok(private) => private,
         Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
@@ -755,6 +829,56 @@ mod tests {
     fn man_groups_thousands() {
         assert_eq!(man(123_456_780_000), "12,345,678만");
         assert_eq!(man(-5_000_000), "-500만");
+    }
+
+    /// The tier labels name the share of couples above the couple, so they must match where the
+    /// engine puts each tier. Walk every percentile of one synthetic couple segment.
+    #[test]
+    fn tier_labels_match_the_engine_tiers() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/mdis/synthetic-table.json"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let table: PercentileTable = serde_json::from_str(&text).unwrap();
+        let raw: Value = serde_json::from_str(&text).unwrap();
+        let cutoffs: Vec<i64> = raw["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["household"] == "couple" && s["householder_age_from"] == 30)
+            .map(|s| serde_json::from_value(s["cutoffs"].clone()).unwrap())
+            .unwrap();
+        let partner = |net: i64| -> engine::PartnerInput {
+            serde_json::from_value(json!({
+                "net_assets": net, "take_home_monthly": 3_000_000, "spending_monthly": 1_000_000,
+                "sex": "female", "birth_year": 1994, "allowance_to_parents": "none",
+                "rent_by_transfer": "none", "other_transfers": "none"
+            }))
+            .unwrap()
+        };
+        for reached in 0..=99usize {
+            let net = if reached == 0 {
+                cutoffs[0] - 1
+            } else {
+                cutoffs[reached - 1]
+            };
+            let report = engine::shared_report(&partner(net), &partner(0), &table).unwrap();
+            // The share of couples at or above this couple, which each label names.
+            let top = 100 - reached;
+            let (lo, hi, label) = match report.tier {
+                Tier::Growth => (61, 100, "하위 40% 구간"),
+                Tier::Stable => (31, 60, "상위 31~60% 구간"),
+                Tier::Prime => (11, 30, "상위 11~30% 구간"),
+                Tier::Premier => (1, 10, "상위 10% 구간"),
+            };
+            assert!(
+                (lo..=hi).contains(&top),
+                "{reached} cutoffs reached gave {:?}",
+                report.tier
+            );
+            assert_eq!(tier_range(report.tier), label);
+        }
     }
 
     #[test]

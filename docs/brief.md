@@ -1,0 +1,156 @@
+# Verify.co: project brief
+
+| Status | Date | Owner | Name |
+|---|---|---|---|
+| Draft | 2026-12-11 | estherrunstrict | Verify.co |
+
+## Summary
+
+- **What.** Two partners each sign in once with 간편인증, and both see one shared report: a Clean Pass, a wide wealth tier for the couple as a household, and cash-flow synergy. Neither partner sees the other's salary, balances, or debts.
+- **Who.** Couples who already date and are moving toward marriage. Dating apps and 결혼정보회사 come second, as B2B buyers of the same check.
+- **Why now.** Couples already want this check and ask for it the hard way, by showing bank statements. Private AI agents (피클, like Duet or Dots) give a new front door. The agent suggests the check, and the person runs it.
+
+## Problem
+
+Before marriage, people want to know two things about a partner: whether hidden debt or late payments exist, and roughly where the two of them stand together. Asking directly feels like an interrogation, and showing bank statements exposes more than either person wants to share. Today the choice is between awkward full disclosure and not knowing.
+
+> "결혼 혹은 자산매입등에 실제 dd하기전 대략적인 증명서를 통한 확인절차를 대리하는 서비스입니다. 보안이 중요할 것으로 보여 해당 주요 정보는 각 개인이 하되 확인되어 상대방에게 연결하는 정보 정도만 전달하도록." (operator, first prompt)
+
+## Decisions
+
+These were settled by the operator on 2026-12-11. The name is Verify.co. The code lives in its own repository and copies the modules it reuses from `soksem`. Phase 0 starts now, before the MDIS approval and the legal review come back.
+
+1. **피클 is each person's private AI agent**, such as Duet or Dots. The service is a tool the agent calls. It is not an agent of its own.
+2. **The couple tool ships first.** B2B for dating apps and 결혼정보회사 follows on the same engine.
+3. **Raw data is computed in memory and discarded.** Nothing the scraper returns is written to disk or a database. Only the signed result token outlives the request.
+4. **The AI suggests, and the user acts.** The agent proposes the check and explains it. The person taps 간편인증 and the final consent. The agent never authenticates for the person.
+5. **The MDIS table is updated every year and verified** before any report uses it. See "Percentile data".
+6. **Both partners verify at the same level.** The partner who creates the room picks the verification level. The invited partner sees that level before joining and must complete the same level. The shared report opens only when both have. A partner cannot join at a lower level, and nobody can ask the other for a level they did not take themselves. Added 2026-12-11.
+
+## Goals and non-goals
+
+| Goals | Non-goals |
+|---|---|
+| Both partners see the shared report only after both have joined. | Showing either partner's exact amounts, now or on request. |
+| A Clean Pass that a risky partner sees privately first, with the choice to disclose. | Matching strangers. This is not a dating app. |
+| Tier and synergy figures computed from verified 간편인증 data and the MDIS table. | Storing raw Hometax, 건보, or credit data, even encrypted. |
+| One engine that serves the couple tool and a B2B API. | Full on-device proofs (zkPDF) in v1. |
+| A callable tool surface for private agents (MCP or A2A). | Letting the agent run 간편인증 itself. |
+| Both partners verified at the same level before the report opens. | A one-sided check, where one partner verifies the other. |
+
+## Success metrics
+
+The operator sets the targets after the first experiment, as `soksem` did with E1 to E5.
+
+| Metric | Target | Measurement |
+|---|---|---|
+| Invite accept rate (partner joins within 7 days) | TBD | Room state `joined` over `invited` |
+| Free-to-verified upgrade rate | TBD | Paid verified rooms over free rooms |
+| 간편인증 completion after the consent sheet | TBD | Started over finished sessions |
+| Report reopen after 24 hours | TBD | Token refresh requests |
+
+## User stories
+
+- As a partner who wants to talk about money, I want to send one invite link, so that we see our combined position without either of us opening a bank app.
+- As the invited partner, I want to see that my numbers stay hidden before I authenticate, so that the request does not feel like a test.
+- As a partner with a late payment, I want to see the finding privately first, so that I can explain it myself before the report opens.
+- As the partner who creates the room, I want my partner to verify at the same level I did, so that neither of us is checked more than the other.
+- As a person with a private AI agent, I want the agent to suggest the check and prepare it, so that I only tap 간편인증 and approve.
+- As a 결혼정보회사 operator (phase 2), I want a verified badge through an API, so that my staff stop handling original documents.
+
+## Flow
+
+1. Partner A creates a room, picks the verification level, completes it, and sends a KakaoTalk invite. A's agent can draft the message. The invite shows the level B must complete.
+2. Each partner signs in with 간편인증 and answers two or three multiple-choice questions (allowance to parents, rent paid by transfer, other regular transfers).
+3. A stateless enclave scrapes Hometax and 건보 through CODEF, computes the Clean Pass, tier, and estimated savings capacity in memory, signs a 24-hour token bound to the room, and zeroes the memory.
+4. When both tokens exist, the shared report opens. If one partner fails the Clean Pass, the other sees a neutral hold, and the flagged partner sees the reason and chooses.
+5. The room expires after 7 days without the second partner. A paid room is refunded then.
+
+## Percentile data
+
+The tier and the private percentile come from a lookup table built from the 가계금융복지조사 microdata on MDIS.
+
+**What was checked on 2026-12-11.**
+
+- The 2026 가계금융복지조사 results were published on 2026-12-03, per news reports found by web search. Reported figures: mean net assets ₩497.99M, 56.4% of households below ₩300M, 12.7% at or above ₩1B. These match the figures Gemini gave. They are not yet checked against the KOSIS table itself.
+- The decile cutoffs Gemini gave (top 10% from about ₩1.1B, median about ₩240M) have no official source yet. Do not use them.
+- The release date of the 2026 microdata on MDIS was not found.
+- The KOSIS and MDIS terms of use (`kosis.kr/serviceInfo/useClause.do`, read directly) forbid commercial use and redistribution without prior approval, unless a site sets its own rule. Gemini said attribution alone is enough. That is wrong under these terms. Get written approval from 국가데이터처 before a paid report uses the table.
+
+**Yearly update and verification.**
+
+1. Download the new public microdata after MDIS publishes it.
+2. Build the table with a script that applies the household weights. Commit the script, not the raw file.
+3. Before release, the script reproduces published KOSIS aggregates from the same microdata (mean net assets, share below ₩300M, share at or above ₩1B). A table that misses them is not released.
+4. Every table carries its survey year and reference date (assets as of March 31), and every report prints that source line.
+
+## Scope
+
+| Phase | Ships | Gate |
+|---|---|---|
+| 0. Free calculator | Self-typed numbers, the MDIS table, a two-person room, an invite link. No 간편인증, no payment. | Invite accept rate measured with real couples. MDIS commercial-use approval requested. |
+| 1. Verified couple report | 간편인증 through CODEF in a stateless enclave, Clean Pass, signed tokens, payment, refund on expiry. | Legal review of 신용정보법 position. Approval from 국가데이터처. |
+| 2. Agent surface | An MCP or A2A tool that a private agent calls to propose and prepare a check. The person still authenticates. | One agent completes the flow end to end with a real person tapping 간편인증. |
+| 3. B2B | Badge API for dating apps and 결혼정보회사, priced per check. | First paying partner. |
+| Optional. Health checkup | 국가건강검진 recency and, if both choose, an area summary, at the same level for both partners. | The gate in "Health checkup module". Earliest with phase 1. |
+| Conditional. Marriage history | 혼인관계증명서 (상세) match, at the same level for both partners. | The gate in "Marriage history module". Not scheduled. |
+
+## Health checkup module (optional, phase 1 or later)
+
+The module adds 국가건강검진 results from 국민건강보험공단 to the room's level. It follows decision 6: the creator includes it only after completing it, and the invited partner must complete it too. Added 2026-12-11.
+
+**Why it can meet the batch condition.** The records come from 건보공단, which the verified flow already reaches for 건강보험료. Hyphen and Tilko both advertise checkup APIs over 간편인증 (Tilko: the last 10 years of results). Whether the same session returns both the premium and the checkup records was not confirmed. Hyphen notes that some of its checkup products need a 건강in membership, which would add a step.
+
+**What the shared report would show.** By default, one line: both partners had a national checkup within the last two years. A summary by area (blood pressure, blood sugar, liver, kidney) in the official 판정 terms shows only when both partners choose to show it, and then only for both. Diagnoses, test values, and anything about cancer screening never show. A partner sees their own result privately first, as in the Clean Pass path, and can stop before anything is shared.
+
+**Legal position.** Health data is 민감정보 under 개인정보보호법 article 23. It needs a consent separate from every other consent, naming the items, purpose, and retention. A consent bundled into sign-up was sanctioned by 개인정보위 in published cases. Compute-and-discard (decision 3) still applies, so nothing beyond the shown line is kept.
+
+**Gate.** Legal review of the article 23 consent and of scraping health records for a non-medical purpose. A provider confirms the checkup records come in the same 간편인증 batch as the 건보 premium. Until both clear, the module stays out of every PR in the plan.
+
+**Risk.** Health screening between partners can feel like a test of one person's body, and the summary can reveal conditions that partner has not told anyone. That is why it is optional, both-sided, private first, and never more detailed than the official summary.
+
+## Marriage history module (conditional)
+
+The module would show whether each partner's marriage and divorce record matches what that partner declared. It follows decision 6: the creator includes it in the room's level only after completing it, and the invited partner then must complete it too.
+
+**What it would read.** Only 혼인관계증명서 (상세) shows past marriages and divorces. 일반 shows only the current marriage, and 특정 shows one chosen marriage, so neither can be accepted. 주민등록 등본 and 초본 are address records and are not used. Since 2026-10-29 their 일반 form also no longer shows the relationship to the head of household.
+
+**What the shared report would show.** By default, one line: the record matches what the partner declared. The count shows only when both partners choose to show it. Dates, former spouses, and children never show. A mismatch follows the Clean Pass path: the partner sees it privately first, and the other partner sees a neutral hold.
+
+**Why it is conditional.** The module is worth building only if the record arrives in the same 간편인증 batch as the financial data. A separate upload step would not be worth it. As of 2026-12-11, that batch is not available:
+
+- 법원행정처 announced in July 2026 that it would block scraping of 전자가족관계등록시스템 from 2026-08-20. It argued that family records are not covered by the 본인전송요구권 and that the 가족관계등록법 does not allow issuance through an agent online. It then granted a temporary deferral to financial institutions that applied by 2026-08-31. 개인정보위 favours allowing scraping after prior consultation, while the court holds that its system should not be scraped at all. Sources: 머니투데이 2026-07-22, 뉴시스 2026-08-12, 디지털타임스 2026-08. Whether the block took effect on 2026-09-01 was not confirmed.
+- Hyphen and Coocon advertise 혼인관계증명서 APIs, and CODEF lists 가족관계등록부 발급. None of them was confirmed to work after the court's block.
+- The scraping APIs found (Tilko, Hyphen) authenticate each institution separately. Coocon 위브릿지 and NICE oneclick collect documents from several institutions through one link, but one 간편인증 for all of them was not confirmed.
+- The fallback is the user issuing the certificate and sending it through the 정부24 전자문서지갑, or uploading a PDF whose 16-digit 발행번호 can be checked for three months. Both add a second step, so neither meets the batch condition.
+
+**Gate.** The module opens when either the court's records become available through 공공 마이데이터 or an official API, or a scraping provider shows a route agreed with the court. Then the legal review must also clear it.
+
+**Risk.** The 2026 change to 일반 등·초본 was made to stop needless exposure of family history. A service that effectively requires the 상세 certificate could be criticised as working against it. That is one more reason the module stays optional and both-sided.
+
+## Reuse from soksem
+
+`soksem` has the same shape. One side sends a link, the other connects through 간편인증, and a report opens under access control.
+
+| soksem | Here |
+|---|---|
+| `crates/qoe` (pure engine, `serde` only) | Same pattern for the tier, savings, and Clean Pass rules. The restaurant rules do not carry over. |
+| `orders/state.rs`, `OWNER_REVIEW` | Room state machine. Owner review becomes the private hold for a flagged partner. |
+| `0005_link_tokens.sql`, `http/connect.rs` | Invite link and 간편인증 step. |
+| `DataSource` trait, `collect/worker.rs` | Keep the trait. Replace storage with compute and discard. |
+| `payments/toss.rs`, refund on expiry | Payment and the 7-day refund. |
+| `notify/solapi.rs` | KakaoTalk notices. No automatic reminders to the invited partner. |
+| `report/*`, `admin/*` | Report access with 24-hour expiry, back office. The PDF likely drops. |
+
+Not reused: the 30-day retention, the restaurant data sources (여신금융협회, delivery apps), and the restaurant P&L rules.
+
+## Open questions
+
+- **[operator]** Ask 국가데이터처 for commercial use of the MDIS microdata. Phase 1 waits on the answer.
+- **[operator]** Legal review of the 신용정보법 position and of CODEF scraping under the 2027-02-20 본인전송요구권 rules noted in `docs/motivation-risks.md`.
+- **[agent]** Which private agents (Duet, Dots, others) can call an external MCP or A2A tool today, and how they show a consent step.
+- **[operator]** Ask CODEF, Hyphen, and Coocon two questions in writing. Does 전자가족관계등록시스템 issuance still work after 2026-09-01, and on what agreement with the court? Can one 간편인증 cover Hometax, 건보, and the court in one batch?
+- **[operator]** Add health checkup to the legal review: article 23 separate consent, and scraping 건보공단 checkup records for a non-medical purpose.
+- **[operator]** Ask the same providers whether 건보공단 premium and checkup records come back in one 간편인증 session, and whether a 건강in membership is needed.
+- **[agent]** Check the 전자가족관계등록시스템 notice board and 개인정보위 announcements for the status of the scraping block after 2026-08-31.
+- **[agent]** Whether the free calculator needs the microdata at all, or can start from published KOSIS tables while approval is pending.

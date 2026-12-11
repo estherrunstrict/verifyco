@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use engine::PercentileTable;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use verify::cli::bench::BenchTarget;
@@ -83,8 +84,26 @@ fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
         .connect_lazy(&config.database_url)
 }
 
+/// The table the pages compute with. `serve` asks for it by name, so it never falls back to the
+/// synthetic table by accident.
+fn serve_table() -> Result<PercentileTable, Box<dyn std::error::Error>> {
+    let path = std::env::var_os("TABLE_PATH")
+        .filter(|v| !v.is_empty())
+        .ok_or("TABLE_PATH is not set")?;
+    let path = std::path::Path::new(&path);
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?)
+}
+
 async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Error>> {
-    let app = verify::http::router(pool(config)?);
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
+    let app = verify::http::app(pool(config)?, serve_table()?);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}나만 보는 결과 · Verify.co{% endblock %}
+{% block body %}data-page="private" data-token="{{ token }}"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-18">
+<span class="chip chip-ink"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
+<div class="card gap-16 pad-24">
+<p class="eyebrow">{{ segment }} 중 순자산</p>
+<div class="big"><span class="big-unit">상위</span><span class="big-num">{{ top_percent }}</span><span class="big-pct">%</span></div>
+<progress class="meter" max="100" value="{{ percentile }}">{{ percentile }}</progress>
+<div class="meter-ends"><span>하위</span><span>상위</span></div>
+<span class="source"><span class="dot"></span>출처 · {{ source }}</span>
+</div>
+<p class="lead lead-15">이 숫자는 지금 한 번만 보여 드리고, 상대에게는 보이지 않아요. 함께 보는 리포트에는 두 분을 합친 부부 가구 기준만 나와요.</p>
+</div>
+<div class="actions">
+{% match next %}
+{% when Next::Invite %}<button type="button" class="btn" data-go="/r/{{ token }}/invite">상대 초대하기</button>
+{% when Next::Wait %}<button type="button" class="btn" data-go="/r/{{ token }}/report">결과 기다리기</button>
+{% when Next::Report %}<button type="button" class="btn" data-go="/r/{{ token }}/report" data-action="to-report">함께 보는 리포트 보기</button>
+{% endmatch %}
+</div>
+{% endblock %}

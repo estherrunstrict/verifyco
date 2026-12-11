@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}방 마감 · Verify.co{% endblock %}
+{% block body %}data-page="expired"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-20">
+<div class="icon-box icon-gray icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#5A6270" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16"/><path d="M9.5 14.5l5 0"/></svg></div>
+<h1 class="h1">이번 방은 마감됐어요</h1>
+<p class="lead">7일 동안 두 분이 모두 참여하지 않아 방이 닫혔어요. 먼저 넣어 둔 숫자는 모두 지웠어요.</p>
+</div>
+<div class="actions">
+<a class="btn" href="/">새 방 만들기</a>
+</div>
+{% endblock %}

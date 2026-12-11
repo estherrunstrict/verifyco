@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}기다리는 중 · Verify.co{% endblock %}
+{% block body %}data-page="waiting" data-token="{{ token }}"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-20">
+<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
+<h1 class="h1">결과 상자가<br>{% if me_done %}상대를{% else %}두 분을{% endif %} 기다리고 있어요</h1>
+<p class="lead">두 분이 모두 참여하면 동시에 열려요. 결과는 방을 만든 날부터 7일 동안 열 수 있어요. 재촉 알림은 보내지 않아요.</p>
+<div class="card list-card">
+<div class="list-row"><span class="item">나</span>{% if me_done %}<span class="chip chip-green">참여 완료</span>{% else %}<span class="chip chip-gray">아직이에요</span>{% endif %}</div>
+<div class="divider-flush"></div>
+<div class="list-row"><span class="item">상대</span>{% if other_done %}<span class="chip chip-green">참여 완료</span>{% else %}<span class="chip chip-gray">아직이에요</span>{% endif %}</div>
+<div class="divider-flush"></div>
+<div class="list-row"><span class="muted">열 수 있는 기간</span><span class="strong tnum">{{ days_left }}일 남음</span></div>
+</div>
+</div>
+<div class="actions">
+{% if partner_a %}<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>초대 링크 다시 복사</button>
+<p class="hint center" data-copied aria-live="polite"></p>{% endif %}
+{% if !me_done %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>내 숫자 넣기</button>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>{% block title %}Verify.co{% endblock %}</title>
+<link rel="preload" href="/static/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/room.css">
+<script src="/static/room.js" defer></script>
+</head>
+<body {% block body %}{% endblock %}>
+<div class="app">
+<main>
+{% block main %}{% endblock %}
+</main>
+</div>
+</body>
+</html>

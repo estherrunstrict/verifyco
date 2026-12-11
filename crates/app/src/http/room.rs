@@ -20,6 +20,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::http::funnel::{Client, SubmitProbe};
 use crate::rooms::compute::MAX_INPUT_BYTES;
 use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_overdue};
 use crate::rooms::{
@@ -566,6 +567,7 @@ struct SubmitBody {
 async fn submit(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
+    client: Client,
     body: Result<Json<SubmitBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
@@ -592,6 +594,7 @@ async fn submit(
     let Ok(input) = PartnerInput::from_json(body.input) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_input");
     };
+    let probe = SubmitProbe::before(rooms.store.pool(), seat.room_id, &key, &client).await;
     let outcome = match rooms
         .store
         .submit(seat.room_id, seat.partner, &token, &key, level, &input)
@@ -600,6 +603,7 @@ async fn submit(
         Ok(outcome) => outcome,
         Err(err) => return submit_error(err),
     };
+    probe.after(rooms.store.pool(), outcome).await;
     // Two submits by the same partner can both pass the check above. The later one re-seals the
     // input (WAITING_FOR_PARTNER -> WAITING_FOR_PARTNER) and gets no percentile, so only one
     // response ever carries it.

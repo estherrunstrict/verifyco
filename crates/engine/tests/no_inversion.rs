@@ -1,6 +1,6 @@
 //! The reverse-calculation property: a partner who knows their own input and the shared
 //! report cannot narrow the other partner's net assets below one tier width, or their
-//! take-home pay below the narrowest band.
+//! take-home pay or spending below the narrowest band.
 //!
 //! For each generated couple the test fixes A and the report, then searches B inputs that
 //! give the same report. It varies one field of B at a time and keeps the others at B's
@@ -191,6 +191,7 @@ struct Found {
     net_span: i64,
     net_wanted: i64,
     take_home_span: i64,
+    spending_span: i64,
 }
 
 fn check<R: PartialEq>(
@@ -227,6 +228,18 @@ fn check<R: PartialEq>(
             oracle(a, &b2) == report
         },
     );
+    let spending_span = span(
+        b.spending_monthly.won().0,
+        0,
+        SPENDING_MAX + 10_000_000,
+        |x| {
+            let b2 = PartnerInput {
+                spending_monthly: MonthlyWon::new(x).unwrap(),
+                ..*b
+            };
+            oracle(a, &b2) == report
+        },
+    );
     if net_span < net_wanted {
         return Err(format!(
             "B net assets pinned to a span of {net_span} won, under one tier width {net_wanted} ({tier:?})"
@@ -238,10 +251,17 @@ fn check<R: PartialEq>(
             NARROWEST_MONEY_BAND.0
         ));
     }
+    if spending_span < NARROWEST_MONEY_BAND.0 {
+        return Err(format!(
+            "B spending pinned to a span of {spending_span} won, under the narrowest band {}",
+            NARROWEST_MONEY_BAND.0
+        ));
+    }
     Ok(Found {
         net_span,
         net_wanted,
         take_home_span,
+        spending_span,
     })
 }
 
@@ -260,19 +280,21 @@ fn no_inversion_holds_for_generated_couples() {
     let mut tiers = [0usize; 4];
     let mut min_net_ratio = f64::INFINITY;
     let mut min_take_home = i64::MAX;
+    let mut min_spending = i64::MAX;
     for (i, (a, b)) in couples(seed, COUPLES).iter().enumerate() {
         let found = check(&oracle, &t, &w, a, b)
             .unwrap_or_else(|e| panic!("seed {seed:#x}, couple {i}: {e}\nA = {a:?}\nB = {b:?}"));
         tiers[shared_report(a, b, &t).unwrap().tier as usize] += 1;
         min_net_ratio = min_net_ratio.min(found.net_span as f64 / found.net_wanted as f64);
         min_take_home = min_take_home.min(found.take_home_span);
+        min_spending = min_spending.min(found.spending_span);
     }
     println!(
         "no_inversion: seed {seed:#x}, {COUPLES} couples checked in {:.1?}",
         started.elapsed()
     );
     println!(
-        "no_inversion: tiers GROWTH/STABLE/PRIME/PREMIER = {tiers:?}; narrowest B net-asset span = {min_net_ratio:.3} tier widths; narrowest B take-home span = {min_take_home} won (band {})",
+        "no_inversion: tiers GROWTH/STABLE/PRIME/PREMIER = {tiers:?}; narrowest B net-asset span = {min_net_ratio:.3} tier widths; narrowest B take-home span = {min_take_home} won; narrowest B spending span = {min_spending} won (band {})",
         NARROWEST_MONEY_BAND.0
     );
     assert!(
@@ -281,22 +303,36 @@ fn no_inversion_holds_for_generated_couples() {
     );
 }
 
-/// The same search must catch a report that leaks: here, the couple's raw take-home
-/// in 10만-won steps next to the real report.
-#[test]
-fn no_inversion_search_catches_a_leaky_report() {
+fn caught<R: PartialEq>(oracle: impl Fn(&PartnerInput, &PartnerInput) -> R) -> usize {
     let t = table();
     let w = widths(&t);
-    let leaky = |a: &PartnerInput, b: &PartnerInput| {
-        let combined = a.take_home_monthly.won().0 + b.take_home_monthly.won().0;
-        (shared_report(a, b, &t).unwrap(), combined / 100_000)
-    };
-    let caught = couples(DEFAULT_SEED, 200)
+    couples(DEFAULT_SEED, 200)
         .iter()
-        .filter(|(a, b)| check(&leaky, &t, &w, a, b).is_err())
-        .count();
+        .filter(|(a, b)| check(&oracle, &t, &w, a, b).is_err())
+        .count()
+}
+
+/// The same search must catch reports that leak each searched field: raw combined
+/// take-home or spending in 10만-won steps, or combined net assets in 1억-won steps,
+/// next to the real report.
+#[test]
+fn no_inversion_search_catches_leaky_reports() {
+    let t = table();
+    let report = |a: &PartnerInput, b: &PartnerInput| shared_report(a, b, &t).unwrap();
+    let take_home = caught(|a, b| {
+        let sum = a.take_home_monthly.won().0 + b.take_home_monthly.won().0;
+        (report(a, b), sum / 100_000)
+    });
+    let spending = caught(|a, b| {
+        let sum = a.spending_monthly.won().0 + b.spending_monthly.won().0;
+        (report(a, b), sum / 100_000)
+    });
+    let net = caught(|a, b| {
+        let sum = a.net_assets.won().0 + b.net_assets.won().0;
+        (report(a, b), sum.div_euclid(100_000_000))
+    });
     assert!(
-        caught > 0,
-        "the search missed a report that pins B's take-home"
+        take_home > 0 && spending > 0 && net > 0,
+        "the search missed a leak: take-home {take_home}, spending {spending}, net assets {net} couples caught of 200"
     );
 }

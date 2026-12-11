@@ -131,6 +131,11 @@ fn table_rejects_bad_cutoffs() {
     );
 
     let mut v: Value = serde_json::from_str(TABLE).unwrap();
+    v["reference_date"] = json!("2026-99-99");
+    let err = serde_json::from_value::<PercentileTable>(v).unwrap_err();
+    assert!(err.to_string().contains("not YYYY-MM-DD"), "{err}");
+
+    let mut v: Value = serde_json::from_str(TABLE).unwrap();
     let first = v["segments"][0].clone();
     v["segments"].as_array_mut().unwrap().push(first);
     let err = serde_json::from_value::<PercentileTable>(v).unwrap_err();

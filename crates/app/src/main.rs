@@ -33,6 +33,8 @@ enum Command {
     Room(verify::cli::room::RoomArgs),
     /// Build and check the MDIS percentile table.
     Table(verify::cli::table::TableArgs),
+    /// Print the invite funnel: rooms created, opened within 7 days, the accept rate, and more.
+    Stats(verify::cli::stats::StatsArgs),
     /// Time a code path.
     Bench {
         #[command(subcommand)]
@@ -49,7 +51,11 @@ async fn main() -> ExitCode {
         Command::Bench { target } if !target.needs_database() => {
             return verify::cli::bench::run(target);
         }
-        Command::Serve { .. } | Command::Migrate | Command::Room(_) | Command::Bench { .. } => {}
+        Command::Serve { .. }
+        | Command::Migrate
+        | Command::Room(_)
+        | Command::Stats(_)
+        | Command::Bench { .. } => {}
     }
     let config = match Config::from_env() {
         Ok(config) => config,
@@ -62,6 +68,7 @@ async fn main() -> ExitCode {
         Command::Serve { port } => serve(&config, port).await,
         Command::Migrate => migrate(&config).await,
         Command::Room(args) => verify::cli::room::run(&config, args).await,
+        Command::Stats(args) => verify::cli::stats::run(&config, args).await,
         Command::Bench {
             target: BenchTarget::Room { rooms },
         } => verify::cli::room::bench(&config, rooms).await,
@@ -107,7 +114,11 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

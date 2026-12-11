@@ -3,4 +3,5 @@
 pub mod bench;
 pub mod engine;
 pub mod room;
+pub mod stats;
 pub mod table;

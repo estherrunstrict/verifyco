@@ -1,0 +1,21 @@
+# The figures the synthetic microdata produces, written by `verify table synth`. A real
+# survey's published.toml holds the KOSIS figures instead, each with the KOSIS table id
+# and the date it was read.
+
+[mean_net_assets]
+value_manwon = 35312
+tolerance_manwon = 1
+kosis_table = "none: synthetic fixture"
+read_on = "2026-12-11"
+
+[share_below_300m]
+value_bp = 6902
+tolerance_bp = 1
+kosis_table = "none: synthetic fixture"
+read_on = "2026-12-11"
+
+[share_at_or_above_1b]
+value_bp = 851
+tolerance_bp = 1
+kosis_table = "none: synthetic fixture"
+read_on = "2026-12-11"

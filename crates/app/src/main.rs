@@ -30,6 +30,8 @@ enum Command {
     Engine(verify::cli::engine::EngineArgs),
     /// Create, submit to, expire, and inspect couple rooms.
     Room(verify::cli::room::RoomArgs),
+    /// Build and check the MDIS percentile table.
+    Table(verify::cli::table::TableArgs),
     /// Time a code path.
     Bench {
         #[command(subcommand)]
@@ -42,6 +44,7 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     match &cli.command {
         Command::Engine(args) => return verify::cli::engine::run(args),
+        Command::Table(args) => return verify::cli::table::run(args),
         Command::Bench { target } if !target.needs_database() => {
             return verify::cli::bench::run(target);
         }
@@ -61,7 +64,7 @@ async fn main() -> ExitCode {
         Command::Bench {
             target: BenchTarget::Room { rooms },
         } => verify::cli::room::bench(&config, rooms).await,
-        Command::Engine(_) | Command::Bench { .. } => {
+        Command::Engine(_) | Command::Table(_) | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }
     };

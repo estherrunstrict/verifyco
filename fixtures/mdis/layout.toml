@@ -1,0 +1,26 @@
+# Where each field lives in the synthetic microdata. A new survey year with renamed
+# columns needs only this file changed. Real layouts live beside the real file under mdis/.
+survey_year = 2026
+reference_date = "2026-03-31"
+source = "SYNTHETIC test table: invented cutoffs, not 가계금융복지조사 or MDIS data"
+# Won per unit of the net-assets column: the file is in 만원.
+amount_unit_won = 10000
+
+[columns]
+net_assets = "net_assets"
+weight = "weight"
+household_size = "household_size"
+householder_sex = "householder_sex"
+householder_birth_year = "householder_birth_year"
+# For two-person households the older of the two birth years sets the age band.
+spouse_birth_year = "spouse_birth_year"
+
+[codes]
+male = "1"
+female = "2"
+
+[segments]
+age_bands = [
+    [20, 24], [25, 29], [30, 34], [35, 39], [40, 44], [45, 49],
+    [50, 54], [55, 59], [60, 64], [65, 69], [70, 74],
+]

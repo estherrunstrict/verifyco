@@ -4,3 +4,6 @@ target
 !.env.example
 *.key
 mdis/
+!fixtures/mdis/
+fixtures/mdis/*
+!fixtures/mdis/synthetic-*

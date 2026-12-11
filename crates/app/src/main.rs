@@ -25,11 +25,23 @@ enum Command {
     },
     /// Apply pending database migrations.
     Migrate,
+    /// Print both private results and the shared report for a couple fixture.
+    Engine(verify::cli::engine::EngineArgs),
+    /// Time a code path.
+    Bench {
+        #[command(subcommand)]
+        target: verify::cli::bench::BenchTarget,
+    },
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    match &cli.command {
+        Command::Engine(args) => return verify::cli::engine::run(args),
+        Command::Bench { target } => return verify::cli::bench::run(target),
+        Command::Serve { .. } | Command::Migrate => {}
+    }
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(err) => {
@@ -40,6 +52,9 @@ async fn main() -> ExitCode {
     let result = match cli.command {
         Command::Serve { port } => serve(&config, port).await,
         Command::Migrate => migrate(&config).await,
+        Command::Engine(_) | Command::Bench { .. } => {
+            unreachable!("handled before the config loads")
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

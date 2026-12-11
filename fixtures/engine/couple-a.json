@@ -1,0 +1,22 @@
+{
+  "a": {
+    "net_assets": 182000000,
+    "take_home_monthly": 3400000,
+    "spending_monthly": 1600000,
+    "sex": "female",
+    "birth_year": 1994,
+    "allowance_to_parents": "under_300k",
+    "rent_by_transfer": "500k_to_1m",
+    "other_transfers": "none"
+  },
+  "b": {
+    "net_assets": 95000000,
+    "take_home_monthly": 4100000,
+    "spending_monthly": 1900000,
+    "sex": "male",
+    "birth_year": 1993,
+    "allowance_to_parents": "300k_to_700k",
+    "rent_by_transfer": "500k_to_1m",
+    "other_transfers": "under_300k"
+  }
+}

@@ -16,8 +16,6 @@ use crate::rooms::state::ROOM_TTL;
 
 /// How many pending rooms the output lists by id.
 const PENDING_LISTED: usize = 20;
-/// Rooms per insert when seeding.
-const SEED_BATCH: usize = 20_000;
 
 #[derive(Args)]
 pub struct StatsArgs {
@@ -296,208 +294,13 @@ pub async fn run(config: &Config, args: StatsArgs) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-// ---- seeding ----
-
-#[derive(Args)]
-pub struct SeedArgs {
-    /// How many rooms to add.
-    count: usize,
-    /// Create the rooms this many hours ago. Needs one of --opened-after-hours, --waiting, or
-    /// --expired. Without any of them, seed a mix spread over the last 60 days.
-    #[arg(long)]
-    created_hours_ago: Option<f64>,
-    /// The second partner submits this many hours after creation.
-    #[arg(long, conflicts_with_all = ["waiting", "expired"])]
-    opened_after_hours: Option<f64>,
-    /// Only the first partner submits.
-    #[arg(long, conflicts_with = "expired")]
-    waiting: bool,
-    /// Only the first partner submits, and the room expires 7 days after creation.
-    #[arg(long)]
-    expired: bool,
-}
-
-/// One seeded room. Every seeded room gets a first submit 10 minutes after creation, or halfway
-/// to its second submit when that comes sooner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SeedRoom {
-    pub created: OffsetDateTime,
-    pub second_after: Option<Duration>,
-    pub expired: bool,
-}
-
-fn hours(h: f64) -> Duration {
-    Duration::seconds_f64(h * 3600.0)
-}
-
-impl SeedArgs {
-    fn rooms(&self, now: OffsetDateTime) -> Result<Vec<SeedRoom>, String> {
-        let outcome_given = self.opened_after_hours.is_some() || self.waiting || self.expired;
-        if !outcome_given {
-            if self.created_hours_ago.is_some() {
-                return Err(
-                    "--created-hours-ago needs --opened-after-hours, --waiting, or --expired"
-                        .into(),
-                );
-            }
-            return Ok((0..self.count).map(|i| mixed(i, now)).collect());
-        }
-        let ago = self.created_hours_ago.map_or_else(
-            || match self.opened_after_hours {
-                Some(gap) => hours(gap.max(0.0)) + Duration::hours(1),
-                None if self.expired => ROOM_TTL + Duration::days(1),
-                None => Duration::days(2),
-            },
-            hours,
-        );
-        if ago.is_negative() {
-            return Err("--created-hours-ago cannot be negative".into());
-        }
-        let second_after = self.opened_after_hours.map(hours);
-        if let Some(gap) = second_after
-            && (gap.is_negative() || gap > ago)
-        {
-            return Err("--opened-after-hours must be between 0 and --created-hours-ago".into());
-        }
-        if self.expired && ago < ROOM_TTL {
-            return Err("--expired needs --created-hours-ago of at least 168".into());
-        }
-        Ok(vec![
-            SeedRoom {
-                created: now - ago,
-                second_after,
-                expired: self.expired,
-            };
-            self.count
-        ])
-    }
-}
-
-/// The i-th room of the default mix: about 55% opened within 7 days, 5% opened late, and the rest
-/// waiting or expired, created over the last 60 days.
-fn mixed(i: usize, now: OffsetDateTime) -> SeedRoom {
-    let i = i as i64;
-    let ago = Duration::minutes(30 + (i * 7919) % (60 * 24 * 60));
-    let (second_after, waiting) = match i % 20 {
-        0..=10 => (Some(Duration::minutes(10 + (i * 131) % (150 * 60))), false),
-        11 => (Some(Duration::hours(180)), false),
-        _ => (None, true),
-    };
-    let second_after = second_after.map(|gap| gap.min(ago - Duration::minutes(1)));
-    SeedRoom {
-        created: now - ago,
-        second_after,
-        expired: waiting && ago >= ROOM_TTL,
-    }
-}
-
-/// Inserts seeded rooms and their events. The rooms have no participants, so no page opens them.
-/// Use only on a test database: stats cannot tell a seeded room from a real one.
-pub async fn insert_seed(pool: &PgPool, rooms: &[SeedRoom]) -> Result<Vec<Uuid>, sqlx::Error> {
-    let mut ids = Vec::with_capacity(rooms.len());
-    for batch in rooms.chunks(SEED_BATCH) {
-        let mut tx = pool.begin().await?;
-        let mut room_ids = Vec::with_capacity(batch.len());
-        let mut statuses = Vec::with_capacity(batch.len());
-        let mut created = Vec::with_capacity(batch.len());
-        let mut ev_room = Vec::new();
-        let mut ev_kind = Vec::new();
-        let mut ev_from: Vec<Option<&str>> = Vec::new();
-        let mut ev_to = Vec::new();
-        let mut ev_at = Vec::new();
-        let mut event = |room: Uuid,
-                         kind: &'static str,
-                         from: Option<&'static str>,
-                         to: &'static str,
-                         at: OffsetDateTime| {
-            ev_room.push(room);
-            ev_kind.push(kind);
-            ev_from.push(from);
-            ev_to.push(to);
-            ev_at.push(at);
-        };
-        for room in batch {
-            let id = Uuid::new_v4();
-            let first = room.created
-                + room.second_after.map_or(Duration::minutes(10), |gap| {
-                    (gap / 2_i32).min(Duration::minutes(10))
-                });
-            event(id, "ROOM_CREATED", None, "CREATED", room.created);
-            event(
-                id,
-                "FIRST_SUBMITTED",
-                Some("CREATED"),
-                "WAITING_FOR_PARTNER",
-                first,
-            );
-            let status = if let Some(gap) = room.second_after {
-                event(
-                    id,
-                    "SECOND_SUBMITTED",
-                    Some("WAITING_FOR_PARTNER"),
-                    "OPENED",
-                    room.created + gap,
-                );
-                "OPENED"
-            } else if room.expired {
-                event(
-                    id,
-                    "TTL_EXPIRED",
-                    Some("WAITING_FOR_PARTNER"),
-                    "EXPIRED",
-                    room.created + ROOM_TTL,
-                );
-                "EXPIRED"
-            } else {
-                "WAITING_FOR_PARTNER"
-            };
-            room_ids.push(id);
-            statuses.push(status);
-            created.push(room.created);
-        }
-        sqlx::query(
-            "INSERT INTO rooms (id, status, base_level, key_check, shared_report, created_at, updated_at)
-             SELECT id, status, 'SELF_TYPED', decode(repeat('00', 28), 'hex'),
-                    CASE WHEN status = 'OPENED' THEN '{\"seeded\": true}'::jsonb END,
-                    created_at, created_at
-             FROM unnest($1::uuid[], $2::text[], $3::timestamptz[]) AS t (id, status, created_at)",
-        )
-        .bind(&room_ids)
-        .bind(&statuses)
-        .bind(&created)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO room_events (room_id, event, from_status, to_status, created_at)
-             SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])",
-        )
-        .bind(&ev_room)
-        .bind(&ev_kind)
-        .bind(&ev_from)
-        .bind(&ev_to)
-        .bind(&ev_at)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        ids.extend(room_ids);
-    }
-    Ok(ids)
-}
-
-/// `verify room seed`: adds rooms with events for the funnel lanes and the perf probe.
-pub async fn seed(pool: &PgPool, args: &SeedArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let rooms = args.rooms(OffsetDateTime::now_utc())?;
-    let ids = insert_seed(pool, &rooms).await?;
-    println!("seeded {} rooms", ids.len());
-    for id in ids.iter().take(PENDING_LISTED) {
-        println!("  {id}");
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hours(h: f64) -> Duration {
+        Duration::seconds_f64(h * 3600.0)
+    }
 
     const NOW: OffsetDateTime = time::macros::datetime!(2001-03-20 12:00 UTC);
 
@@ -592,30 +395,5 @@ mod tests {
         assert!(parse_day("2026-13-01").is_err());
         assert!(parse_day("2026-12").is_err());
         assert!(parse_day("2026-12-01-1").is_err());
-    }
-
-    #[test]
-    fn seed_arguments_are_checked() {
-        let args =
-            |created: Option<f64>, opened: Option<f64>, waiting: bool, expired: bool| SeedArgs {
-                count: 2,
-                created_hours_ago: created,
-                opened_after_hours: opened,
-                waiting,
-                expired,
-            };
-        let opened = args(Some(72.0), Some(5.0), false, false)
-            .rooms(NOW)
-            .unwrap();
-        assert_eq!(opened.len(), 2);
-        assert_eq!(opened[0].created, NOW - Duration::hours(72));
-        assert_eq!(opened[0].second_after, Some(Duration::hours(5)));
-        assert!(args(Some(1.0), Some(5.0), false, false).rooms(NOW).is_err());
-        assert!(args(Some(100.0), None, false, true).rooms(NOW).is_err());
-        assert!(args(Some(100.0), None, false, false).rooms(NOW).is_err());
-        let mix = args(None, None, false, false).rooms(NOW).unwrap();
-        for r in &mix {
-            assert!(r.second_after.is_none_or(|gap| r.created + gap < NOW));
-        }
     }
 }

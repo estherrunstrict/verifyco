@@ -70,7 +70,7 @@ enum RoomCommand {
     /// Print a room's status, level, whether an input is sealed, and its events. No values.
     Show { room_id: Uuid },
     /// Add rooms with events for the funnel, on a test database only.
-    Seed(crate::cli::stats::SeedArgs),
+    Seed(crate::cli::seed::SeedArgs),
 }
 
 /// Stands in for the engine in commands that never compute, so they run without the table.
@@ -172,7 +172,7 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
                 );
             }
         }
-        RoomCommand::Seed(args) => crate::cli::stats::seed(store.pool(), &args).await?,
+        RoomCommand::Seed(args) => crate::cli::seed::seed(store.pool(), &args).await?,
     }
     Ok(())
 }

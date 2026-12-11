@@ -10,7 +10,8 @@ use sqlx::postgres::PgPoolOptions;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
-use verify::cli::stats::{Funnel, SeedRoom, insert_seed, load};
+use verify::cli::seed::{SeedRoom, insert_seed};
+use verify::cli::stats::{Funnel, load};
 
 async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");

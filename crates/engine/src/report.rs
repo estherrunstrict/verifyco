@@ -8,12 +8,14 @@ pub fn private_result(
     table: &PercentileTable,
 ) -> Result<PrivateResult, MissingSegment> {
     let (segment, cutoffs) = table.single(input.sex, input.birth_year)?;
-    let percentile = percentile_of(cutoffs, input.net_assets.won());
+    let reached = percentile_of(cutoffs, input.net_assets.won());
+    let percentile = reached - reached % table.method().private_step();
     Ok(PrivateResult {
         segment,
         percentile,
         top_percent: 100 - percentile,
         source: table.source_line(),
+        method: table.method(),
     })
 }
 
@@ -39,5 +41,6 @@ pub fn shared_report(
         // Each coarse take-home is at least the middle of the lowest flow band, so take_home > 0.
         estimated_savings_rate: rate_band(savings, take_home),
         source: table.source_line(),
+        method: table.method(),
     })
 }

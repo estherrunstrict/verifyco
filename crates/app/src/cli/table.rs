@@ -11,6 +11,7 @@ use crate::table::build::{
     BuildError, CheckReport, Inputs, MIN_SAMPLE, build, check, group, read_layout, synthesize,
     write_atomically,
 };
+use crate::table::published::{self, PublishedError};
 
 #[derive(Debug, Args)]
 pub struct TableArgs {
@@ -41,6 +42,14 @@ enum TableCommand {
         /// Published figures. Defaults to published.toml beside the layout.
         #[arg(long)]
         published: Option<PathBuf>,
+    },
+    /// Build a published-scaled table from published KOSIS figures. Writes nothing when the
+    /// fitted curve misses the published mean or quintile means.
+    Published {
+        /// The published figures, such as tables/published/2026.toml.
+        figures: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
     },
     /// Write synthetic microdata whose weighted cutoffs are exactly those of a table.
     Synth {
@@ -83,6 +92,15 @@ pub fn run(args: &TableArgs) -> ExitCode {
             out,
             published_out,
         } => run_synth(from, layout, *rows, *seed, out, published_out.as_deref()),
+        TableCommand::Published { figures, out } => {
+            return match run_published(figures, out) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("verify table: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -151,6 +169,22 @@ fn run_build(
         built.table.segments().count(),
         inputs.households(),
         inputs.outside_segments()
+    );
+    Ok(())
+}
+
+fn run_published(figures: &Path, out: &Path) -> Result<(), PublishedError> {
+    let built = published::build(&published::read(figures)?).inspect_err(|err| {
+        if let PublishedError::CheckFailed(report) = err {
+            print!("{report}");
+        }
+    })?;
+    print!("{}", built.report);
+    write_atomically(out, &built.json)?;
+    println!(
+        "wrote {}: {} segments, method published-scaled",
+        out.display(),
+        built.table.segments().count()
     );
     Ok(())
 }

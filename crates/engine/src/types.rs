@@ -3,7 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::band::{MoneyBand, PercentBand};
-use crate::table::SegmentKey;
+use crate::table::{Method, SegmentKey};
 
 /// An amount in won. Money is never a float.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -180,11 +180,15 @@ pub enum Tier {
 pub struct PrivateResult {
     /// The partner's single-person segment.
     pub segment: SegmentKey,
-    /// How many of the segment's 99 one-percent cutoffs the net assets reach, 0 to 99.
+    /// How many of the segment's 99 one-percent cutoffs the net assets reach, 0 to 99,
+    /// rounded down to a multiple of 5 for a published-scaled table.
     pub percentile: u8,
     /// "상위 N%": 100 minus `percentile`.
     pub top_percent: u8,
     pub source: String,
+    /// The table's method. Absent in results stored before the field existed.
+    #[serde(default, skip_serializing_if = "Method::is_microdata")]
+    pub method: Method,
 }
 
 /// Shown to both partners. Holds no exact amount or ratio of either partner.
@@ -198,6 +202,9 @@ pub struct SharedReport {
     /// That capacity over the couple's take-home pay.
     pub estimated_savings_rate: PercentBand,
     pub source: String,
+    /// The table's method. Absent in reports stored before the field existed.
+    #[serde(default, skip_serializing_if = "Method::is_microdata")]
+    pub method: Method,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

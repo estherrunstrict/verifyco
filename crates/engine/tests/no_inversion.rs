@@ -18,6 +18,8 @@ use engine::{
 };
 
 const TABLE: &str = include_str!("../../../fixtures/mdis/synthetic-table.json");
+/// The published-scaled table built from KOSIS figures. Its age bands also cover 1952 to 2006.
+const KOSIS_TABLE: &str = include_str!("../../../tables/kosis-2026.json");
 const COUPLES: usize = 10_000;
 const DEFAULT_SEED: u64 = 0x5EED_2026_1211;
 
@@ -271,9 +273,18 @@ fn table() -> PercentileTable {
 
 #[test]
 fn no_inversion_holds_for_generated_couples() {
+    holds_for("synthetic", TABLE);
+}
+
+#[test]
+fn no_inversion_holds_for_the_published_table() {
+    holds_for("kosis-2026", KOSIS_TABLE);
+}
+
+fn holds_for(name: &str, json: &str) {
     let started = Instant::now();
     let seed = seed();
-    let t = table();
+    let t: PercentileTable = serde_json::from_str(json).unwrap();
     let w = widths(&t);
     let oracle =
         |a: &PartnerInput, b: &PartnerInput| -> SharedReport { shared_report(a, b, &t).unwrap() };
@@ -290,11 +301,11 @@ fn no_inversion_holds_for_generated_couples() {
         min_spending = min_spending.min(found.spending_span);
     }
     println!(
-        "no_inversion: seed {seed:#x}, {COUPLES} couples checked in {:.1?}",
+        "no_inversion ({name}): seed {seed:#x}, {COUPLES} couples checked in {:.1?}",
         started.elapsed()
     );
     println!(
-        "no_inversion: tiers GROWTH/STABLE/PRIME/PREMIER = {tiers:?}; narrowest B net-asset span = {min_net_ratio:.3} tier widths; narrowest B take-home span = {min_take_home} won; narrowest B spending span = {min_spending} won (band {})",
+        "no_inversion ({name}): tiers GROWTH/STABLE/PRIME/PREMIER = {tiers:?}; narrowest B net-asset span = {min_net_ratio:.3} tier widths; narrowest B take-home span = {min_take_home} won; narrowest B spending span = {min_spending} won (band {})",
         NARROWEST_MONEY_BAND.0
     );
     assert!(

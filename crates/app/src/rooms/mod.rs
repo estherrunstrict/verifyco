@@ -6,7 +6,7 @@ pub mod repo;
 pub mod seal;
 pub mod state;
 
-pub use compute::{Compute, ComputeError, Computed, EnginePending, PartnerInput};
+pub use compute::{Compute, ComputeError, Computed, EngineCompute, InputError, PartnerInput};
 pub use repo::{Invite, RoomError, RoomId, RoomStore, RoomView, SubmitOutcome};
 pub use seal::{ParticipantToken, RoomKey};
 pub use state::{Partner, RoomStatus, VerificationLevel};

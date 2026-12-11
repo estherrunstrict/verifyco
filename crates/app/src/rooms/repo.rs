@@ -7,7 +7,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::compute::{Compute, ComputeError, Computed, PartnerInput};
+use super::compute::{Compute, ComputeError, Computed, InputError, PartnerInput};
 use super::seal::{self, OpenError, ParticipantToken, RoomKey, Sealed};
 use super::state::{
     Effect, EventKind, Partner, ROOM_TTL, Room, RoomEvent, RoomStatus, TransitionError,
@@ -46,6 +46,8 @@ pub enum RoomError {
     Rejected(#[from] TransitionError),
     #[error(transparent)]
     Compute(#[from] ComputeError),
+    #[error(transparent)]
+    Input(#[from] InputError),
     #[error("a stored room row could not be read: {0}")]
     Unreadable(String),
     #[error(transparent)]
@@ -193,6 +195,7 @@ impl RoomStore {
             return Err(RoomError::Closed(room.status));
         }
 
+        self.compute.check(input)?;
         let event = submit_event(&room, partner, level);
         let submitter = Submitter {
             partner,
@@ -337,8 +340,7 @@ async fn apply(
                     s.key,
                     &associated_data(room_id, first, &room.level),
                     &sealed,
-                )?)
-                .map_err(|e| RoomError::Unreadable(e.to_string()))?;
+                )?)?;
                 let (a, b) = match s.partner {
                     Partner::A => (s.input, &opened),
                     Partner::B => (&opened, s.input),
@@ -364,7 +366,7 @@ async fn apply(
     )
     .bind(room_id.0)
     .bind(next.as_str())
-    .bind(shared)
+    .bind(shared.map(sqlx::types::Json))
     .bind(now)
     .execute(&mut **tx)
     .await?;
@@ -482,8 +484,8 @@ async fn store_private_results(
          WHERE room_id = $1",
     )
     .bind(room_id.0)
-    .bind(&computed.private_a)
-    .bind(&computed.private_b)
+    .bind(sqlx::types::Json(&computed.private_a))
+    .bind(sqlx::types::Json(&computed.private_b))
     .execute(&mut **tx)
     .await?;
     Ok(())

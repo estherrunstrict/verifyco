@@ -1,6 +1,6 @@
 //! `verify room ...`: drive a room from the shell, as V4's pages will from the browser.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,10 +10,11 @@ use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::cli::engine::DEFAULT_TABLE;
 use crate::config::Config;
 use crate::rooms::state::BaseLevel;
 use crate::rooms::{
-    EnginePending, ParticipantToken, Partner, PartnerInput, RoomId, RoomKey, RoomStore,
+    EngineCompute, ParticipantToken, Partner, PartnerInput, RoomId, RoomKey, RoomStore,
     VerificationLevel,
 };
 
@@ -68,21 +69,25 @@ enum RoomCommand {
     Expire,
     /// Print a room's status, level, whether an input is sealed, and its events. No values.
     Show { room_id: Uuid },
-    /// Time the second submit over many rooms and print its p95.
-    Bench {
-        #[arg(long, default_value_t = 500)]
-        rooms: usize,
-    },
 }
 
-pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::error::Error>> {
+/// The store the room commands use: Postgres from DATABASE_URL and the engine over the table at
+/// TABLE_PATH, or the synthetic table when it is unset.
+async fn open_store(config: &Config) -> Result<RoomStore, Box<dyn std::error::Error>> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
         .try_init();
+    let table = std::env::var_os("TABLE_PATH")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| PathBuf::from(DEFAULT_TABLE), PathBuf::from);
+    let compute = EngineCompute::from_file(&table)?;
     let pool = PgPoolOptions::new().connect(&config.database_url).await?;
-    // The engine is not wired in yet; see rooms::compute.
-    let store = RoomStore::new(pool, Arc::new(EnginePending));
+    Ok(RoomStore::new(pool, Arc::new(compute)))
+}
+
+pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let store = open_store(config).await?;
     match args.command {
         RoomCommand::Create { level } => {
             let invite = store.create(&level.level()?).await?;
@@ -146,19 +151,15 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
                 );
             }
         }
-        RoomCommand::Bench { rooms } => bench(&store, rooms).await?,
     }
     Ok(())
 }
 
 /// Reads a partner input from `path`. A couple fixture holding both partners under "a" and "b"
 /// gives the named partner's half.
-fn read_input(
-    path: &PathBuf,
-    partner: Partner,
-) -> Result<PartnerInput, Box<dyn std::error::Error>> {
+fn read_input(path: &Path, partner: Partner) -> Result<PartnerInput, Box<dyn std::error::Error>> {
     let mut value: Value = serde_json::from_slice(&std::fs::read(path)?)
-        .map_err(|e| format!("{} is not JSON: {e}", path.display()))?;
+        .map_err(|_| format!("{} is not JSON", path.display()))?;
     if let Some(obj) = value.as_object_mut()
         && obj.contains_key("a")
         && obj.contains_key("b")
@@ -168,15 +169,23 @@ fn read_input(
     Ok(PartnerInput::from_json(value)?)
 }
 
-async fn bench(store: &RoomStore, rooms: usize) -> Result<(), Box<dyn std::error::Error>> {
+/// `verify bench room`: opens `rooms` rooms and prints the p95 of the second submit, which
+/// decrypts, computes with the engine, stores the results, and deletes the ciphertext.
+pub async fn bench(config: &Config, rooms: usize) -> Result<(), Box<dyn std::error::Error>> {
+    let store = open_store(config).await?;
+    let store = &store;
+    let rooms = rooms.max(1);
     let level = VerificationLevel::self_typed();
-    let input = |net: i64| {
+    let input = |net: i64, sex: &str, birth_year: i64| {
         PartnerInput::from_json(json!({
             "net_assets": net,
-            "monthly_take_home": 3_100_000,
-            "monthly_spending": 1_900_000,
-            "sex": "F",
-            "birth_year": 1994,
+            "take_home_monthly": 3_400_000,
+            "spending_monthly": 1_600_000,
+            "sex": sex,
+            "birth_year": birth_year,
+            "allowance_to_parents": "under_300k",
+            "rent_by_transfer": "500k_to_1m",
+            "other_transfers": "none",
         }))
     };
     let mut ids = Vec::with_capacity(rooms);
@@ -191,10 +200,10 @@ async fn bench(store: &RoomStore, rooms: usize) -> Result<(), Box<dyn std::error
                 &invite.token_a,
                 &invite.key,
                 level.clone(),
-                &input(i as i64)?,
+                &input(150_000_000 + i as i64 * 100_000, "female", 1994)?,
             )
             .await?;
-        let b = input(-(i as i64))?;
+        let b = input(90_000_000 - i as i64 * 100_000, "male", 1993)?;
         let started = Instant::now();
         store
             .submit(

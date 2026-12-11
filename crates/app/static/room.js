@@ -216,6 +216,26 @@
     }
   }
 
+  // ---- report ----
+
+  // One click asks for the verified Clean Pass. The server keeps one row per room and nothing
+  // about who clicked, so the page shows the thanks only here.
+  async function interest(button) {
+    button.disabled = true;
+    const done = one("[data-interest-done]");
+    const error = one("[data-interest-error]");
+    error.hidden = true;
+    try {
+      const res = await fetch("/api/r/" + token() + "/interest", { method: "POST", cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      button.hidden = true;
+      done.hidden = false;
+    } catch {
+      error.hidden = false;
+      button.disabled = false;
+    }
+  }
+
   // ---- waiting ----
 
   let polling = null;
@@ -243,6 +263,7 @@
     if (!target || target.disabled) return;
     if (target.dataset.action === "create") create(target);
     else if (target.dataset.action === "share") share();
+    else if (target.dataset.action === "interest") interest(target);
     else if (target.dataset.copy) copy(target.dataset.copy);
     else if (target.dataset.go) go(target.dataset.go);
     else if (target.hasAttribute("data-keep-hash")) {

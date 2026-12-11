@@ -111,10 +111,21 @@ impl Reply {
 
 impl Server {
     async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        self.send_with(method, path, body, "").await
+    }
+
+    /// `headers` is extra header lines, each ending in CRLF.
+    async fn send_with(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        headers: &str,
+    ) -> Reply {
         let body = body.map(|b| b.to_string()).unwrap_or_default();
         let mut stream = TcpStream::connect(self.addr).await.unwrap();
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -544,4 +555,138 @@ fn no_template_uses_a_banned_word() {
         seen += 1;
     }
     assert!(seen >= 7);
+}
+
+async fn interest_rows(pool: &PgPool, id: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM interest WHERE room_id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_clean_pass_button_keeps_one_row_per_room() {
+    let s = serve().await;
+    let room = s.create().await;
+    let interest = |token: &str| format!("/api/r/{token}/interest");
+    let early = s.send("POST", &interest(&room.a), None).await;
+    assert_eq!(
+        (early.status, early.json()),
+        (409, json!({ "error": "not_opened" }))
+    );
+    assert_eq!(
+        s.send("POST", &interest(&"0".repeat(64)), None)
+            .await
+            .status,
+        404
+    );
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
+
+    let report = s.get(&format!("/r/{}", room.a)).await;
+    assert_eq!(report.page(), "report");
+    assert!(report.body.contains(r#"data-action="interest""#));
+    assert!(report.body.contains("국세·지방세·건강보험료 체납"));
+    assert!(
+        report
+            .body
+            .contains("카드론·대출 연체와 신용점수는 보지 않아요")
+    );
+    let tier_at = report.body.find(r#"class="tier""#).unwrap();
+    assert!(tier_at < report.body.find("data-interest-card").unwrap());
+
+    for token in [&room.a, &room.a, &room.b] {
+        assert_eq!(s.send("POST", &interest(token), None).await.status, 204);
+    }
+    assert_eq!(interest_rows(&s.pool, room.id).await, 1);
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_name = 'interest' ORDER BY ordinal_position",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(columns, ["id", "room_id", "created_at"]);
+}
+
+async fn same_client(pool: &PgPool, id: Uuid) -> Option<bool> {
+    sqlx::query_scalar(
+        "SELECT same_client FROM room_events WHERE room_id = $1 AND event = 'SECOND_SUBMITTED'",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Opens a room with each partner's browser cookie, or none.
+async fn open_with(s: &Server, cookie_a: Option<&str>, cookie_b: Option<&str>) -> Room {
+    let room = s.create().await;
+    let header =
+        |c: Option<&str>| c.map_or(String::new(), |c| format!("Cookie: vc_client={c}\r\n"));
+    for (token, input, cookie) in [
+        (&room.a, input("a"), cookie_a),
+        (&room.b, input("b"), cookie_b),
+    ] {
+        let body = json!({ "key": room.key, "level": "SELF_TYPED", "input": input });
+        let reply = s
+            .send_with(
+                "POST",
+                &format!("/api/r/{token}/submit"),
+                Some(&body),
+                &header(cookie),
+            )
+            .await;
+        assert_eq!(reply.status, 200);
+        if cookie.is_some() && token == &room.a {
+            let (mark, net): (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(
+                "SELECT client_cookie_mark, client_net_mark FROM sealed_inputs WHERE room_id = $1",
+            )
+            .bind(room.id)
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+            assert_eq!(mark.map(|m| m.len()), Some(32));
+            assert_eq!(net, None, "the test server knows no client address");
+        }
+    }
+    room
+}
+
+#[tokio::test]
+async fn one_browser_submitting_both_seats_is_marked() {
+    let s = serve().await;
+    let page = s.get("/").await;
+    let set = page.header("set-cookie").unwrap();
+    assert!(set.starts_with("vc_client="), "{set}");
+    assert!(
+        set.contains("HttpOnly") && set.contains("SameSite=Lax"),
+        "{set}"
+    );
+    let known = s
+        .send_with(
+            "GET",
+            "/",
+            None,
+            "Cookie: vc_client=0123456789abcdef0123456789abcdef\r\n",
+        )
+        .await;
+    assert_eq!(known.header("set-cookie"), None);
+
+    let one = "0123456789abcdef0123456789abcdef";
+    let two = "fedcba9876543210fedcba9876543210";
+    let same = open_with(&s, Some(one), Some(one)).await;
+    assert_eq!(same_client(&s.pool, same.id).await, Some(true));
+    let other = open_with(&s, Some(one), Some(two)).await;
+    assert_eq!(same_client(&s.pool, other.id).await, Some(false));
+    let unknown = open_with(&s, None, Some(one)).await;
+    assert_eq!(same_client(&s.pool, unknown.id).await, None);
+
+    // Nothing stored holds the cookie, and no mark outlives the sealed input.
+    for room in [&same, &other] {
+        let rows = stored_rows(&s.pool, room.id).await;
+        assert!(!rows.contains(one) && !rows.contains(two), "{rows}");
+        assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
+    }
 }

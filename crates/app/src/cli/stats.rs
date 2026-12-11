@@ -91,6 +91,8 @@ pub struct Funnel {
     pub pending: Vec<(Uuid, Duration)>,
     /// Opened rooms whose two submits came from one client.
     pub same_client: u64,
+    /// Opened rooms where one submit carried no client mark, so nobody can tell.
+    pub same_client_unknown: u64,
     pub interest: u64,
     /// Creation to second submit, for opened rooms.
     gaps: Vec<Duration>,
@@ -107,6 +109,7 @@ impl Funnel {
                     f.opened += 1;
                     f.gaps.push(gap);
                     f.same_client += u64::from(room.same_client == Some(true));
+                    f.same_client_unknown += u64::from(room.same_client.is_none());
                 }
                 Outcome::Late => f.late += 1,
                 Outcome::Expired => f.expired += 1,
@@ -194,9 +197,14 @@ impl Funnel {
             "same_client",
             self.same_client.to_string(),
             format!(
-                "of {} opened rooms had both submits from one browser, or one address and user agent",
+                "of {} opened rooms had both submits from one browser, or one address and user agent; an upper bound, since a couple on one network with the same phone and browser also counts",
                 self.opened
             ),
+        );
+        line(
+            "same_client_unknown",
+            self.same_client_unknown.to_string(),
+            "opened rooms where a submit carried no client mark".to_owned(),
         );
         line(
             "accept_rate_other_client",

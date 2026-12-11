@@ -30,6 +30,9 @@ pub struct SeedArgs {
     /// Only the first partner submits, and the room expires 7 days after creation.
     #[arg(long)]
     expired: bool,
+    /// Seed even though the database holds rooms that people used.
+    #[arg(long)]
+    force: bool,
 }
 
 /// One seeded room. Every seeded room gets a first submit 10 minutes after creation, or halfway
@@ -200,6 +203,16 @@ pub async fn insert_seed(pool: &PgPool, rooms: &[SeedRoom]) -> Result<Vec<Uuid>,
 
 /// Seeds the rooms `args` describe and prints their ids.
 pub async fn seed(pool: &PgPool, args: &SeedArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let used: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM participants)")
+        .fetch_one(pool)
+        .await?;
+    if used && !args.force {
+        return Err(
+            "this database holds rooms that people used; seeded rooms would count as real ones. \
+             Seed a test database, or pass --force"
+                .into(),
+        );
+    }
     let rooms = args.rooms(OffsetDateTime::now_utc())?;
     let ids = insert_seed(pool, &rooms).await?;
     println!("seeded {} rooms", ids.len());
@@ -224,6 +237,7 @@ mod tests {
                 opened_after_hours: opened,
                 waiting,
                 expired,
+                force: false,
             };
         let opened = args(Some(72.0), Some(5.0), false, false)
             .rooms(NOW)

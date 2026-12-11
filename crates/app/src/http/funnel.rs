@@ -38,7 +38,7 @@ pub fn routes(pool: PgPool) -> Router {
 pub struct Client {
     cookie: Option<String>,
     /// The client address and the user agent. None when the address is not known, so a proxy's
-    /// own address never makes every pair look the same.
+    /// own address does not make every pair look the same.
     net: Option<String>,
 }
 
@@ -64,11 +64,14 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
     }
 }
 
-/// The client's address: the peer, or, when the peer is this machine's own proxy, the address the
-/// proxy appended last to X-Forwarded-For.
+/// The client's address. A peer on a public address is the client. A peer on this machine or a
+/// private network is taken to be a proxy, and the client is the address it appended last to
+/// X-Forwarded-For, or unknown when there is none. This assumes such a proxy appends that header;
+/// a client reaching the server directly over a private network can set it to anything, which
+/// only lets it hide from the same-client count.
 fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap) -> Option<IpAddr> {
     let peer = peer?;
-    if !peer.is_loopback() {
+    if !is_internal(peer) {
         return Some(peer);
     }
     headers
@@ -78,6 +81,13 @@ fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap) -> Option<IpAddr> {
         .flat_map(|v| v.split(','))
         .filter_map(|v| v.trim().parse::<IpAddr>().ok())
         .next_back()
+}
+
+fn is_internal(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+    }
 }
 
 fn client_cookie(headers: &HeaderMap) -> Option<String> {
@@ -97,9 +107,11 @@ fn client_cookie(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-/// Gives a browser that has no client cookie one with the first page it loads.
+/// Gives a browser a client cookie with the first page it loads, and renews it with every page
+/// after that, so it lasts 8 days past the browser's last visit.
 pub async fn client_cookie_layer(request: Request, next: Next) -> Response {
-    let wants = request.method() == Method::GET && client_cookie(request.headers()).is_none();
+    let wants = request.method() == Method::GET;
+    let known = client_cookie(request.headers());
     let mut response = next.run(request).await;
     let is_page = response
         .headers()
@@ -107,9 +119,11 @@ pub async fn client_cookie_layer(request: Request, next: Next) -> Response {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/html"));
     if wants && is_page {
-        let mut id = [0u8; COOKIE_BYTES];
-        rand::fill(&mut id);
-        let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        let id = known.unwrap_or_else(|| {
+            let mut id = [0u8; COOKIE_BYTES];
+            rand::fill(&mut id);
+            id.iter().map(|b| format!("{b:02x}")).collect()
+        });
         let cookie =
             format!("{COOKIE}={id}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; SameSite=Lax");
         if let Ok(value) = HeaderValue::from_str(&cookie) {
@@ -308,6 +322,12 @@ mod tests {
             Some("198.51.100.4".parse().unwrap())
         );
         assert_eq!(client_ip(Some(local), &HeaderMap::new()), None);
+        let private: IpAddr = "10.1.2.3".parse().unwrap();
+        assert_eq!(
+            client_ip(Some(private), &forwarded),
+            Some("198.51.100.4".parse().unwrap())
+        );
+        assert_eq!(client_ip(Some(private), &HeaderMap::new()), None);
         assert_eq!(client_ip(None, &forwarded), None);
     }
 

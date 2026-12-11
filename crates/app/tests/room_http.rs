@@ -68,6 +68,11 @@ struct Server {
 }
 
 async fn serve() -> Server {
+    serve_as(false).await
+}
+
+/// `with_peer` serves as `verify serve` does, passing each connection's address to handlers.
+async fn serve_as(with_peer: bool) -> Server {
     capture_logs();
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
     let pool = PgPoolOptions::new()
@@ -80,7 +85,12 @@ async fn serve() -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = verify::http::app(pool.clone(), table());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    if with_peer {
+        let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    } else {
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    }
     Server { addr, pool }
 }
 
@@ -622,12 +632,17 @@ async fn same_client(pool: &PgPool, id: Uuid) -> Option<bool> {
 
 /// Opens a room with each partner's browser cookie, or none.
 async fn open_with(s: &Server, cookie_a: Option<&str>, cookie_b: Option<&str>) -> Room {
-    let room = s.create().await;
     let header =
         |c: Option<&str>| c.map_or(String::new(), |c| format!("Cookie: vc_client={c}\r\n"));
-    for (token, input, cookie) in [
-        (&room.a, input("a"), cookie_a),
-        (&room.b, input("b"), cookie_b),
+    open_with_headers(s, &header(cookie_a), &header(cookie_b)).await
+}
+
+/// Opens a room with extra header lines on each partner's submit.
+async fn open_with_headers(s: &Server, headers_a: &str, headers_b: &str) -> Room {
+    let room = s.create().await;
+    for (token, input, headers) in [
+        (&room.a, input("a"), headers_a),
+        (&room.b, input("b"), headers_b),
     ] {
         let body = json!({ "key": room.key, "level": "SELF_TYPED", "input": input });
         let reply = s
@@ -635,11 +650,12 @@ async fn open_with(s: &Server, cookie_a: Option<&str>, cookie_b: Option<&str>) -
                 "POST",
                 &format!("/api/r/{token}/submit"),
                 Some(&body),
-                &header(cookie),
+                headers,
             )
             .await;
         assert_eq!(reply.status, 200);
-        if cookie.is_some() && token == &room.a {
+        if headers.contains("vc_client") && !headers.contains("X-Forwarded-For") && token == &room.a
+        {
             let (mark, net): (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(
                 "SELECT client_cookie_mark, client_net_mark FROM sealed_inputs WHERE room_id = $1",
             )
@@ -672,7 +688,11 @@ async fn one_browser_submitting_both_seats_is_marked() {
             "Cookie: vc_client=0123456789abcdef0123456789abcdef\r\n",
         )
         .await;
-    assert_eq!(known.header("set-cookie"), None);
+    let renewed = known.header("set-cookie").unwrap();
+    assert!(
+        renewed.starts_with("vc_client=0123456789abcdef0123456789abcdef;"),
+        "a known browser keeps its id: {renewed}"
+    );
 
     let one = "0123456789abcdef0123456789abcdef";
     let two = "fedcba9876543210fedcba9876543210";
@@ -689,4 +709,77 @@ async fn one_browser_submitting_both_seats_is_marked() {
         assert!(!rows.contains(one) && !rows.contains(two), "{rows}");
         assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
     }
+}
+
+/// Behind a local proxy, one address and user agent counts as one client even when the cookies
+/// differ, and another address does not.
+#[tokio::test]
+async fn one_address_and_browser_behind_the_proxy_is_marked() {
+    let s = serve_as(true).await;
+    let client = |cookie: &str, ip: &str| {
+        format!(
+            "Cookie: vc_client={cookie}\r\nX-Forwarded-For: {ip}\r\nUser-Agent: test-phone/1\r\n"
+        )
+    };
+    let one = "0123456789abcdef0123456789abcdef";
+    let two = "fedcba9876543210fedcba9876543210";
+    let same = open_with_headers(
+        &s,
+        &client(one, "198.51.100.4"),
+        &client(two, "198.51.100.4"),
+    )
+    .await;
+    assert_eq!(same_client(&s.pool, same.id).await, Some(true));
+    let other = open_with_headers(
+        &s,
+        &client(one, "198.51.100.4"),
+        &client(two, "203.0.113.9"),
+    )
+    .await;
+    assert_eq!(same_client(&s.pool, other.id).await, Some(false));
+    let rows = stored_rows(&s.pool, other.id).await;
+    assert!(
+        !rows.contains("198.51.100.4") && !rows.contains("test-phone"),
+        "{rows}"
+    );
+}
+
+/// The first submit's marks go with the sealed input when the room expires.
+#[tokio::test]
+async fn no_mark_outlives_an_expired_room() {
+    let s = serve().await;
+    let room = s.create().await;
+    let body = json!({ "key": room.key, "level": "SELF_TYPED", "input": input("a") });
+    let reply = s
+        .send_with(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&body),
+            "Cookie: vc_client=0123456789abcdef0123456789abcdef\r\n",
+        )
+        .await;
+    assert_eq!(reply.status, 200);
+    let marks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sealed_inputs WHERE room_id = $1 AND client_cookie_mark IS NOT NULL",
+    )
+    .bind(room.id)
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(marks, 1);
+    sqlx::query("UPDATE rooms SET created_at = now() - interval '8 days' WHERE id = $1")
+        .bind(room.id)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!(s.get(&format!("/r/{}", room.b)).await.page(), "expired");
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
+    let marks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sealed_inputs WHERE client_cookie_mark IS NOT NULL AND room_id = $1",
+    )
+    .bind(room.id)
+    .fetch_one(&s.pool)
+    .await
+    .unwrap();
+    assert_eq!(marks, 0);
 }

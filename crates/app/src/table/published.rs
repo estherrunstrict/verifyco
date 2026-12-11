@@ -4,7 +4,9 @@
 //! decile boundaries and bracket shares, with a Pareto tail above P90 fitted to the top-decile
 //! mean. Each segment's curve is `a + b * Q(p)`, with `a` and `b` chosen so that the
 //! segment's published median and mean hold exactly on the curve. The fit uses `f64`; the
-//! table gets whole-만원 cutoffs, so a last-bit difference in `powf` cannot change a byte.
+//! table gets whole-만원 cutoffs, so a last-bit difference in `powf` between platforms changes
+//! a byte only if a cutoff sits within that difference of a half 만원. `table_published` rebuilds
+//! the committed table on every CI run to catch that.
 //!
 //! Nothing is written unless the curve reproduces the published mean and quintile means
 //! within the tolerances in the input file.
@@ -12,7 +14,7 @@
 use std::fmt;
 use std::path::Path;
 
-use engine::{Method, PercentileTable, SegmentKey, Sex, Won};
+use engine::{Method, NARROWEST_NET_ASSET_TIER, PercentileTable, SegmentKey, Sex, TableError, Won};
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -214,10 +216,19 @@ impl Published {
                 "brackets.shares_permille sum to {total}, not 1000 within rounding"
             ));
         }
+        // A tolerance wide enough to pass any curve would make the check meaningless, so each is
+        // capped: 5% of the published mean for amounts, 1 percentage point for the share.
         let t = &p.tolerance;
-        if t.mean_manwon < 0 || t.quintile_mean_manwon < 0 || t.top_decile_share_permille < 0 {
-            return Err("tolerances must not be negative".into());
+        let cap = p.mean.value_manwon.abs() / 20;
+        if !(0..=cap).contains(&t.mean_manwon)
+            || !(0..=cap).contains(&t.quintile_mean_manwon)
+            || !(0..=10).contains(&t.top_decile_share_permille)
+        {
+            return Err(format!(
+                "tolerances must be 0 to {cap} 만원 (5% of the mean) and 0 to 10 permille"
+            ));
         }
+        check_bands(&p.segments)?;
         if !p.segments.iter().any(|s| s.household == Household::Single)
             || !p
                 .segments
@@ -235,10 +246,39 @@ impl Published {
     fn attribution_line(&self) -> String {
         let a = &self.attribution;
         format!(
-            "{}, 「{}」, 작성일 {}, 조회일 {}, 「{}」, {}",
+            "{}, 「{}」, 자료갱신일 {}, 조회일 {}, 「{}」, {}",
             a.producer, a.survey, a.compiled_on, a.read_on, a.table_title, a.url
         )
     }
+}
+
+/// The householder age bands must run without a gap, or a couple whose older partner falls in
+/// the gap gets no report. The single-person band must cover the same ages.
+fn check_bands(segments: &[SegmentFigures]) -> Result<(), String> {
+    let mut bands: Vec<(u8, u8)> = segments
+        .iter()
+        .filter(|s| s.household == Household::HouseholderAge)
+        .map(|s| (s.age_from, s.age_to))
+        .collect();
+    bands.sort_unstable();
+    for w in bands.windows(2) {
+        if u16::from(w[1].0) != u16::from(w[0].1) + 1 {
+            return Err(format!(
+                "householder age bands {}-{} and {}-{} leave a gap or overlap",
+                w[0].0, w[0].1, w[1].0, w[1].1
+            ));
+        }
+    }
+    let (from, to) = (bands[0].0, bands[bands.len() - 1].1);
+    for s in segments.iter().filter(|s| s.household == Household::Single) {
+        if s.age_from > from || s.age_to < to {
+            return Err(format!(
+                "segment {}: ages {}-{} do not cover the householder bands {from}-{to}",
+                s.label, s.age_from, s.age_to
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The national quantile function: linear between knots up to P90, Pareto above.
@@ -471,6 +511,7 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
 
     let mut fits = Vec::new();
     let mut segments = Vec::new();
+    let mut labels: Vec<(SegmentKey, &str)> = Vec::new();
     for s in &p.segments {
         let err = |message: String| PublishedError::Segment {
             label: s.label.clone(),
@@ -486,31 +527,39 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
         }
         let a = median_s - b * median;
         let cutoffs: Vec<Won> = (1..=99)
-            .map(|k| Won((a + b * curve.quantile(f64::from(k) / 100.0)).round() as i64 * MAN))
-            .collect();
+            .map(|k| {
+                let manwon = (a + b * curve.quantile(f64::from(k) / 100.0)).round();
+                // `as` saturates, so a value past i64 shows up here as an overflow, not a wrap.
+                (manwon as i64)
+                    .checked_mul(MAN)
+                    .filter(|won| won.abs() <= engine::MAX_AMOUNT)
+                    .map(Won)
+                    .ok_or_else(|| err(format!("cutoff {k} is {manwon} 만원, past ₩1조")))
+            })
+            .collect::<Result<_, _>>()?;
         if s.age_from > s.age_to {
             return Err(err("age_from is above age_to".into()));
         }
         match s.household {
             Household::Single => {
                 for sex in [Sex::Female, Sex::Male] {
-                    segments.push((
-                        SegmentKey::Single {
-                            sex,
-                            age_from: s.age_from,
-                            age_to: s.age_to,
-                        },
-                        cutoffs.clone(),
-                    ));
+                    let key = SegmentKey::Single {
+                        sex,
+                        age_from: s.age_from,
+                        age_to: s.age_to,
+                    };
+                    labels.push((key, &s.label));
+                    segments.push((key, cutoffs.clone()));
                 }
             }
-            Household::HouseholderAge => segments.push((
-                SegmentKey::Couple {
+            Household::HouseholderAge => {
+                let key = SegmentKey::Couple {
                     householder_age_from: s.age_from,
                     householder_age_to: s.age_to,
-                },
-                cutoffs,
-            )),
+                };
+                labels.push((key, &s.label));
+                segments.push((key, cutoffs));
+            }
         }
         fits.push(SegmentFit {
             label: s.label.clone(),
@@ -538,7 +587,25 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
         p.attribution_line(),
         segments,
     )
-    .map_err(|e| PublishedError::Invalid(e.to_string()))?;
+    .map_err(|e| match e {
+        // Name the segment as the input file does: these are all households by householder
+        // age, not the two-person households the engine's key describes.
+        TableError::NarrowTier {
+            segment,
+            tier,
+            width,
+        } => PublishedError::Segment {
+            label: labels
+                .iter()
+                .find(|(key, _)| *key == segment)
+                .map_or_else(|| segment.to_string(), |(_, label)| (*label).to_owned()),
+            message: format!(
+                "the {tier:?} tier is {width} won wide, under the minimum {}",
+                NARROWEST_NET_ASSET_TIER.0
+            ),
+        },
+        other => PublishedError::Invalid(other.to_string()),
+    })?;
     let json = render(&table);
     Ok(Built {
         table,

@@ -6,7 +6,8 @@
 survey_year = 2026
 reference_date = "2026-03-31"
 
-# The six-part attribution every report prints.
+# The six-part attribution every report prints. compiled_on is the date KOSIS shows as
+# 자료갱신일, and the source line labels it so.
 [attribution]
 producer = "국가데이터처·금융감독원·한국은행"
 survey = "가계금융복지조사"

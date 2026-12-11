@@ -137,7 +137,12 @@ fn a_segment_whose_mean_is_near_its_median_is_a_narrow_tier() {
     let (run, out) = run_changed(&dir, "mean_manwon = 8417", "mean_manwon = 4700");
     let printed = text(&run);
     assert!(!run.status.success(), "{printed}");
-    assert!(printed.contains("under the minimum 10000000"), "{printed}");
+    assert!(
+        printed.contains(
+            "segment 29세 이하: the Prime tier is 2790000 won wide, under the minimum 10000000"
+        ),
+        "{printed}"
+    );
     assert!(!out.exists());
 }
 
@@ -172,4 +177,27 @@ fn a_mean_below_the_median_is_refused() {
         matches!(&err, PublishedError::Segment { label, .. } if label == "1인"),
         "{err}"
     );
+}
+
+#[test]
+fn a_tolerance_wide_enough_to_pass_anything_is_refused() {
+    let text = figures().replacen("mean_manwon = 250", "mean_manwon = 40000", 1);
+    let err = Published::parse(&text).unwrap_err();
+    assert!(err.contains("5% of the mean"), "{err}");
+}
+
+#[test]
+fn a_gap_between_householder_bands_is_refused() {
+    let text = figures().replacen("age_from = 30\n", "age_from = 31\n", 1);
+    let err = Published::parse(&text).unwrap_err();
+    assert!(err.contains("20-29 and 31-39"), "{err}");
+}
+
+#[test]
+fn a_cutoff_past_the_largest_amount_is_refused() {
+    let text = figures().replacen("mean_manwon = 19601", "mean_manwon = 900000000000", 1);
+    let err = published::build(&Published::parse(&text).unwrap())
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("past ₩1조"), "{err}");
 }

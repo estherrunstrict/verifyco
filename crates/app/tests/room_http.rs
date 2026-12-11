@@ -460,7 +460,7 @@ async fn a_published_table_words_both_pages_as_estimates() {
     for part in [
         "국가데이터처·금융감독원·한국은행",
         "「가계금융복지조사」",
-        "작성일 2026-12-03",
+        "자료갱신일 2026-12-03",
         "조회일 2026-12-11",
         "「순자산, 가구소득의 분위별 평균, 점유율 및 경계값 외 4개 표」",
         "https://kosis.kr/statHtml/statHtml.do?orgId=101",

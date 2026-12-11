@@ -99,47 +99,12 @@ impl TryFrom<RawTable> for PercentileTable {
     type Error = TableError;
 
     fn try_from(raw: RawTable) -> Result<Self, TableError> {
-        if raw.source.trim().is_empty() {
-            return Err(TableError::EmptySource);
-        }
-        if !is_iso_date(&raw.reference_date) {
-            return Err(TableError::BadReferenceDate(raw.reference_date));
-        }
-        let mut segments: Vec<Segment> = Vec::with_capacity(raw.segments.len());
-        for seg in raw.segments {
-            let (from, to) = seg.key.ages();
-            if from > to {
-                return Err(TableError::BadAgeBand(seg.key));
-            }
-            if seg.cutoffs.len() != CUTOFFS {
-                return Err(TableError::WrongCutoffCount {
-                    segment: seg.key,
-                    got: seg.cutoffs.len(),
-                });
-            }
-            if let Some(at) = seg.cutoffs.windows(2).position(|w| w[0] > w[1]) {
-                return Err(TableError::UnsortedCutoffs {
-                    segment: seg.key,
-                    percentile: at + 2,
-                });
-            }
-            if let Some(other) = segments.iter().find(|s| {
-                let (f, t) = s.key.ages();
-                s.key.same_kind(seg.key) && f <= to && from <= t
-            }) {
-                return Err(TableError::OverlappingSegments(other.key, seg.key));
-            }
-            segments.push(Segment {
-                key: seg.key,
-                cutoffs: seg.cutoffs.into_iter().map(Won).collect(),
-            });
-        }
-        Ok(Self {
-            survey_year: raw.survey_year,
-            reference_date: raw.reference_date,
-            source: raw.source,
-            segments,
-        })
+        let segments = raw
+            .segments
+            .into_iter()
+            .map(|s| (s.key, s.cutoffs.into_iter().map(Won).collect()))
+            .collect();
+        Self::new(raw.survey_year, raw.reference_date, raw.source, segments)
     }
 }
 
@@ -161,6 +126,25 @@ impl From<PercentileTable> for RawTable {
     }
 }
 
+/// The shared report names a couple's tier, so a bounded tier narrower than the narrowest
+/// band the report shows would tell one partner the other's net assets almost exactly.
+/// `no_inversion` measures spans against the tier width and cannot catch a narrow tier.
+fn check_tier_widths(segment: SegmentKey, cutoffs: &[Won]) -> Result<(), TableError> {
+    let at = |p: u8| cutoffs[usize::from(p) - 1].0;
+    for pair in TIER_FLOORS.windows(2) {
+        let ((_, top), (tier, floor)) = (pair[0], pair[1]);
+        let width = at(top) - at(floor);
+        if width < band::NARROWEST_MONEY_BAND.0 {
+            return Err(TableError::NarrowTier {
+                segment,
+                tier,
+                width,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn is_iso_date(s: &str) -> bool {
     let b = s.as_bytes();
     let shape = b.len() == 10
@@ -174,8 +158,72 @@ fn is_iso_date(s: &str) -> bool {
 }
 
 impl PercentileTable {
+    /// The only way to make a table; deserializing calls it too. `segments` holds each key
+    /// with its 99 cutoffs, in the order the table keeps them.
+    pub fn new(
+        survey_year: u16,
+        reference_date: String,
+        source: String,
+        segments: Vec<(SegmentKey, Vec<Won>)>,
+    ) -> Result<Self, TableError> {
+        if source.trim().is_empty() {
+            return Err(TableError::EmptySource);
+        }
+        if !is_iso_date(&reference_date) {
+            return Err(TableError::BadReferenceDate(reference_date));
+        }
+        let mut checked: Vec<Segment> = Vec::with_capacity(segments.len());
+        for (key, cutoffs) in segments {
+            let (from, to) = key.ages();
+            if from > to {
+                return Err(TableError::BadAgeBand(key));
+            }
+            if cutoffs.len() != CUTOFFS {
+                return Err(TableError::WrongCutoffCount {
+                    segment: key,
+                    got: cutoffs.len(),
+                });
+            }
+            if let Some(at) = cutoffs.windows(2).position(|w| w[0] > w[1]) {
+                return Err(TableError::UnsortedCutoffs {
+                    segment: key,
+                    percentile: at + 2,
+                });
+            }
+            if let Some(other) = checked.iter().find(|s| {
+                let (f, t) = s.key.ages();
+                s.key.same_kind(key) && f <= to && from <= t
+            }) {
+                return Err(TableError::OverlappingSegments(other.key, key));
+            }
+            if let SegmentKey::Couple { .. } = key {
+                check_tier_widths(key, &cutoffs)?;
+            }
+            checked.push(Segment { key, cutoffs });
+        }
+        Ok(Self {
+            survey_year,
+            reference_date,
+            source,
+            segments: checked,
+        })
+    }
+
     pub fn survey_year(&self) -> u16 {
         self.survey_year
+    }
+
+    pub fn reference_date(&self) -> &str {
+        &self.reference_date
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Each segment's key and its 99 cutoffs, in table order.
+    pub fn segments(&self) -> impl Iterator<Item = (SegmentKey, &[Won])> + '_ {
+        self.segments.iter().map(|s| (s.key, s.cutoffs.as_slice()))
     }
 
     /// The line every report prints: the source, the survey year, and the reference date.
@@ -286,6 +334,12 @@ pub enum TableError {
         percentile: usize,
     },
     OverlappingSegments(SegmentKey, SegmentKey),
+    /// A bounded tier of a couple segment is narrower than the narrowest report band.
+    NarrowTier {
+        segment: SegmentKey,
+        tier: Tier,
+        width: i64,
+    },
 }
 
 impl fmt::Display for TableError {
@@ -308,6 +362,15 @@ impl fmt::Display for TableError {
                 percentile - 1
             ),
             TableError::OverlappingSegments(a, b) => write!(f, "{a} overlaps {b}"),
+            TableError::NarrowTier {
+                segment,
+                tier,
+                width,
+            } => write!(
+                f,
+                "{segment}: the {tier:?} tier is {width} won wide, under the narrowest report band {}",
+                band::NARROWEST_MONEY_BAND.0
+            ),
         }
     }
 }

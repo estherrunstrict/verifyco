@@ -7,6 +7,9 @@ CREATE TABLE rooms (
     -- The verification level both partners must complete, chosen at creation (brief decision 6).
     base_level text NOT NULL CHECK (base_level IN ('SELF_TYPED')),
     modules text[] NOT NULL DEFAULT '{}',
+    -- An AES-GCM nonce and tag over an empty message under the room key. It lets every submit
+    -- check the key without the server holding it.
+    key_check bytea NOT NULL CHECK (octet_length(key_check) = 28),
     shared_report jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),

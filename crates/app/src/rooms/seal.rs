@@ -127,6 +127,22 @@ pub fn open(key: &RoomKey, aad: &[u8], sealed: &Sealed) -> Result<Vec<u8>, OpenE
         .map_err(|_| OpenError)
 }
 
+/// A nonce and an AES-GCM tag over an empty message, which only `key` reproduces. It reveals
+/// nothing about the key and lets a submit be checked before anything is sealed.
+pub fn key_check(key: &RoomKey, aad: &[u8]) -> Vec<u8> {
+    let sealed = seal(key, aad, b"");
+    [&sealed.nonce[..], &sealed.ciphertext].concat()
+}
+
+pub fn verify_key_check(key: &RoomKey, aad: &[u8], check: &[u8]) -> Result<(), OpenError> {
+    let (nonce, tag) = check.split_at_checked(NONCE_BYTES).ok_or(OpenError)?;
+    let sealed = Sealed {
+        nonce: nonce.try_into().map_err(|_| OpenError)?,
+        ciphertext: tag.to_vec(),
+    };
+    open(key, aad, &sealed).map(|_| ())
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -179,6 +195,22 @@ mod tests {
         let key = RoomKey::generate();
         let sealed = seal(&key, b"", b"123456789");
         assert!(!sealed.ciphertext.windows(9).any(|w| w == b"123456789"));
+    }
+
+    #[test]
+    fn key_check_accepts_only_its_key_and_aad() {
+        let key = RoomKey::generate();
+        let check = key_check(&key, b"room");
+        assert_eq!(check.len(), NONCE_BYTES + 16);
+        assert_eq!(verify_key_check(&key, b"room", &check), Ok(()));
+        assert_eq!(verify_key_check(&key, b"other", &check), Err(OpenError));
+        let mut other = key.0;
+        other[31] ^= 0x80;
+        assert_eq!(
+            verify_key_check(&RoomKey(other), b"room", &check),
+            Err(OpenError)
+        );
+        assert_eq!(verify_key_check(&key, b"room", &check[..5]), Err(OpenError));
     }
 
     #[test]

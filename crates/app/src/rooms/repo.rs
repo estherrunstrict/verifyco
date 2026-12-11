@@ -36,7 +36,7 @@ pub struct SubmitOutcome {
 pub enum RoomError {
     #[error("no room has this participant token for this partner")]
     UnknownToken,
-    #[error("the room key does not open the waiting input")]
+    #[error("this is not the room's key")]
     WrongKey,
     #[error("the room expired before this submit")]
     Expired,
@@ -108,12 +108,18 @@ impl RoomStore {
             token_b: ParticipantToken::generate(),
         };
         let mut tx = self.pool.begin().await?;
-        sqlx::query("INSERT INTO rooms (id, base_level, modules) VALUES ($1, $2, $3)")
-            .bind(invite.room_id.0)
-            .bind(level.base.as_str())
-            .bind(level.module_names())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO rooms (id, base_level, modules, key_check) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(invite.room_id.0)
+        .bind(level.base.as_str())
+        .bind(level.module_names())
+        .bind(seal::key_check(
+            &invite.key,
+            &key_check_data(invite.room_id),
+        ))
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "INSERT INTO participants (room_id, partner, token_hash) VALUES ($1, 'a', $2), ($1, 'b', $3)",
         )
@@ -161,7 +167,8 @@ impl RoomStore {
             return Err(RoomError::UnknownToken);
         }
 
-        let (room, created_at) = lock_room(&mut tx, room_id).await?;
+        let (room, created_at, key_check) = lock_room(&mut tx, room_id).await?;
+        seal::verify_key_check(key, &key_check_data(room_id), &key_check)?;
         if matches!(
             room.status,
             RoomStatus::Created | RoomStatus::WaitingForPartner
@@ -215,7 +222,7 @@ impl RoomStore {
         .await?;
         for id in &due {
             let room_id = RoomId(*id);
-            let (room, _) = lock_room(&mut tx, room_id).await?;
+            let (room, _, _) = lock_room(&mut tx, room_id).await?;
             apply(
                 &mut tx,
                 &*self.compute,
@@ -369,6 +376,10 @@ async fn apply(
     })
 }
 
+fn key_check_data(room_id: RoomId) -> Vec<u8> {
+    format!("verifyco-room-key-check-v1:{}", room_id.0).into_bytes()
+}
+
 /// Binds a sealed input to its room, its partner, and the room's level, so a ciphertext copied to
 /// another room or partner does not open.
 fn associated_data(room_id: RoomId, partner: Partner, level: &VerificationLevel) -> Vec<u8> {
@@ -378,14 +389,21 @@ fn associated_data(room_id: RoomId, partner: Partner, level: &VerificationLevel)
 async fn lock_room(
     tx: &mut Transaction<'_, Postgres>,
     room_id: RoomId,
-) -> Result<(Room, OffsetDateTime), RoomError> {
-    let row: Option<(String, String, Vec<String>, OffsetDateTime)> = sqlx::query_as(
-        "SELECT status, base_level, modules, created_at FROM rooms WHERE id = $1 FOR UPDATE",
+) -> Result<(Room, OffsetDateTime, Vec<u8>), RoomError> {
+    let row: Option<LockedRow> = sqlx::query_as(
+        "SELECT status, base_level, modules, created_at, key_check FROM rooms
+         WHERE id = $1 FOR UPDATE",
     )
     .bind(room_id.0)
     .fetch_optional(&mut **tx)
     .await?;
-    let (status, base, modules, created_at) = row.ok_or(RoomError::UnknownToken)?;
+    let LockedRow {
+        status,
+        base_level: base,
+        modules,
+        created_at,
+        key_check,
+    } = row.ok_or(RoomError::UnknownToken)?;
     let sealed_by: Option<String> =
         sqlx::query_scalar("SELECT partner FROM sealed_inputs WHERE room_id = $1")
             .bind(room_id.0)
@@ -398,7 +416,17 @@ async fn lock_room(
             sealed_by: sealed_by.as_deref().map(decode).transpose()?,
         },
         created_at,
+        key_check,
     ))
+}
+
+#[derive(sqlx::FromRow)]
+struct LockedRow {
+    status: String,
+    base_level: String,
+    modules: Vec<String>,
+    created_at: OffsetDateTime,
+    key_check: Vec<u8>,
 }
 
 async fn store_sealed(

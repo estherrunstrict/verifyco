@@ -195,6 +195,32 @@ async fn a_wrong_key_fails_without_changing_the_room() {
 }
 
 #[tokio::test]
+async fn a_wrong_key_on_the_first_submit_is_refused_before_anything_is_stored() {
+    let (store, _, pool) = setup().await;
+    let invite = store.create(&level()).await.unwrap();
+    let wrong = RoomKey::generate();
+    let err = submit(&store, &invite, Partner::A, &wrong)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RoomError::WrongKey), "{err:?}");
+    assert_eq!(status(&store, &invite).await, RoomStatus::Created);
+    assert_eq!(sealed_row(&pool, &invite).await, None);
+    assert_eq!(events(&pool, &invite).await, ["ROOM_CREATED"]);
+
+    submit(&store, &invite, Partner::A, &invite.key)
+        .await
+        .unwrap();
+    let err = submit(&store, &invite, Partner::A, &wrong)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, RoomError::WrongKey), "{err:?}");
+    submit(&store, &invite, Partner::B, &invite.key)
+        .await
+        .unwrap();
+    assert_eq!(status(&store, &invite).await, RoomStatus::Opened);
+}
+
+#[tokio::test]
 async fn two_concurrent_second_submits_open_the_room_once() {
     let (store, echo, pool) = setup().await;
     for _ in 0..10 {

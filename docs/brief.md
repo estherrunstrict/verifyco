@@ -26,13 +26,14 @@ These were settled by the operator on 2026-12-11. The name is Verify.co. The cod
 4. **The AI suggests, and the user acts.** The agent proposes the check and explains it. The person taps 간편인증 and the final consent. The agent never authenticates for the person.
 5. **The MDIS table is updated every year and verified** before any report uses it. See "Percentile data".
 6. **Both partners verify at the same level.** The partner who creates the room picks the verification level. The invited partner sees that level before joining and must complete the same level. The shared report opens only when both have. A partner cannot join at a lower level, and nobody can ask the other for a level they did not take themselves. Added 2026-12-11.
+7. **The Clean Pass uses public records only.** It checks 국세 체납, 지방세 체납, and 건강보험료 체납. It does not check credit-bureau data such as 카드론, 현금서비스, or loan arrears, because a startup cannot lawfully gather that without a 본인신용정보관리업 licence or a licensed partner. Decided 2026-12-11 after the research in `docs/research-2026-12.md`.
 
 ## Goals and non-goals
 
 | Goals | Non-goals |
 |---|---|
 | Both partners see the shared report only after both have joined. | Showing either partner's exact amounts, now or on request. |
-| A Clean Pass that a risky partner sees privately first, with the choice to disclose. | Matching strangers. This is not a dating app. |
+| A Clean Pass from public records (tax and 건보료 arrears) that a risky partner sees privately first, with the choice to disclose. | Matching strangers. This is not a dating app. |
 | Tier and synergy figures computed from verified 간편인증 data and the MDIS table. | Storing raw Hometax, 건보, or credit data, even encrypted. |
 | One engine that serves the couple tool and a B2B API. | Full on-device proofs (zkPDF) in v1. |
 | A callable tool surface for private agents (MCP or A2A). | Letting the agent run 간편인증 itself. |
@@ -53,7 +54,7 @@ The operator sets the targets after the first experiment, as `soksem` did with E
 
 - As a partner who wants to talk about money, I want to send one invite link, so that we see our combined position without either of us opening a bank app.
 - As the invited partner, I want to see that my numbers stay hidden before I authenticate, so that the request does not feel like a test.
-- As a partner with a late payment, I want to see the finding privately first, so that I can explain it myself before the report opens.
+- As a partner with an unpaid tax or premium, I want to see the finding privately first, so that I can explain it myself before the report opens.
 - As the partner who creates the room, I want my partner to verify at the same level I did, so that neither of us is checked more than the other.
 - As a person with a private AI agent, I want the agent to suggest the check and prepare it, so that I only tap 간편인증 and approve.
 - As a 결혼정보회사 operator (phase 2), I want a verified badge through an API, so that my staff stop handling original documents.
@@ -89,11 +90,28 @@ The tier and the private percentile come from a lookup table built from the 가�
 | Phase | Ships | Gate |
 |---|---|---|
 | 0. Free calculator | Self-typed numbers, the MDIS table, a two-person room, an invite link. No 간편인증, no payment. | Invite accept rate measured with real couples. MDIS commercial-use approval requested. |
-| 1. Verified couple report | 간편인증 through CODEF in a stateless enclave, Clean Pass, signed tokens, payment, refund on expiry. | Legal review of 신용정보법 position. Approval from 국가데이터처. |
+| 1. Verified couple report | 간편인증 through CODEF in a stateless enclave, the public-records Clean Pass, signed tokens, payment, refund on expiry. | Legal review of the 개인정보보호법 and scraping position. CODEF confirms the Clean Pass products work with 간편인증. MDIS question answered, or the table stays on published KOSIS boundaries. |
+| Later. Credit Clean Pass | Adds 카드론, 현금서비스, and loan arrears. | A licensed MyData partner, or a legal opinion on the display-interface exception. |
 | 2. Agent surface | An MCP or A2A tool that a private agent calls to propose and prepare a check. The person still authenticates. | One agent completes the flow end to end with a real person tapping 간편인증. |
 | 3. B2B | Badge API for dating apps and 결혼정보회사, priced per check. | First paying partner. |
 | Optional. Health checkup | 국가건강검진 recency and, if both choose, an area summary, at the same level for both partners. | The gate in "Health checkup module". Earliest with phase 1. |
 | Conditional. Marriage history | 혼인관계증명서 (상세) match, at the same level for both partners. | The gate in "Marriage history module". Not scheduled. |
+
+## Clean Pass
+
+The Clean Pass answers one question: does either partner have an unpaid public debt the other should know about before they combine finances. It reads public records only (decision 7).
+
+| Check | Source | 간편인증 | Status |
+|---|---|---|---|
+| 국세 체납 없음 | 홈택스 납세증명서 | Yes for 홈택스 products. The personal 납세증명서 with 간편인증 is UNCONFIRMED. | Ask CODEF |
+| 지방세 체납 없음 | 위택스 or 정부24 지방세 납세증명 | UNCONFIRMED | Ask CODEF |
+| 건강보험료 체납 없음 | 건보공단 납부확인서 or 보험료 부과내역 | Yes, and it can share the approval with other 건보 calls | Subject to the vendor's 건보 agreement |
+
+**What it does not check.** 카드론, 현금서비스, loan arrears, and credit scores. These are credit data under 신용정보법. Gathering them needs a 본인신용정보관리업 licence, and the 2023-06-29 FSC/FSS interpretation finds combining them without one likely unlawful even with consent. They come back only through a licensed MyData partner, or after a legal opinion that a stateless enclave the operator cannot read counts as a pure display interface.
+
+**How it shows.** Pass shows one line per check. A failed check follows the existing path: the partner sees it privately first, and the other partner sees a neutral hold. Amounts and dates never show.
+
+**Why this is enough to start.** Unpaid taxes and premiums are serious, recorded publicly, and reachable today. The report must not claim more than it checked, so its line reads "국세·지방세·건강보험료 체납 없음", never "no risky debt".
 
 ## Health checkup module (optional, phase 1 or later)
 
@@ -146,7 +164,11 @@ Not reused: the 30-day retention, the restaurant data sources (여신금융협�
 
 ## Open questions
 
+The research of 2026-12-11 answers several of these and adds new ones. See `docs/research-2026-12.md`.
+
+
 - **[operator]** Ask 국가데이터처 for commercial use of the MDIS microdata. Phase 1 waits on the answer.
+- **[operator]** Ask CODEF whether the personal 국세 납세증명서 and the 지방세 납세증명 work with 간편인증, since the Clean Pass depends on them.
 - **[operator]** Legal review of the 신용정보법 position and of CODEF scraping under the 2027-02-20 본인전송요구권 rules noted in `docs/motivation-risks.md`.
 - **[agent]** Which private agents (Duet, Dots, others) can call an external MCP or A2A tool today, and how they show a consent step.
 - **[operator]** Ask CODEF, Hyphen, and Coocon two questions in writing. Does 전자가족관계등록시스템 issuance still work after 2026-09-01, and on what agreement with the court? Can one 간편인증 cover Hometax, 건보, and the court in one batch?

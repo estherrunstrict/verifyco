@@ -451,6 +451,7 @@ No prototype ran for this plan. Two questions stay unproven.
 - **Thin segments.** A sex by 5-year age band of single households may have few sample rows, which makes the private percentile noisy. V2 lane 9 warns. V1's owner may widen the band to 10 years if the real table shows thin segments.
 - **Lost fragment.** If a messenger strips the fragment, partner B cannot join. V4 shows a clear error. Appendix A tracks the KakaoTalk check.
 - **One-sided verification.** If one partner could verify less than the other, the room becomes a test of one person. V3 stores the room's level and rejects a submit at another level. V4 shows the level on the invite before B authenticates.
+- **Clean Pass scope.** The brief limits the Clean Pass to public records (decision 7). No PR in this plan reads credit-bureau data. A phase 1 plan must confirm that CODEF serves the personal 국세 and 지방세 납세증명 with 간편인증 before building on them.
 - **Health data.** 국가건강검진 results are 민감정보 under 개인정보보호법 article 23. The brief's health checkup module stays out of every PR in this plan until its legal review and batch check clear.
 - **Marriage history data.** 법원행정처 moved in 2026 to block scraping of 전자가족관계등록시스템. The brief's marriage history module stays out of every PR in this plan until its gate clears.
 - **Synergy model.** Savings capacity from self-typed numbers is a guess. The report labels it an estimate, per the brief.

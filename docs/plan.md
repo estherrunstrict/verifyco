@@ -470,6 +470,8 @@ The crates come from the `soksem` Appendix D table, which was measured on 2026-1
 | `RustCrypto/AEADs` | `aes-gcm` for sealed inputs |
 | `RustCrypto/hashes` | `sha2` for participant token hashes. Measured 2026-12-11: 2,454 stars, last push 2026-12-10, crate license MIT OR Apache-2.0 (GitHub reports none at the repository root). Added in V3. |
 | `rust-random/rand` | Tokens and room keys |
+| `toml-rs/toml` | `toml` for `layout.toml` and `published.toml`. Measured 2026-12-11: 1,099 stars, last push 2026-12-01, license Apache-2.0 (crate MIT OR Apache-2.0). Added in V2. |
+| `BurntSushi/rust-csv` | `csv` for the microdata file. Measured 2026-12-11: 1,970 stars, last push 2026-08-04, license Unlicense (crate Unlicense OR MIT). Added in V2. |
 | `clap-rs/clap` | `verify` subcommands |
 | `time-rs/time`, `uuid-rs/uuid` | Times and ids |
 | `dtolnay/thiserror` | Error types |

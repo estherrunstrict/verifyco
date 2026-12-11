@@ -7,3 +7,5 @@ mdis/
 !fixtures/mdis/
 fixtures/mdis/*
 !fixtures/mdis/synthetic-*
+!fixtures/mdis/layout.toml
+!fixtures/mdis/published.toml

@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::{Duration, OffsetDateTime};
-use verify::rooms::state::TransitionError;
 use verify::rooms::{
     Compute, ComputeError, Computed, Invite, Partner, PartnerInput, RoomError, RoomKey, RoomStatus,
     RoomStore, VerificationLevel,
@@ -236,13 +235,7 @@ async fn two_concurrent_second_submits_open_the_room_once() {
         assert_eq!(oks, 1, "{one:?} {two:?}");
         let rejected = if one.is_ok() { two } else { one };
         assert!(
-            matches!(
-                rejected,
-                Err(RoomError::Rejected(TransitionError::NotAllowed {
-                    from: RoomStatus::Opened,
-                    ..
-                }))
-            ),
+            matches!(rejected, Err(RoomError::Closed(RoomStatus::Opened))),
             "{rejected:?}"
         );
         let seconds = events(&pool, &invite)
@@ -309,13 +302,18 @@ async fn an_overdue_room_expires_and_loses_its_ciphertext() {
     submit(&store, &fresh, Partner::A, &fresh.key)
         .await
         .unwrap();
-    sqlx::query("UPDATE rooms SET created_at = created_at - interval '7 days' WHERE id = $1")
+    sqlx::query("UPDATE rooms SET created_at = created_at - interval '30 days' WHERE id = $1")
         .bind(invite.room_id.0)
         .execute(&pool)
         .await
         .unwrap();
 
-    let expired = store.expire_due(OffsetDateTime::now_utc()).await.unwrap();
+    // Sweep as of 20 days ago, so only rooms backdated past 27 days are due and a room another
+    // test backdated by 7 days is left alone.
+    let expired = store
+        .expire_due(OffsetDateTime::now_utc() - Duration::days(20))
+        .await
+        .unwrap();
     assert!(expired >= 1);
     assert_eq!(status(&store, &invite).await, RoomStatus::Expired);
     assert_eq!(sealed_row(&pool, &invite).await, None);
@@ -326,13 +324,7 @@ async fn an_overdue_room_expires_and_loses_its_ciphertext() {
         .await
         .unwrap_err();
     assert!(
-        matches!(
-            err,
-            RoomError::Rejected(TransitionError::NotAllowed {
-                from: RoomStatus::Expired,
-                ..
-            })
-        ),
+        matches!(err, RoomError::Closed(RoomStatus::Expired)),
         "{err:?}"
     );
     assert_eq!(

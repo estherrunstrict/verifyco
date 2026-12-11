@@ -5,7 +5,7 @@ CREATE TABLE rooms (
     status text NOT NULL DEFAULT 'CREATED'
         CHECK (status IN ('CREATED', 'WAITING_FOR_PARTNER', 'OPENED', 'EXPIRED')),
     -- The verification level both partners must complete, chosen at creation (brief decision 6).
-    base_level text NOT NULL CHECK (base_level IN ('SELF_TYPED')),
+    base_level text NOT NULL,
     modules text[] NOT NULL DEFAULT '{}',
     -- An AES-GCM nonce and tag over an empty message under the room key. It lets every submit
     -- check the key without the server holding it.
@@ -33,7 +33,7 @@ CREATE TABLE sealed_inputs (
     room_id uuid PRIMARY KEY REFERENCES rooms (id) ON DELETE CASCADE,
     partner text NOT NULL CHECK (partner IN ('a', 'b')),
     nonce bytea NOT NULL CHECK (octet_length(nonce) = 12),
-    ciphertext bytea NOT NULL,
+    ciphertext bytea NOT NULL CHECK (octet_length(ciphertext) >= 16),
     created_at timestamptz NOT NULL DEFAULT now()
 );
 

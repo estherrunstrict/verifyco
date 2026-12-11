@@ -40,6 +40,8 @@ pub enum RoomError {
     WrongKey,
     #[error("the room expired before this submit")]
     Expired,
+    #[error("the room is already {0}")]
+    Closed(RoomStatus),
     #[error("rejected: {0}")]
     Rejected(#[from] TransitionError),
     #[error(transparent)]
@@ -186,6 +188,9 @@ impl RoomStore {
             .await?;
             tx.commit().await?;
             return Err(RoomError::Expired);
+        }
+        if matches!(room.status, RoomStatus::Opened | RoomStatus::Expired) {
+            return Err(RoomError::Closed(room.status));
         }
 
         let event = submit_event(&room, partner, level);

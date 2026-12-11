@@ -1,10 +1,38 @@
 # Percentile tables
 
-The tier and the private percentile come from a `PercentileTable`: weighted 1% cutoffs of household net assets per segment, built from the 가계금융복지조사 microdata. This folder describes how a table is built each year and when one may be used.
+The tier and the private percentile come from a `PercentileTable`: 99 net-asset cutoffs per segment. A table is built one of two ways, and its `method` field says which.
 
-No real table exists in this repository. The only committed table is the synthetic fixture in [`fixtures/mdis/`](../fixtures/mdis/).
+| Method | Built from | Command | May a paid report use it? |
+|---|---|---|---|
+| `published-scaled` | Published KOSIS figures in [`published/`](published/) | `verify table published` | Yes, with the six-part attribution it prints |
+| `microdata` (the default when the field is absent) | 가계금융복지조사 microdata from MDIS | `verify table build` | Not until 국가데이터처 approves |
 
-## Approval gate
+The committed tables are [`kosis-2026.json`](kosis-2026.json), built from published figures, and the synthetic fixture in [`fixtures/mdis/`](../fixtures/mdis/). No table built from real microdata is committed.
+
+## Published figures (in use)
+
+[`published/2026.toml`](published/2026.toml) holds the 2026 figures, each with its KOSIS table id or release table, URL, and read date: the P10 to P90 boundaries, the net-asset bracket shares, the mean and quintile means, the top-decile mean and share, and the mean and median of each segment.
+
+```sh
+verify table published tables/published/2026.toml --out tables/kosis-2026.json
+TABLE_PATH=tables/kosis-2026.json verify serve
+```
+
+How the table is built:
+
+- **National curve.** The CDF runs linearly through the decile boundaries and the bracket edges. The lowest bracket (below -1억) is open, so `floor_manwon` assumes where it starts; it is not a published figure. Above P90 a Pareto tail is fitted to the top-decile mean, which gives alpha 2.04, P95 16.8억 and P99 36.9억 for 2026.
+- **Check.** The curve must reproduce the published mean within `tolerance.mean_manwon`, each quintile mean within `tolerance.quintile_mean_manwon`, and the top-decile share within `tolerance.top_decile_share_permille`. Otherwise the command prints each miss and writes nothing. For 2026 the largest miss is quintile 4, 320만원 above the published 49,557만원; the lowest quintile comes out 125만원 under, because the curve is linear across the negative brackets.
+- **Segments.** Each segment curve is `a + b * Q(p)`, with `a` and `b` solved so that the segment's published median and mean hold exactly. The 1인 curve fills the single-person segments for both sexes and ages 20 to 120, so the private page compares with all 1인 가구. The other segments are all households by householder age (29세 이하, 30대, 40대, 50대, 60세 이상), and the engine picks one by the older partner's age as it does for couples. The shared report therefore says "가구주 30대 가구 중", not 부부 가구.
+- **Display.** The private percentile is shown in 5-point steps, both pages say 추정(공표통계 기반), and the source line carries the attribution: producer, survey, compilation date, read date, table title, and URL.
+- **Tier width.** The ₩10M minimum below applies here too, so a segment whose mean sits close to its median is refused.
+
+Yearly: copy the TOML to `published/<year>.toml`, read every figure again from KOSIS and the release, update `read_on` and the attribution dates, build `kosis-<year>.json`, and commit both.
+
+**Upgrade.** The 통계데이터센터 custom table (맞춤형 통계) could give the cutoffs directly, such as two-person households by householder age and single-person households by sex and age, for about ₩150,000 per table. Whether its output may be used in a paid product is UNCONFIRMED. Ask 국가데이터처 before ordering one.
+
+## Microdata
+
+### Approval gate
 
 Real microdata, and any table built from it, stay on the operator's machine under `mdis/` (ignored by git). Do not commit them, and do not use them in a paid report, until 국가데이터처 answers in writing that this commercial use is allowed.
 
@@ -13,7 +41,7 @@ Real microdata, and any table built from it, stay on the operator's machine unde
 
 Sources and dates are in [`docs/research-2026-12.md`](../docs/research-2026-12.md), section 1. The questions to send are at the end of that file.
 
-## Yearly procedure
+### Yearly procedure
 
 Run these steps once a year, after MDIS publishes the new microdata.
 
@@ -27,7 +55,7 @@ Run these steps once a year, after MDIS publishes the new microdata.
 8. Point `TABLE_PATH` at the new table. Every report prints its source line with the survey year and the reference date.
 9. Keep the table local until the approval gate clears. After that, release it as the operator decides.
 
-## How a table is built
+### How a microdata table is built
 
 - **Weights.** Each household counts with its survey weight. The k-th cutoff is the smallest net-asset value at which the cumulative weight reaches k% of the segment's total. Weights and amounts are integers throughout, so the same inputs always give the same bytes.
 - **Segments.** Single-person households by sex and age band, and two-person households by age band. Age is the survey year minus the birth year. For a two-person household the older of the two members sets the age band, as the engine does for a couple. The layout's `spouse_birth_year` column names the second member; without it, the householder's year is used.
@@ -37,11 +65,9 @@ Run these steps once a year, after MDIS publishes the new microdata.
 
 ## The 2026 survey, for reference only
 
-These figures are documentation. They are not test fixtures, and no committed file holds them.
-
 - Published 2026-12-03 by 국가데이터처, 금융감독원, and 한국은행. Assets as of 2026-03-31.
 - Mean net assets ₩497.99M. 56.4% of households below ₩300M. 12.7% at or above ₩1B. Source: korea.kr briefing of 2026-12-03, read 2026-12-11.
-- The KOSIS table ids were not confirmed. `DT_1HDAAD01` is listed on data.go.kr. Read the ids from KOSIS before writing a real `published.toml`.
+- The KOSIS tables used are `DT_1HDAAA21` (boundaries, quintile means), `DT_1HDAAA04` (by household size), `DT_1HDAAA06` (by householder age), and `DT_1HDAAD03` (decile shares), read on 2026-12-11. [`published/2026.toml`](published/2026.toml) holds the figures used.
 - MDIS has not posted a release date for the 2026 microdata. The 2024 microdata came about 10 weeks after its results, so late February 2027 is likely.
 
 ## Synthetic fixtures

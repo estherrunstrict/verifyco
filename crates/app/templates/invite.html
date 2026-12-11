@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}초대 보내기 · Verify.co{% endblock %}
+{% block body %}data-page="invite" data-token="{{ token }}"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-20">
+{% if me_done %}<span class="chip chip-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>나는 참여 완료</span>{% endif %}
+<h1 class="h1">이제 상대 차례예요</h1>
+<p class="lead">상대가 참여하면 두 분에게 결과가 동시에 열려요.</p>
+<div class="card card-flush">
+<div class="invite-hero"><div class="avatar">나</div><div class="avatar-line"></div><div class="avatar avatar-q">?</div></div>
+<div class="invite-body">
+<p class="invite-title">우리 둘이 함께하면 어떤 미래일까?</p>
+<p class="sub">서로의 연봉과 잔고는 공개되지 않아요. 합친 결과만 함께 봐요.</p>
+<div class="divider"></div>
+<span class="eyebrow">상대도 같은 단계로 참여해요</span>
+<div class="row-wrap"><span class="chip chip-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>{{ level_label }}</span></div>
+</div>
+</div>
+<div class="link-box" data-has-peer hidden><label class="field-label" for="invite-link">초대 링크</label><input id="invite-link" class="link-input" readonly data-invite-link></div>
+<div class="alert" role="alert" data-no-peer hidden><div><p class="alert-title">이 화면에서는 초대 링크를 만들 수 없어요</p><p class="alert-body">방을 만든 기기에서 처음 받은 주소로 다시 열어 주세요.</p></div></div>
+<div class="row row-top"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5A6270" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><p class="hint">이 링크에는 두 분만 쓰는 열쇠가 들어 있어요. 상대에게만 보내 주세요.</p></div>
+</div>
+<div class="actions">
+<button type="button" class="btn" data-copy="message" data-has-peer hidden>초대 메시지 복사</button>
+<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>링크만 복사</button>
+<button type="button" class="btn btn-secondary" data-action="share" data-has-share hidden>공유하기</button>
+<p class="hint center" data-copied aria-live="polite"></p>
+<button type="button" class="btn btn-text" data-go="/r/{{ token }}/report">결과 기다리기</button>
+</div>
+{% endblock %}

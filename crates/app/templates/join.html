@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}함께 확인해 볼까요 · Verify.co{% endblock %}
+{% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-18">
+{% if other_done %}<span class="chip chip-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>초대한 분이 먼저 참여했어요</span>{% else %}<span class="chip chip-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>초대한 분이 방을 만들었어요</span>{% endif %}
+<h1 class="h1">두 분이 모두 참여하면<br>결과 상자가 열려요</h1>
+<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 메신저가 링크 끝부분을 잘랐을 수 있으니, 보낸 분에게 링크 전체를 다시 받아 주세요.</p></div></div>
+<div class="card gap-14">
+<p class="eyebrow">이건 절대 보이지 않아요</p>
+<div class="row"><div class="icon-box icon-gray"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></div><span class="item">정확한 연봉과 통장 잔고</span></div>
+<div class="row"><div class="icon-box icon-gray"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></div><span class="item">순자산과 매달 쓰는 돈</span></div>
+<div class="row"><div class="icon-box icon-gray"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></div><div class="stack-2"><span class="item">나만 보는 1인 가구 기준 위치</span><span class="help">본인 화면에만 나와요</span></div></div>
+<div class="row"><div class="icon-box icon-gray"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><div class="stack-2"><span class="item">계산에 쓴 입력값</span><span class="help">계산 직후 지워요</span></div></div>
+</div>
+<div class="card card-dark gap-12">
+<span class="eyebrow-dark">초대한 분과 같은 단계로 참여해요</span>
+<div class="row-wrap"><span class="chip chip-navy"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A5ADFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>{{ level_label }}</span></div>
+<span class="dark-note">두 분 모두 숫자를 직접 입력해요. 더 낮은 단계로는 결과 상자가 열리지 않아요.</span>
+</div>
+<div class="card gap-14">
+<p class="eyebrow">대신 같이 볼 수 있어요</p>
+<div class="row"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V19h12V9.5"/><path d="M10 19v-5h4v5"/></svg></div><span class="item">둘이 합친 자산 위치</span></div>
+<div class="row"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l5-5 4 3 7-7"/><path d="M15 8h5v5"/></svg></div><span class="item">함께 살 때 모으는 속도</span></div>
+</div>
+</div>
+<div class="actions">
+<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key disabled>내 정보는 비공개로 참여하기</button>
+<p class="hint center">직접 입력 1분 · 서류 없음 · 7일 동안 열 수 있어요</p>
+</div>
+{% endblock %}

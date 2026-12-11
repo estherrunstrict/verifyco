@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}우리 둘이 함께하면 · Verify.co{% endblock %}
+{% block body %}data-page="start"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-20">
+<span class="chip chip-indigo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>숫자는 서로 보이지 않아요</span>
+<h1 class="h1 h1-lg">우리 둘이 함께하면,<br>어떤 미래일까?</h1>
+<p class="lead">연봉과 잔고는 각자의 것으로 두고, 둘을 합친 결과만 함께 봐요.</p>
+<div class="grid2">
+<div class="card card-dark span2">
+<div class="row"><div class="icon-box icon-navy"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A5ADFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V19h12V9.5"/><path d="M10 19v-5h4v5"/></svg></div><span class="eyebrow-dark">같이 보게 되는 것</span></div>
+<span class="card-dark-title">둘이 합친 자산 위치와<br>함께 모으는 속도</span>
+</div>
+<div class="card card-sm"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></div><span class="card-label">각자 숫자를<br>직접 입력</span></div>
+<div class="card card-sm"><div class="icon-box icon-gray"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></div><span class="card-label">입력한 숫자는<br>계산 후 바로 삭제</span></div>
+</div>
+<p class="note">두 분 모두 숫자를 직접 넣는 무료 체험이에요. 확인 없이 입력한 값이라 결과는 예상치예요.</p>
+<div class="alert" role="alert" data-create-error hidden><div><p class="alert-title">방을 만들지 못했어요</p><p class="alert-body">잠시 후 다시 눌러 주세요.</p></div></div>
+</div>
+<div class="actions">
+<button type="button" class="btn" data-action="create">시뮬레이션 방 만들기</button>
+<p class="hint center">직접 입력 1분 · 서류 없음</p>
+</div>
+{% endblock %}

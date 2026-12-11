@@ -14,8 +14,8 @@ use crate::cli::engine::DEFAULT_TABLE;
 use crate::config::Config;
 use crate::rooms::state::BaseLevel;
 use crate::rooms::{
-    EngineCompute, ParticipantToken, Partner, PartnerInput, RoomId, RoomKey, RoomStore,
-    VerificationLevel,
+    Compute, ComputeError, Computed, EngineCompute, ParticipantToken, Partner, PartnerInput,
+    RoomId, RoomKey, RoomStore, VerificationLevel,
 };
 
 /// The perf rule for the second submit.
@@ -71,23 +71,42 @@ enum RoomCommand {
     Show { room_id: Uuid },
 }
 
-/// The store the room commands use: Postgres from DATABASE_URL and the engine over the table at
-/// TABLE_PATH, or the synthetic table when it is unset.
-async fn open_store(config: &Config) -> Result<RoomStore, Box<dyn std::error::Error>> {
+/// Stands in for the engine in commands that never compute, so they run without the table.
+struct NoTable;
+
+impl Compute for NoTable {
+    fn compute(&self, _: &PartnerInput, _: &PartnerInput) -> Result<Computed, ComputeError> {
+        Err(ComputeError::Other(
+            "this command does not load the percentile table",
+        ))
+    }
+}
+
+/// The store the room commands use: Postgres from DATABASE_URL and, for commands that compute,
+/// the engine over the table at TABLE_PATH, or the synthetic table when it is unset.
+async fn open_store(
+    config: &Config,
+    computes: bool,
+) -> Result<RoomStore, Box<dyn std::error::Error>> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_writer(std::io::stderr)
         .try_init();
-    let table = std::env::var_os("TABLE_PATH")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| PathBuf::from(DEFAULT_TABLE), PathBuf::from);
-    let compute = EngineCompute::from_file(&table)?;
+    let compute: Arc<dyn Compute> = if computes {
+        let table = std::env::var_os("TABLE_PATH")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| PathBuf::from(DEFAULT_TABLE), PathBuf::from);
+        Arc::new(EngineCompute::from_file(&table)?)
+    } else {
+        Arc::new(NoTable)
+    };
     let pool = PgPoolOptions::new().connect(&config.database_url).await?;
-    Ok(RoomStore::new(pool, Arc::new(compute)))
+    Ok(RoomStore::new(pool, compute))
 }
 
 pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let store = open_store(config).await?;
+    let computes = matches!(args.command, RoomCommand::Submit { .. });
+    let store = open_store(config, computes).await?;
     match args.command {
         RoomCommand::Create { level } => {
             let invite = store.create(&level.level()?).await?;
@@ -172,7 +191,7 @@ fn read_input(path: &Path, partner: Partner) -> Result<PartnerInput, Box<dyn std
 /// `verify bench room`: opens `rooms` rooms and prints the p95 of the second submit, which
 /// decrypts, computes with the engine, stores the results, and deletes the ciphertext.
 pub async fn bench(config: &Config, rooms: usize) -> Result<(), Box<dyn std::error::Error>> {
-    let store = open_store(config).await?;
+    let store = open_store(config, true).await?;
     let store = &store;
     let rooms = rooms.max(1);
     let level = VerificationLevel::self_typed();

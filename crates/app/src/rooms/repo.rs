@@ -340,7 +340,8 @@ async fn apply(
                     s.key,
                     &associated_data(room_id, first, &room.level),
                     &sealed,
-                )?)?;
+                )?)
+                .map_err(|_| RoomError::Unreadable("the waiting input could not be read".into()))?;
                 let (a, b) = match s.partner {
                     Partner::A => (s.input, &opened),
                     Partner::B => (&opened, s.input),

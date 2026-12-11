@@ -1,0 +1,519 @@
+//! The room pages over real Postgres. Needs DATABASE_URL.
+
+use std::io::Write;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use engine::PercentileTable;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use uuid::Uuid;
+
+/// Every log line any test in this binary writes, at every level.
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct LogWriter;
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn capture_logs() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(|| LogWriter)
+            .with_ansi(false)
+            .init();
+    });
+}
+
+fn logs() -> String {
+    String::from_utf8_lossy(&LOG.lock().unwrap()).into_owned()
+}
+
+fn repo_path(relative: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(relative)
+}
+
+fn table() -> PercentileTable {
+    let text = std::fs::read_to_string(repo_path("fixtures/mdis/synthetic-table.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// One partner's half of fixtures/engine/couple-a.json.
+fn input(partner: &str) -> Value {
+    let couple: Value =
+        serde_json::from_slice(&std::fs::read(repo_path("fixtures/engine/couple-a.json")).unwrap())
+            .unwrap();
+    couple[partner].clone()
+}
+
+struct Server {
+    addr: std::net::SocketAddr,
+    pool: PgPool,
+}
+
+async fn serve() -> Server {
+    capture_logs();
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
+    let pool = PgPoolOptions::new()
+        .max_connections(8)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&url)
+        .await
+        .unwrap();
+    verify::migrate(&pool).await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = verify::http::app(pool.clone(), table());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Server { addr, pool }
+}
+
+struct Reply {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case(name).then(|| v.trim())
+        })
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+
+    fn page(&self) -> &str {
+        let at = self.body.find("data-page=\"").expect("an HTML page") + 11;
+        let rest = &self.body[at..];
+        &rest[..rest.find('"').unwrap()]
+    }
+}
+
+impl Server {
+    async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        let body = body.map(|b| b.to_string()).unwrap_or_default();
+        let mut stream = TcpStream::connect(self.addr).await.unwrap();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.unwrap();
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let body = if head
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked")
+        {
+            dechunk(body)
+        } else {
+            body.to_owned()
+        };
+        Reply {
+            status,
+            head: head.to_owned(),
+            body,
+        }
+    }
+
+    async fn get(&self, path: &str) -> Reply {
+        self.send("GET", path, None).await
+    }
+
+    async fn submit(&self, token: &str, key: &str, input: Value) -> Reply {
+        let body = json!({ "key": key, "level": "SELF_TYPED", "input": input });
+        self.send("POST", &format!("/api/r/{token}/submit"), Some(&body))
+            .await
+    }
+
+    async fn create(&self) -> Room {
+        let reply = self.send("POST", "/api/rooms", None).await;
+        assert_eq!(reply.status, 201);
+        let v = reply.json();
+        let room = Room {
+            a: v["token_a"].as_str().unwrap().to_owned(),
+            b: v["token_b"].as_str().unwrap().to_owned(),
+            key: v["key"].as_str().unwrap().to_owned(),
+            id: Uuid::nil(),
+        };
+        let id = room_id(&self.pool, &room.a).await;
+        Room { id, ..room }
+    }
+}
+
+fn dechunk(mut body: &str) -> String {
+    let mut out = String::new();
+    loop {
+        let (size, rest) = body.split_once("\r\n").unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            return out;
+        }
+        out.push_str(&rest[..size]);
+        body = &rest[size + 2..];
+    }
+}
+
+struct Room {
+    a: String,
+    b: String,
+    key: String,
+    id: Uuid,
+}
+
+async fn room_id(pool: &PgPool, token: &str) -> Uuid {
+    let token = verify::rooms::ParticipantToken::parse(token).unwrap();
+    sqlx::query_scalar("SELECT room_id FROM participants WHERE token_hash = $1")
+        .bind(token.hash().as_bytes())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn sealed_rows(pool: &PgPool, id: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM sealed_inputs WHERE room_id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Every row this room owns in every table, as Postgres prints it. bytea prints as hex.
+async fn stored_rows(pool: &PgPool, id: Uuid) -> String {
+    let mut all = String::new();
+    for query in [
+        "SELECT r::text FROM rooms r WHERE id = $1",
+        "SELECT p::text FROM participants p WHERE room_id = $1",
+        "SELECT s::text FROM sealed_inputs s WHERE room_id = $1",
+        "SELECT e::text FROM room_events e WHERE room_id = $1",
+    ] {
+        let rows: Vec<String> = sqlx::query_scalar(query)
+            .bind(id)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+        all.push_str(&rows.join("\n"));
+        all.push('\n');
+    }
+    all
+}
+
+#[tokio::test]
+async fn pages_and_assets_answer() {
+    let s = serve().await;
+    let start = s.get("/").await;
+    assert_eq!(start.status, 200);
+    assert_eq!(start.page(), "start");
+    assert_eq!(start.header("cache-control"), Some("no-store"));
+    assert!(
+        start
+            .header("content-security-policy")
+            .unwrap()
+            .contains("script-src 'self'")
+    );
+    assert_eq!(start.header("referrer-policy"), Some("no-referrer"));
+    for (path, kind) in [
+        ("/static/room.js", "text/javascript; charset=utf-8"),
+        ("/static/room.css", "text/css; charset=utf-8"),
+        ("/static/PretendardVariable.woff2", "font/woff2"),
+    ] {
+        let reply = s.get(path).await;
+        assert_eq!(reply.status, 200, "{path}");
+        assert_eq!(reply.header("content-type"), Some(kind), "{path}");
+    }
+    for path in [
+        "/nope",
+        "/r/zz",
+        &format!("/r/{}", "0".repeat(64)),
+        "/r/ZZ/report",
+    ] {
+        let reply = s.get(path).await;
+        assert_eq!(reply.status, 404, "{path}");
+        assert_eq!(reply.page(), "missing", "{path}");
+    }
+    let unknown = s.submit(&"0".repeat(64), &"0".repeat(64), input("a")).await;
+    assert_eq!(
+        (unknown.status, unknown.json()),
+        (404, json!({ "error": "not_found" }))
+    );
+}
+
+#[tokio::test]
+async fn a_room_runs_from_start_to_report() {
+    let s = serve().await;
+    let room = s.create().await;
+    let (a, b, key) = (&room.a, &room.b, &room.key);
+
+    assert_eq!(s.get(&format!("/r/{a}")).await.page(), "input");
+    let join = s.get(&format!("/r/{b}")).await;
+    assert_eq!((join.status, join.page()), (200, "join"));
+    assert!(join.body.contains("방을 만들었어요"));
+    assert!(join.body.contains("숫자 직접 입력"));
+    assert_eq!(s.get(&format!("/r/{b}/input")).await.page(), "input");
+    assert_eq!(s.get(&format!("/r/{a}/invite")).await.page(), "invite");
+    assert_eq!(s.get(&format!("/r/{b}/invite")).await.status, 404);
+    let early = s.get(&format!("/r/{a}/report")).await;
+    assert_eq!((early.status, early.page()), (200, "waiting"));
+    assert!(early.body.contains("7일 동안"));
+    let status = s.get(&format!("/api/r/{a}/status")).await;
+    assert_eq!(status.json(), json!({ "status": "WAITING" }));
+
+    // Refused submits store nothing.
+    let no_key = s
+        .send(
+            "POST",
+            &format!("/api/r/{a}/submit"),
+            Some(&json!({ "input": input("a") })),
+        )
+        .await;
+    assert_eq!(
+        (no_key.status, no_key.json()),
+        (400, json!({ "error": "invalid_input" }))
+    );
+    let wrong_key = s.submit(a, &"ab".repeat(32), input("a")).await;
+    assert_eq!(
+        (wrong_key.status, wrong_key.json()),
+        (403, json!({ "error": "wrong_key" }))
+    );
+    let mut empty = input("a");
+    empty.as_object_mut().unwrap().remove("net_assets");
+    let empty = s.submit(a, key, empty).await;
+    assert_eq!(
+        (empty.status, empty.json()),
+        (400, json!({ "error": "invalid_input" }))
+    );
+    let other_level = s
+        .send(
+            "POST",
+            &format!("/api/r/{a}/submit"),
+            Some(&json!({ "key": key, "level": "VERIFIED", "input": input("a") })),
+        )
+        .await;
+    assert_eq!(other_level.status, 409);
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
+
+    // A submits and sees their own percentile in the response, once.
+    let private_a = s.submit(a, key, input("a")).await;
+    assert_eq!((private_a.status, private_a.page()), (200, "private"));
+    assert_eq!(private_a.header("cache-control"), Some("no-store"));
+    assert!(private_a.body.contains("30~34세 여성 1인 가구"));
+    assert!(
+        private_a
+            .body
+            .contains(r#"<span class="big-num">16</span>"#)
+    );
+    assert!(private_a.body.contains(&format!("/r/{a}/invite")));
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 1);
+    let again = s.submit(a, key, input("a")).await;
+    assert_eq!(
+        (again.status, again.json()),
+        (409, json!({ "error": "already_submitted" }))
+    );
+    let back = s.get(&format!("/r/{a}")).await;
+    assert_eq!(back.page(), "waiting");
+    assert!(!back.body.contains("big-num"));
+    let input_again = s.get(&format!("/r/{a}/input")).await;
+    assert_eq!(input_again.status, 303);
+    assert_eq!(
+        input_again.header("location"),
+        Some(format!("/r/{a}").as_str())
+    );
+    let join = s.get(&format!("/r/{b}")).await;
+    assert!(join.body.contains("먼저 참여했어요"));
+
+    // B submits, which opens the room.
+    let private_b = s.submit(b, key, input("b")).await;
+    assert_eq!((private_b.status, private_b.page()), (200, "private"));
+    assert!(
+        private_b
+            .body
+            .contains(r#"<span class="big-num">34</span>"#)
+    );
+    assert!(private_b.body.contains(&format!("/r/{b}/report")));
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
+    assert_eq!(
+        s.get(&format!("/api/r/{a}/status")).await.json(),
+        json!({ "status": "OPENED" })
+    );
+    let closed = s.submit(b, key, input("b")).await;
+    assert_eq!(closed.status, 409);
+
+    // Both see the same report, and it holds no single-person figure or input amount.
+    let report_a = s.get(&format!("/r/{a}")).await;
+    let report_b = s.get(&format!("/r/{b}/report")).await;
+    assert_eq!((report_a.page(), report_b.page()), ("report", "report"));
+    let strip = |body: &str| body.replace(a.as_str(), "").replace(b.as_str(), "");
+    assert_eq!(strip(&report_a.body), strip(&report_b.body));
+    let body = strip(&report_a.body);
+    assert!(body.contains(r#"<span class="tier">STABLE</span>"#));
+    assert!(body.contains("가구주 30~34세 부부 가구"));
+    assert!(body.contains("출처 · SYNTHETIC test table"));
+    for forbidden in [
+        "1인 가구",
+        "big-num",
+        "상위 16%",
+        "상위 34%",
+        "18200",
+        "18,200",
+        "182000000",
+        "9500",
+        "9,500",
+        "95000000",
+        "3400000",
+        "4100000",
+        "1600000",
+        "1900000",
+        "340만",
+        "410만",
+        "160만",
+        "190만",
+    ] {
+        assert!(!body.contains(forbidden), "the report shows {forbidden}");
+    }
+}
+
+#[tokio::test]
+async fn an_expired_room_says_it_has_ended() {
+    let s = serve().await;
+    let overdue = s.create().await;
+    assert_eq!(
+        s.submit(&overdue.a, &overdue.key, input("a")).await.status,
+        200
+    );
+    sqlx::query("UPDATE rooms SET created_at = now() - interval '8 days' WHERE id = $1")
+        .bind(overdue.id)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    for path in [
+        format!("/r/{}", overdue.b),
+        format!("/r/{}/report", overdue.a),
+        format!("/r/{}/input", overdue.b),
+        format!("/r/{}/invite", overdue.a),
+    ] {
+        let reply = s.get(&path).await;
+        assert_eq!((reply.status, reply.page()), (200, "expired"), "{path}");
+        assert!(reply.body.contains("마감됐어요"));
+        assert!(reply.body.contains("새 방 만들기"));
+    }
+    assert_eq!(
+        s.get(&format!("/api/r/{}/status", overdue.b)).await.json(),
+        json!({ "status": "EXPIRED" })
+    );
+    let late = s.submit(&overdue.b, &overdue.key, input("b")).await;
+    assert_eq!(
+        (late.status, late.json()),
+        (410, json!({ "error": "expired" }))
+    );
+
+    let store = verify::rooms::RoomStore::new(
+        s.pool.clone(),
+        std::sync::Arc::new(verify::rooms::EngineCompute::new(table())),
+    );
+    store
+        .expire_due(time::OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM rooms WHERE id = $1")
+        .bind(overdue.id)
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "EXPIRED");
+    assert_eq!(s.get(&format!("/r/{}", overdue.a)).await.page(), "expired");
+}
+
+#[tokio::test]
+async fn the_key_never_reaches_a_log_line_or_a_stored_row() {
+    let s = serve().await;
+    let room = s.create().await;
+    s.get(&format!("/r/{}", room.b)).await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    let waiting = stored_rows(&s.pool, room.id).await;
+    assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
+    s.get(&format!("/r/{}", room.a)).await;
+    let opened = stored_rows(&s.pool, room.id).await;
+
+    assert!(waiting.contains("WAITING_FOR_PARTNER"), "{waiting}");
+    for rows in [&waiting, &opened] {
+        assert!(!rows.contains(&room.key), "a stored row holds the key");
+    }
+    let log = logs();
+    assert!(
+        log.contains("/api/r/{token}/submit"),
+        "the request log is on: {log}"
+    );
+    assert!(!log.contains(&room.key), "a log line holds the key");
+    for token in [&room.a, &room.b] {
+        assert!(
+            !log.contains(token.as_str()),
+            "a log line holds a participant token"
+        );
+    }
+}
+
+/// Every radio value on the input page is an answer the engine accepts.
+#[test]
+fn every_radio_is_an_engine_answer() {
+    let page = std::fs::read_to_string(repo_path("crates/app/templates/input.html")).unwrap();
+    let mut groups = std::collections::BTreeMap::<String, usize>::new();
+    for radio in page.split(r#"type="radio" name=""#).skip(1) {
+        let (name, rest) = radio.split_once('"').unwrap();
+        let value = rest.split(r#"value=""#).nth(1).unwrap();
+        let value = &value[..value.find('"').unwrap()];
+        let mut answer = input("a");
+        answer[name] = json!(value);
+        assert!(
+            verify::rooms::PartnerInput::from_json(answer).is_ok(),
+            "{name}={value} is not an engine answer"
+        );
+        *groups.entry(name.to_owned()).or_default() += 1;
+    }
+    assert_eq!(
+        groups.into_iter().collect::<Vec<_>>(),
+        [
+            ("allowance_to_parents".to_owned(), 5),
+            ("other_transfers".to_owned(), 5),
+            ("rent_by_transfer".to_owned(), 5),
+            ("sex".to_owned(), 2),
+        ]
+    );
+}
+
+/// The plan's wording rule: no page says 검증, 자산 확인, or 탈락.
+#[test]
+fn no_template_uses_a_banned_word() {
+    let dir = repo_path("crates/app/templates");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for word in ["검증", "자산 확인", "탈락"] {
+            assert!(!text.contains(word), "{} says {word}", path.display());
+        }
+        seen += 1;
+    }
+    assert!(seen >= 7);
+}

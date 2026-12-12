@@ -1,7 +1,9 @@
 //! The funnel over real Postgres. Needs DATABASE_URL.
 //!
 //! Each test seeds rooms into its own month of 2001 and reads only that month, so tests that share
-//! the database do not see each other's rooms.
+//! the database do not see each other's rooms. Its waiting rooms are long past their time, so a
+//! test that runs `RoomStore::expire_due` on the shared database would expire them mid-test.
+//! Those tests use their own `#[sqlx::test]` database.
 
 use std::time::Duration as StdDuration;
 

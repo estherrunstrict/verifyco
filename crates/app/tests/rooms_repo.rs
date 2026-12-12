@@ -7,7 +7,7 @@ use engine::{PercentileTable, private_result, shared_report};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use verify::rooms::{
     Compute, ComputeError, Computed, EngineCompute, Invite, Partner, PartnerInput, RoomError,
     RoomKey, RoomStatus, RoomStore, VerificationLevel,
@@ -58,6 +58,13 @@ async fn setup_with(fail: bool) -> (RoomStore, Arc<Counting>, PgPool) {
         .await
         .unwrap();
     verify::migrate(&pool).await.unwrap();
+    setup_on(pool, fail)
+}
+
+/// The store over `pool`. A test that runs `RoomStore::expire_due` passes the database
+/// `#[sqlx::test]` made for it, because that sweep expires every due room in the database,
+/// including rooms other tests are still asserting on.
+fn setup_on(pool: PgPool, fail: bool) -> (RoomStore, Arc<Counting>, PgPool) {
     let counting = Arc::new(Counting {
         engine: EngineCompute::new(table()),
         calls: AtomicUsize::new(0),
@@ -343,9 +350,9 @@ async fn a_token_only_works_for_its_own_room_and_partner() {
     assert_eq!(status(&store, &invite).await, RoomStatus::Created);
 }
 
-#[tokio::test]
-async fn an_overdue_room_expires_and_loses_its_ciphertext() {
-    let (store, _, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn an_overdue_room_expires_and_loses_its_ciphertext(pool: PgPool) {
+    let (store, _, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -360,13 +367,8 @@ async fn an_overdue_room_expires_and_loses_its_ciphertext() {
         .await
         .unwrap();
 
-    // Sweep as of 20 days ago, so only rooms backdated past 27 days are due and a room another
-    // test backdated by 7 days is left alone.
-    let expired = store
-        .expire_due(OffsetDateTime::now_utc() - Duration::days(20))
-        .await
-        .unwrap();
-    assert!(expired >= 1);
+    let expired = store.expire_due(OffsetDateTime::now_utc()).await.unwrap();
+    assert_eq!(expired, 1);
     assert_eq!(status(&store, &invite).await, RoomStatus::Expired);
     assert_eq!(sealed_row(&pool, &invite).await, None);
     assert_eq!(status(&store, &fresh).await, RoomStatus::WaitingForPartner);
@@ -384,10 +386,7 @@ async fn an_overdue_room_expires_and_loses_its_ciphertext() {
         ["ROOM_CREATED", "FIRST_SUBMITTED", "TTL_EXPIRED"]
     );
     assert_eq!(
-        store
-            .expire_due(OffsetDateTime::now_utc() - Duration::days(30))
-            .await
-            .unwrap(),
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
         0
     );
 }

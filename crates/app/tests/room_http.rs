@@ -81,7 +81,6 @@ async fn serve_as(with_peer: bool) -> Server {
 }
 
 async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
-    capture_logs();
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
     let pool = PgPoolOptions::new()
         .max_connections(8)
@@ -90,6 +89,14 @@ async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
         .await
         .unwrap();
     verify::migrate(&pool).await.unwrap();
+    serve_on(pool, with_peer, table).await
+}
+
+/// Serves over `pool`. A test that runs `RoomStore::expire_due` passes the database
+/// `#[sqlx::test]` made for it, because that sweep expires every due room in the database,
+/// including rooms other tests are still asserting on.
+async fn serve_on(pool: PgPool, with_peer: bool, table: PercentileTable) -> Server {
+    capture_logs();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = verify::http::app(pool.clone(), table);
@@ -482,9 +489,9 @@ async fn a_published_table_words_both_pages_as_estimates() {
     }
 }
 
-#[tokio::test]
-async fn an_expired_room_says_it_has_ended() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn an_expired_room_says_it_has_ended(pool: PgPool) {
+    let s = serve_on(pool, false, table()).await;
     let overdue = s.create().await;
     assert_eq!(
         s.submit(&overdue.a, &overdue.key, input("a")).await.status,

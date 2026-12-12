@@ -1,9 +1,12 @@
 //! Builds a `PercentileTable` from published KOSIS figures instead of microdata.
 //!
-//! The national curve `Q(p)` is the inverse of a CDF that runs linearly through the published
-//! decile boundaries and bracket shares, with a Pareto tail above P90 fitted to the top-decile
-//! mean. Each segment's curve is `a + b * Q(p)`, with `a` and `b` chosen so that the
-//! segment's published median and mean hold exactly on the curve. The fit uses `f64`; the
+//! The national curve `Q(p)` runs through the published decile boundaries and bracket shares as
+//! a monotone cubic (PCHIP), with a Pareto tail above P90 fitted to the top-decile mean. A
+//! straight line between knots would spread each bracket's households evenly, which puts the
+//! -1억 to 0 bracket's average at -5,000만원 and the lowest quintile's mean 7.8% under its
+//! published value; the cubic keeps every knot and lets the density change smoothly instead.
+//! Each segment's curve is `a + b * Q(p)`, with `a` and `b` chosen so that the segment's
+//! published median and mean hold exactly on the curve. The fit uses `f64`; the
 //! table gets whole-만원 cutoffs, so a last-bit difference in `powf` between platforms changes
 //! a byte only if a cutoff sits within that difference of a half 만원. `table_published` rebuilds
 //! the committed table on every CI run to catch that.
@@ -55,7 +58,8 @@ struct Attribution {
 #[serde(deny_unknown_fields)]
 struct Tolerance {
     mean_manwon: i64,
-    quintile_mean_manwon: i64,
+    /// Relative to each published quintile mean, in tenths of a percent.
+    quintile_mean_permille: i64,
     top_decile_share_permille: i64,
 }
 
@@ -108,7 +112,8 @@ struct Brackets {
     edges_manwon: Vec<i64>,
     /// Household shares per bracket in tenths of a percent, lowest bracket first.
     shares_permille: Vec<i64>,
-    /// Not published: where the open lowest bracket is assumed to start.
+    /// Not published: where the open lowest bracket is assumed to start. Equal to the lowest
+    /// edge, it puts that bracket's households all at the edge.
     floor_manwon: i64,
     #[serde(flatten)]
     from: Source,
@@ -217,15 +222,16 @@ impl Published {
             ));
         }
         // A tolerance wide enough to pass any curve would make the check meaningless, so each is
-        // capped: 5% of the published mean for amounts, 1 percentage point for the share.
+        // capped: 5% of the published mean, 5% of each quintile mean, 1 percentage point for the
+        // share.
         let t = &p.tolerance;
         let cap = p.mean.value_manwon.abs() / 20;
         if !(0..=cap).contains(&t.mean_manwon)
-            || !(0..=cap).contains(&t.quintile_mean_manwon)
+            || !(0..=50).contains(&t.quintile_mean_permille)
             || !(0..=10).contains(&t.top_decile_share_permille)
         {
             return Err(format!(
-                "tolerances must be 0 to {cap} 만원 (5% of the mean) and 0 to 10 permille"
+                "tolerances must be 0 to {cap} 만원 (5% of the mean), 0 to 50 permille of each quintile mean, and 0 to 10 permille for the share"
             ));
         }
         check_bands(&p.segments)?;
@@ -281,13 +287,45 @@ fn check_bands(segments: &[SegmentFigures]) -> Result<(), String> {
     Ok(())
 }
 
-/// The national quantile function: linear between knots up to P90, Pareto above.
+/// The national quantile function: a monotone cubic through the knots up to P90, Pareto above.
 #[derive(Debug, Clone)]
 pub struct Curve {
-    /// `(value in 만원, cumulative share)`, strictly increasing in both, ending at P90.
+    /// `(value in 만원, cumulative share)`, strictly increasing in both, ending at P90. The first
+    /// knot's share is above zero when the lowest bracket sits at one value.
     knots: Vec<(f64, f64)>,
+    /// `dQ/dp` at each knot.
+    slopes: Vec<f64>,
     p90: f64,
     alpha: f64,
+}
+
+/// PCHIP slopes (Fritsch and Butland, as in SciPy's `PchipInterpolator`): a weighted harmonic
+/// mean of the neighbouring secants inside, a one-sided three-point estimate at each end. With
+/// every secant positive, each slope lies between 0 and 3 times its secants, so the cubic
+/// between two knots never turns back.
+fn pchip_slopes(knots: &[(f64, f64)]) -> Vec<f64> {
+    let h: Vec<f64> = knots.windows(2).map(|w| w[1].1 - w[0].1).collect();
+    let d: Vec<f64> = knots
+        .windows(2)
+        .zip(&h)
+        .map(|(w, h)| (w[1].0 - w[0].0) / h)
+        .collect();
+    let n = knots.len();
+    if n == 2 {
+        return vec![d[0], d[0]];
+    }
+    let end = |h0: f64, h1: f64, d0: f64, d1: f64| {
+        let m = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+        m.max(0.0)
+    };
+    let mut m = vec![0.0; n];
+    m[0] = end(h[0], h[1], d[0], d[1]);
+    for k in 1..n - 1 {
+        let (w1, w2) = (2.0 * h[k] + h[k - 1], h[k] + 2.0 * h[k - 1]);
+        m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
+    }
+    m[n - 1] = end(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+    m
 }
 
 impl Curve {
@@ -312,6 +350,11 @@ impl Curve {
         }
         knots.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
         knots.dedup();
+        // A floor equal to the lowest edge puts the lowest bracket at that one value: the curve
+        // starts there at the bracket's share.
+        if b.floor_manwon == b.edges_manwon[0] && knots.len() > 1 && knots[1].0 == knots[0].0 {
+            knots.remove(0);
+        }
         for w in knots.windows(2) {
             let ((x1, f1), (x2, f2)) = (w[0], w[1]);
             if !(x2 > x1 && f2 > f1) {
@@ -333,7 +376,19 @@ impl Curve {
         }
         // A Pareto tail from P90 has mean alpha / (alpha - 1) * P90.
         let alpha = top_mean / (top_mean - p90);
-        Ok(Self { knots, p90, alpha })
+        let slopes = pchip_slopes(&knots);
+        Ok(Self {
+            knots,
+            slopes,
+            p90,
+            alpha,
+        })
+    }
+
+    /// The knot interval `i` as `(p0, x0, m0, p1, x1, m1)`.
+    fn piece(&self, i: usize) -> (f64, f64, f64, f64, f64, f64) {
+        let ((x0, p0), (x1, p1)) = (self.knots[i], self.knots[i + 1]);
+        (p0, x0, self.slopes[i], p1, x1, self.slopes[i + 1])
     }
 
     /// The value at cumulative share `p`, 0 < p < 1, in 만원.
@@ -341,20 +396,41 @@ impl Curve {
         if p >= 1.0 - TOP {
             return self.p90 * (TOP / (1.0 - p)).powf(1.0 / self.alpha);
         }
-        let i = self.knots.partition_point(|(_, f)| *f < p).max(1);
-        let ((x1, f1), (x2, f2)) = (self.knots[i - 1], self.knots[i]);
-        x1 + (p - f1) / (f2 - f1) * (x2 - x1)
+        if p <= self.knots[0].1 {
+            return self.knots[0].0;
+        }
+        let i = self.knots.partition_point(|(_, f)| *f < p).max(1) - 1;
+        let (p0, x0, m0, p1, x1, m1) = self.piece(i);
+        let h = p1 - p0;
+        let t = (p - p0) / h;
+        let (t2, t3) = (t * t, t * t * t);
+        (2.0 * t3 - 3.0 * t2 + 1.0) * x0
+            + (t3 - 2.0 * t2 + t) * h * m0
+            + (-2.0 * t3 + 3.0 * t2) * x1
+            + (t3 - t2) * h * m1
     }
 
     /// The integral of the quantile function from `p1` to `p2`: the mean of the households
     /// between those shares, times their share.
     fn integral(&self, p1: f64, p2: f64) -> f64 {
-        let mut sum = 0.0;
         let linear_top = 1.0 - TOP;
-        for w in self.knots.windows(2) {
-            let (lo, hi) = (p1.max(w[0].1), p2.min(w[1].1).min(linear_top));
+        let (floor, mass) = self.knots[0];
+        let mut sum = (p2.min(mass) - p1).max(0.0) * floor;
+        for i in 0..self.knots.len() - 1 {
+            let (p0, x0, m0, p1_, x1, m1) = self.piece(i);
+            let h = p1_ - p0;
+            // Antiderivative in t of the cubic Hermite piece, times h.
+            let at = |p: f64| {
+                let t = (p - p0) / h;
+                let (t2, t3, t4) = (t * t, t * t * t, t * t * t * t);
+                h * ((t4 / 2.0 - t3 + t) * x0
+                    + (t4 / 4.0 - 2.0 * t3 / 3.0 + t2 / 2.0) * h * m0
+                    + (-t4 / 2.0 + t3) * x1
+                    + (t4 / 4.0 - t3 / 3.0) * h * m1)
+            };
+            let (lo, hi) = (p1.max(p0), p2.min(p1_).min(linear_top));
             if hi > lo {
-                sum += (hi - lo) * (self.quantile(lo) + self.quantile(hi)) / 2.0;
+                sum += at(hi) - at(lo);
             }
         }
         if p2 > linear_top {
@@ -379,6 +455,8 @@ pub struct Comparison {
     pub curve: f64,
     pub tolerance: f64,
     pub unit: &'static str,
+    /// The tolerance as tenths of a percent of the published value, when it is relative.
+    pub relative_permille: Option<i64>,
 }
 
 impl Comparison {
@@ -399,9 +477,13 @@ impl fmt::Display for Comparison {
             let g = |x: f64| group(x.round() as i128);
             (g(self.curve), g(self.published), g(self.tolerance))
         };
+        let relative = self
+            .relative_permille
+            .map(|r| format!(" ({:.1}%)", r as f64 / 10.0))
+            .unwrap_or_default();
         write!(
             f,
-            "{}: curve {curve} {u}, published {published} {u}, tolerance {tolerance} {u}: {}",
+            "{}: curve {curve} {u}, published {published} {u}, tolerance {tolerance} {u}{relative}: {}",
             self.name,
             if self.passed() { "ok" } else { "MISSED" },
             u = self.unit,
@@ -489,6 +571,7 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
         curve: curve_mean,
         tolerance: tol.mean_manwon as f64,
         unit: "만원",
+        relative_permille: None,
     }];
     for (q, published) in p.quintile_means.values_manwon.iter().enumerate() {
         let from = q as f64 / 5.0;
@@ -496,8 +579,9 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
             name: format!("quintile {} mean", q + 1),
             published: *published as f64,
             curve: curve.mean_between(from, from + 0.2),
-            tolerance: tol.quintile_mean_manwon as f64,
+            tolerance: (*published as f64).abs() * tol.quintile_mean_permille as f64 / 1000.0,
             unit: "만원",
+            relative_permille: Some(tol.quintile_mean_permille),
         });
     }
     // The tail is fitted to the top decile's mean, so its share of the curve's total follows.
@@ -507,6 +591,7 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
         curve: 100.0 * curve.mean_between(1.0 - TOP, 1.0) * TOP / curve_mean,
         tolerance: tol.top_decile_share_permille as f64 / 10.0,
         unit: "%",
+        relative_permille: None,
     });
 
     let mut fits = Vec::new();
@@ -627,4 +712,83 @@ pub fn read(path: &Path) -> Result<Published, PublishedError> {
         }
         .into()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIGURES: &str = include_str!("../../../../tables/published/2026.toml");
+
+    fn curve() -> (Published, Curve) {
+        let p = Published::parse(FIGURES).unwrap();
+        let c = Curve::fit(&p).unwrap();
+        (p, c)
+    }
+
+    /// The cubic passes through every published decile boundary and every bracket edge at its
+    /// cumulative share, so the deciles, the median and the bracket shares hold exactly.
+    #[test]
+    fn the_curve_holds_every_decile_and_bracket_share() {
+        let (p, c) = curve();
+        for (k, boundary) in p.deciles.boundaries_manwon.iter().enumerate() {
+            let at = c.quantile((k + 1) as f64 / 10.0);
+            assert!((at - *boundary as f64).abs() < 1e-6, "P{}0: {at}", k + 1);
+        }
+        let mut cumulative = 0;
+        for (edge, share) in p
+            .brackets
+            .edges_manwon
+            .iter()
+            .zip(&p.brackets.shares_permille)
+        {
+            cumulative += share;
+            let at = c.quantile(cumulative as f64 / 1000.0);
+            assert!((at - *edge as f64).abs() < 1e-6, "edge {edge}: {at}");
+        }
+    }
+
+    /// With the floor at the lowest edge, the 0.1% below -1억 sit at -1억, and the curve never
+    /// turns back.
+    #[test]
+    fn the_curve_starts_at_the_floor_and_rises() {
+        let (p, c) = curve();
+        let floor = p.brackets.floor_manwon as f64;
+        assert_eq!(c.quantile(0.0005), floor);
+        assert_eq!(c.quantile(0.001), floor);
+        let mut last = floor;
+        for i in 1..100_000 {
+            let q = c.quantile(f64::from(i) / 100_000.0);
+            assert!(q >= last, "Q falls at {i}: {last} to {q}");
+            last = q;
+        }
+    }
+
+    /// The closed-form integral agrees with a plain sum over the quantile function.
+    #[test]
+    fn the_integral_matches_a_numeric_sum() {
+        let (_, c) = curve();
+        let n = 200_000;
+        let numeric: f64 = (0..n)
+            .map(|i| c.quantile((f64::from(i) + 0.5) / f64::from(n) * 0.9))
+            .sum::<f64>()
+            * 0.9
+            / f64::from(n);
+        let exact = c.integral(0.0, 0.9);
+        assert!(
+            (numeric - exact).abs() < 1e-7 * exact.abs(),
+            "{numeric} vs {exact}"
+        );
+        let q1 = c.mean_between(0.0, 0.2);
+        let part = c.mean_between(0.0, 0.05) * 0.25 + c.mean_between(0.05, 0.2) * 0.75;
+        assert!((q1 - part).abs() < 1e-9, "{q1} vs {part}");
+    }
+
+    /// A floor above the lowest edge is a knot out of order.
+    #[test]
+    fn a_floor_above_the_lowest_edge_is_refused() {
+        let text = FIGURES.replacen("floor_manwon = -10000", "floor_manwon = -5000", 1);
+        let err = Curve::fit(&Published::parse(&text).unwrap()).unwrap_err();
+        assert!(err.contains("knot out of order"), "{err}");
+    }
 }

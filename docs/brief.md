@@ -73,7 +73,7 @@ The tier and the private percentile come from a lookup table. There are two ways
 
 **Published figures (V6, in use).** `tables/published/<year>.toml` holds the published 가계금융복지조사 figures, each with its KOSIS table id or release table, URL, and read date. `verify table published` fits a national curve and writes `tables/kosis-<year>.json`.
 
-- The national curve runs linearly through the P10 to P90 boundaries and the net-asset bracket shares, with a Pareto tail above P90 fitted to the top-decile mean. If the curve misses the published mean or a quintile mean by more than the stated tolerance, no table is written.
+- The national curve runs as a monotone cubic through the P10 to P90 boundaries and the net-asset bracket shares, with a Pareto tail above P90 fitted to the top-decile mean. If the curve misses the published mean or a quintile mean by more than the stated tolerance, no table is written.
 - Each segment is the national curve rescaled so that the segment's published median and mean hold exactly.
 - The private percentile compares a partner with all 1인 가구, without sex or age, in 5-point steps (상위 5, 10, 15 and so on).
 - The shared tier compares the couple's combined net assets with all households whose householder is in the older partner's age band (가구주 29세 이하, 30대, 40대, 50대, 60세 이상). The published tables used here give no householder-age breakdown for two-person or married households, so the report says "가구주 30대 가구 중", not 부부 가구.

@@ -125,7 +125,7 @@ fn a_mean_the_curve_cannot_meet_writes_nothing() {
     assert!(!run.status.success(), "{printed}");
     assert!(printed.contains("check FAILED"), "{printed}");
     assert!(
-        printed.contains("mean: curve 49,919 만원, published 52,000 만원"),
+        printed.contains("mean: curve 49,856 만원, published 52,000 만원"),
         "{printed}"
     );
     assert!(!out.exists());
@@ -139,7 +139,7 @@ fn a_segment_whose_mean_is_near_its_median_is_a_narrow_tier() {
     assert!(!run.status.success(), "{printed}");
     assert!(
         printed.contains(
-            "segment 29세 이하: the Prime tier is 2790000 won wide, under the minimum 10000000"
+            "segment 29세 이하: the Prime tier is 2800000 won wide, under the minimum 10000000"
         ),
         "{printed}"
     );
@@ -184,6 +184,50 @@ fn a_tolerance_wide_enough_to_pass_anything_is_refused() {
     let text = figures().replacen("mean_manwon = 250", "mean_manwon = 40000", 1);
     let err = Published::parse(&text).unwrap_err();
     assert!(err.contains("5% of the mean"), "{err}");
+}
+
+#[test]
+fn a_quintile_tolerance_past_five_percent_is_refused() {
+    let text = figures().replacen(
+        "quintile_mean_permille = 50",
+        "quintile_mean_permille = 51",
+        1,
+    );
+    let err = Published::parse(&text).unwrap_err();
+    assert!(
+        err.contains("0 to 50 permille of each quintile mean"),
+        "{err}"
+    );
+}
+
+/// The tolerance is relative: the lowest quintile, published at 1,287만원, may miss by 64만원.
+#[test]
+fn each_quintile_is_held_to_five_percent_of_its_own_mean() {
+    let built = published::build(&Published::parse(&figures()).unwrap()).unwrap();
+    let printed = built.report.to_string();
+    assert!(
+        printed.contains(
+            "quintile 1 mean: curve 1,251 만원, published 1,287 만원, tolerance 64 만원 (5.0%): ok"
+        ),
+        "{printed}"
+    );
+    for c in &built.report.comparisons {
+        assert!(c.passed(), "{c}");
+    }
+}
+
+/// The fit depends on the assumed floor: at the earlier -2억 the cubic puts quintile 1 7.7% over.
+#[test]
+fn the_earlier_floor_misses_the_first_quintile() {
+    let dir = scratch("floor");
+    let (run, out) = run_changed(&dir, "floor_manwon = -10000", "floor_manwon = -20000");
+    let printed = text(&run);
+    assert!(!run.status.success(), "{printed}");
+    assert!(
+        printed.contains("quintile 1 mean: curve 1,386 만원, published 1,287 만원, tolerance 64 만원 (5.0%): MISSED"),
+        "{printed}"
+    );
+    assert!(!out.exists());
 }
 
 #[test]

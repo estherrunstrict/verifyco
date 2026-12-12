@@ -2,14 +2,17 @@
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use engine::PercentileTable;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use time::OffsetDateTime;
 use verify::cli::bench::BenchTarget;
 use verify::config::Config;
+use verify::rooms::{EngineCompute, RoomStore};
 
 #[derive(Parser)]
 #[command(name = "verify", version)]
@@ -110,7 +113,11 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         )
         .with_writer(std::io::stderr)
         .try_init();
-    let app = verify::http::app(pool(config)?, serve_table()?);
+    let pool = pool(config)?;
+    let table = serve_table()?;
+    let store = RoomStore::new(pool.clone(), Arc::new(EngineCompute::new(table.clone())));
+    tokio::spawn(sweep(store));
+    let app = verify::http::app(pool, table);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");
@@ -120,6 +127,22 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
     )
     .await?;
     Ok(())
+}
+
+/// How often `serve` expires overdue rooms, so a room nobody opens still loses its sealed input
+/// soon after its 7 days end.
+const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
+
+async fn sweep(store: RoomStore) {
+    let mut tick = tokio::time::interval(SWEEP_EVERY);
+    loop {
+        tick.tick().await;
+        match store.expire_due(OffsetDateTime::now_utc()).await {
+            Ok(0) => {}
+            Ok(expired) => tracing::info!(expired, "expired overdue rooms"),
+            Err(err) => tracing::error!(error = %err, "expiring overdue rooms failed"),
+        }
+    }
 }
 
 async fn migrate(config: &Config) -> Result<(), Box<dyn std::error::Error>> {

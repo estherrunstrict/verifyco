@@ -560,6 +560,10 @@ async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
         .await
         .unwrap();
     let mut sweep = s.pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *sweep)
+        .await
+        .unwrap();
     sqlx::query("SELECT id FROM rooms WHERE id = $1 FOR UPDATE")
         .bind(room.id)
         .execute(&mut *sweep)
@@ -569,8 +573,21 @@ async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
     let path = format!("/r/{}", room.b);
     let page = s.get(&path);
     let release = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        sweep.rollback().await.unwrap();
+        for _ in 0..250 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(holder)
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                sweep.rollback().await.unwrap();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the page never waited for the room's lock");
     };
     let (page, ()) = tokio::join!(page, release);
     assert_eq!(page.page(), "expired");

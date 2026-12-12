@@ -217,9 +217,12 @@ impl Rooms {
     /// its sealed input is gone before the page says so.
     async fn ended(&self, seat: &Seat) -> Response {
         if seat.view.status != RoomStatus::Expired
-            && let Err(err) = self.store.expire_due(OffsetDateTime::now_utc()).await
+            && let Err(err) = self
+                .store
+                .expire_room(seat.room_id, OffsetDateTime::now_utc())
+                .await
         {
-            tracing::error!(error = %err, "expiring overdue rooms failed");
+            tracing::error!(error = %err, "expiring the room failed");
             return failure_page(Failure::Internal);
         }
         render(ExpiredPage, StatusCode::OK)

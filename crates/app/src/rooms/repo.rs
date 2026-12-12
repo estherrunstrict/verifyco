@@ -246,6 +246,37 @@ impl RoomStore {
         Ok(due.len() as u64)
     }
 
+    /// Expires one room if it is still unopened `ROOM_TTL` after creation and deletes its sealed
+    /// input. Unlike `expire_due`, it waits for a transaction that holds the room, so when it
+    /// returns the room is either expired or no longer due. Returns whether it expired the room.
+    pub async fn expire_room(
+        &self,
+        room_id: RoomId,
+        now: OffsetDateTime,
+    ) -> Result<bool, RoomError> {
+        let mut tx = self.pool.begin().await?;
+        let (room, created_at, _) = lock_room(&mut tx, room_id).await?;
+        if !matches!(
+            room.status,
+            RoomStatus::Created | RoomStatus::WaitingForPartner
+        ) || !is_overdue(created_at, now)
+        {
+            return Ok(false);
+        }
+        apply(
+            &mut tx,
+            &*self.compute,
+            room_id,
+            &room,
+            &RoomEvent::TtlExpired,
+            None,
+            now,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub async fn show(&self, room_id: RoomId) -> Result<Option<RoomView>, RoomError> {
         let row: Option<ShowRow> = sqlx::query_as(
             "SELECT r.status, r.base_level, r.modules, r.created_at,

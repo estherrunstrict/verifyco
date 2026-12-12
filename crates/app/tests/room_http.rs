@@ -81,7 +81,6 @@ async fn serve_as(with_peer: bool) -> Server {
 }
 
 async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
-    capture_logs();
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
     let pool = PgPoolOptions::new()
         .max_connections(8)
@@ -90,6 +89,14 @@ async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
         .await
         .unwrap();
     verify::migrate(&pool).await.unwrap();
+    serve_on(pool, with_peer, table).await
+}
+
+/// Serves over `pool`. A test that runs `RoomStore::expire_due` passes the database
+/// `#[sqlx::test]` made for it, because that sweep expires every due room in the database,
+/// including rooms other tests are still asserting on.
+async fn serve_on(pool: PgPool, with_peer: bool, table: PercentileTable) -> Server {
+    capture_logs();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = verify::http::app(pool.clone(), table);
@@ -482,9 +489,9 @@ async fn a_published_table_words_both_pages_as_estimates() {
     }
 }
 
-#[tokio::test]
-async fn an_expired_room_says_it_has_ended() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn an_expired_room_says_it_has_ended(pool: PgPool) {
+    let s = serve_on(pool, false, table()).await;
     let overdue = s.create().await;
     assert_eq!(
         s.submit(&overdue.a, &overdue.key, input("a")).await.status,
@@ -538,6 +545,53 @@ async fn an_expired_room_says_it_has_ended() {
         .unwrap();
     assert_eq!(status, "EXPIRED");
     assert_eq!(s.get(&format!("/r/{}", overdue.a)).await.page(), "expired");
+}
+
+/// A sweep in another request can hold the room's row lock when partner B opens the page. The
+/// page waits for it, so the input is gone when the page says so, even if that sweep rolls back.
+#[tokio::test]
+async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
+    let s = serve().await;
+    let room = s.create().await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    sqlx::query("UPDATE rooms SET created_at = now() - interval '8 days' WHERE id = $1")
+        .bind(room.id)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    let mut sweep = s.pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *sweep)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM rooms WHERE id = $1 FOR UPDATE")
+        .bind(room.id)
+        .execute(&mut *sweep)
+        .await
+        .unwrap();
+
+    let path = format!("/r/{}", room.b);
+    let page = s.get(&path);
+    let release = async {
+        for _ in 0..250 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(holder)
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                sweep.rollback().await.unwrap();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the page never waited for the room's lock");
+    };
+    let (page, ()) = tokio::join!(page, release);
+    assert_eq!(page.page(), "expired");
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
 }
 
 #[tokio::test]

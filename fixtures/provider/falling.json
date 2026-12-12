@@ -1,0 +1,40 @@
+{
+  "name": "박하강(가상)",
+  "approval": "approve",
+  "birth_year": 1990,
+  "sex": "female",
+  "years": [
+    {
+      "year": 2023,
+      "income": {
+        "income": 62000000,
+        "decided_tax": 3300000
+      },
+      "card_and_cash": 24000000,
+      "health_paid": 2198000
+    },
+    {
+      "year": 2024,
+      "income": {
+        "income": 53000000,
+        "decided_tax": 2450000
+      },
+      "card_and_cash": 21000000,
+      "health_paid": 1879000
+    },
+    {
+      "year": 2025,
+      "income": {
+        "income": 41000000,
+        "decided_tax": 1420000
+      },
+      "card_and_cash": 17500000,
+      "health_paid": 1453000
+    }
+  ],
+  "arrears": {
+    "national_tax": false,
+    "local_tax": false,
+    "health_premium": false
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "장취소(가상)",
+  "approval": "cancel",
+  "birth_year": 1993,
+  "sex": "female",
+  "years": [
+    {
+      "year": 2023,
+      "income": {
+        "income": 47800000,
+        "decided_tax": 1960000
+      },
+      "card_and_cash": 17200000,
+      "health_paid": 1690000
+    },
+    {
+      "year": 2024,
+      "income": {
+        "income": 48900000,
+        "decided_tax": 2050000
+      },
+      "card_and_cash": 17900000,
+      "health_paid": 1733000
+    },
+    {
+      "year": 2025,
+      "income": {
+        "income": 49700000,
+        "decided_tax": 2110000
+      },
+      "card_and_cash": 18300000,
+      "health_paid": 1777000
+    }
+  ],
+  "arrears": {
+    "national_tax": false,
+    "local_tax": false,
+    "health_premium": false
+  }
+}

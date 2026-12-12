@@ -1,0 +1,37 @@
+{
+  "name": "정이년(가상)",
+  "approval": "approve",
+  "birth_year": 1997,
+  "sex": "female",
+  "years": [
+    {
+      "year": 2023,
+      "income": null,
+      "card_and_cash": null,
+      "health_paid": null
+    },
+    {
+      "year": 2024,
+      "income": {
+        "income": 36000000,
+        "decided_tax": 950000
+      },
+      "card_and_cash": 13500000,
+      "health_paid": 1276000
+    },
+    {
+      "year": 2025,
+      "income": {
+        "income": 39000000,
+        "decided_tax": 1180000
+      },
+      "card_and_cash": 14200000,
+      "health_paid": 1383000
+    }
+  ],
+  "arrears": {
+    "national_tax": false,
+    "local_tax": false,
+    "health_premium": false
+  }
+}

@@ -1073,7 +1073,7 @@ The crates below are new in phase 1. An owner measures each on the day it is add
 
 | Repository | Use | Added in |
 |---|---|---|
-| `RustCrypto/utils` | `zeroize` for secrets and scrape buffers | P2 |
+| `RustCrypto/utils` | `zeroize` for secrets and scrape buffers. Measured 2026-12-12: 700 stars, last push 2026-12-11, crates `Apache-2.0 OR MIT` | P2 |
 | `dalek-cryptography/curve25519-dalek` | `ed25519-dalek` for token signatures | P3 |
 | `marshallpierce/rust-base64` | base64url token encoding | P3 |
 | `seanmonstar/reqwest`, `rustls/rustls` | HTTPS from the enclave to CODEF, and from the app to Toss | P10, P12 |

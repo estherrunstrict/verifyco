@@ -1,0 +1,40 @@
+{
+  "name": "이상승(가상)",
+  "approval": "approve",
+  "birth_year": 1992,
+  "sex": "male",
+  "years": [
+    {
+      "year": 2023,
+      "income": {
+        "income": 38000000,
+        "decided_tax": 1150000
+      },
+      "card_and_cash": 14000000,
+      "health_paid": 1347000
+    },
+    {
+      "year": 2024,
+      "income": {
+        "income": 46500000,
+        "decided_tax": 1720000
+      },
+      "card_and_cash": 16800000,
+      "health_paid": 1648000
+    },
+    {
+      "year": 2025,
+      "income": {
+        "income": 56000000,
+        "decided_tax": 2640000
+      },
+      "card_and_cash": 19500000,
+      "health_paid": 1985000
+    }
+  ],
+  "arrears": {
+    "national_tax": false,
+    "local_tax": false,
+    "health_premium": false
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "윤건보(가상)",
+  "approval": "approve",
+  "birth_year": 1989,
+  "sex": "male",
+  "years": [
+    {
+      "year": 2023,
+      "income": {
+        "income": 55200000,
+        "decided_tax": 2620000
+      },
+      "card_and_cash": 20100000,
+      "health_paid": 1956000
+    },
+    {
+      "year": 2024,
+      "income": {
+        "income": 56400000,
+        "decided_tax": 2740000
+      },
+      "card_and_cash": 20800000,
+      "health_paid": 1999000
+    },
+    {
+      "year": 2025,
+      "income": {
+        "income": 57300000,
+        "decided_tax": 2830000
+      },
+      "card_and_cash": 21300000,
+      "health_paid": 2049000
+    }
+  ],
+  "arrears": {
+    "national_tax": false,
+    "local_tax": false,
+    "health_premium": true
+  }
+}

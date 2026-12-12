@@ -17,9 +17,11 @@ table_title = "순자산, 가구소득의 분위별 평균, 점유율 및 경계
 url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA21"
 
 # How far the fitted curve may miss each published figure before nothing is written.
+# quintile_mean_permille is relative: each quintile mean must hold within 5.0% of its own
+# published value.
 [tolerance]
 mean_manwon = 250
-quintile_mean_manwon = 500
+quintile_mean_permille = 50
 top_decile_share_permille = 2
 
 # P10 to P90 of net assets, all households.
@@ -52,12 +54,12 @@ read_on = "2026-12-11"
 
 # Shares of households by net-asset bracket, in tenths of a percent. edges_manwon are the
 # 12 edges between the 13 brackets: below -1억, -1억 to 0, 0 to 1억, ..., 9억 to 10억, 10억
-# and above. floor_manwon is an assumption, not a published figure: the lowest bracket is
-# spread evenly between it and -1억.
+# and above. floor_manwon is an ASSUMPTION, not a published figure: where the open lowest
+# bracket (below -1억) starts. At -1억, the lowest edge, its households are all put at -1억.
 [brackets]
 edges_manwon = [-10000, 0, 10000, 20000, 30000, 40000, 50000, 60000, 70000, 80000, 90000, 100000]
 shares_permille = [1, 26, 259, 159, 118, 84, 63, 47, 36, 30, 26, 24, 127]
-floor_manwon = -20000
+floor_manwon = -10000
 source = "2026년 가계금융복지조사 결과 보도자료 표 1-2 순자산 보유액 구간별 가구 분포 (5쪽)"
 url = "https://mods.go.kr/board.es?mid=a10301040300&bid=215&act=view&list_no=448199"
 read_on = "2026-12-11"

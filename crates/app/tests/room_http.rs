@@ -406,6 +406,7 @@ async fn a_room_runs_from_start_to_report() {
     assert!(body.contains(r#"<span class="tier">STABLE</span>"#));
     assert!(body.contains("가구주 30~34세 부부 가구"));
     assert!(body.contains("출처 · SYNTHETIC test table"));
+    assert!(!body.contains("출처 자세히"));
     for forbidden in [
         "1인 가구",
         "big-num",
@@ -464,17 +465,28 @@ async fn a_published_table_words_both_pages_as_estimates() {
     let body = report.body.replace(a.as_str(), "");
     assert!(body.contains("가구주 30대 가구 중 합친 순자산 위치"));
     assert!(body.contains("추정(공표통계 기반)"));
-    for part in [
-        "국가데이터처·금융감독원·한국은행",
-        "「가계금융복지조사」",
-        "자료갱신일 2026-12-03",
-        "조회일 2026-12-11",
-        "「순자산, 가구소득의 분위별 평균, 점유율 및 경계값 외 4개 표」",
-        "https://kosis.kr/statHtml/statHtml.do?orgId=101",
-        "tblId=DT_1HDAAA21",
-        "2026년 조사, 2026-03-31 기준 자산",
-    ] {
-        assert!(body.contains(part), "the source line lacks {part}");
+    // Both pages print one short line that links to the KOSIS table, and keep the other parts
+    // of the six-part attribution in a disclosure.
+    // askama writes the url's & as &#38;.
+    let url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&#38;tblId=DT_1HDAAA21";
+    for page in [&private_a.body, &body] {
+        assert!(page.contains("출처 · 국가데이터처 「가계금융복지조사」 2026 ·"));
+        assert!(page.contains(&format!(
+            r#"<a href="{url}" target="_blank" rel="noopener noreferrer">KOSIS DT_1HDAAA21<span class="sr-only">"#
+        )));
+        assert!(page.contains("<summary>출처 자세히</summary>"));
+        for part in [
+            "<dt>작성기관</dt><dd>국가데이터처·금융감독원·한국은행</dd>",
+            "<dt>조사명</dt><dd>「가계금융복지조사」 2026년, 2026-03-31 기준 자산</dd>",
+            "<dt>통계표</dt><dd>「순자산, 가구소득의 분위별 평균, 점유율 및 경계값 외 4개 표」</dd>",
+            "<dt>자료갱신일</dt><dd>2026-12-03</dd>",
+            "<dt>조회일</dt><dd>2026-12-11</dd>",
+            &format!(
+                r#"<dt>URL</dt><dd><a href="{url}" target="_blank" rel="noopener noreferrer">{url}<span class="sr-only"> 새 창에서 열기</span></a></dd>"#
+            ),
+        ] {
+            assert!(page.contains(part), "the source lacks {part}");
+        }
     }
     for forbidden in [
         "부부",

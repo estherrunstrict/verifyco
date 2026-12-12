@@ -3,7 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::band::{MoneyBand, PercentBand};
-use crate::table::{Method, SegmentKey};
+use crate::table::{Citation, Method, SegmentKey};
 
 /// An amount in won. Money is never a float.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -189,6 +189,10 @@ pub struct PrivateResult {
     /// The table's method. Absent in results stored before the field existed.
     #[serde(default, skip_serializing_if = "Method::is_microdata")]
     pub method: Method,
+    /// The table's KOSIS attribution. Absent for a table without one and in results stored
+    /// before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<Citation>,
 }
 
 /// Shown to both partners. Holds no exact amount or ratio of either partner.
@@ -205,6 +209,10 @@ pub struct SharedReport {
     /// The table's method. Absent in reports stored before the field existed.
     #[serde(default, skip_serializing_if = "Method::is_microdata")]
     pub method: Method,
+    /// The table's KOSIS attribution. Absent for a table without one and in reports stored
+    /// before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<Citation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

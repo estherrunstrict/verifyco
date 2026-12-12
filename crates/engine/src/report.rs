@@ -16,6 +16,7 @@ pub fn private_result(
         top_percent: 100 - percentile,
         source: table.source_line(),
         method: table.method(),
+        citation: table.citation(),
     })
 }
 
@@ -42,5 +43,6 @@ pub fn shared_report(
         estimated_savings_rate: rate_band(savings, take_home),
         source: table.source_line(),
         method: table.method(),
+        citation: table.citation(),
     })
 }

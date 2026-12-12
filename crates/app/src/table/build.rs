@@ -666,8 +666,12 @@ pub fn render(table: &PercentileTable) -> String {
         let name = serde_json::to_string(&table.method()).expect("a method serializes");
         format!("  \"method\": {name},\n")
     };
+    let attribution = table.attribution().map_or_else(String::new, |a| {
+        let a = serde_json::to_string(a).expect("an attribution serializes");
+        format!("  \"attribution\": {a},\n")
+    });
     format!(
-        "{{\n  \"survey_year\": {},\n  \"reference_date\": {},\n  \"source\": {},\n{method}  \"segments\": [\n    {}\n  ]\n}}\n",
+        "{{\n  \"survey_year\": {},\n  \"reference_date\": {},\n  \"source\": {},\n{method}{attribution}  \"segments\": [\n    {}\n  ]\n}}\n",
         table.survey_year(),
         s(table.reference_date()),
         s(table.source()),

@@ -168,6 +168,13 @@ fn a_figure_without_its_source_is_refused() {
 }
 
 #[test]
+fn an_attribution_url_without_a_table_id_is_refused() {
+    let text = figures().replacen("orgId=101&tblId=DT_1HDAAA21\"", "orgId=101\"", 1);
+    let err = Published::parse(&text).unwrap_err();
+    assert!(err.contains("tblId"), "{err}");
+}
+
+#[test]
 fn a_mean_below_the_median_is_refused() {
     let text = figures().replacen("mean_manwon = 19601", "mean_manwon = 8000", 1);
     let err = published::build(&Published::parse(&text).unwrap())

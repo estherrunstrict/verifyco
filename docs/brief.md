@@ -193,10 +193,10 @@ Not reused: the 30-day retention, the restaurant data sources (여신금융협�
 
 ## Open questions
 
-The research of 2026-12-11 answers several of these and adds new ones. See `docs/research-2026-12.md`.
+The research of 2026-12-11 answers several of these and adds new ones. See `docs/research-2026-12.md`. The phase 1 plan, `docs/plan-phase1.md`, names the external gates for each and the PR that waits on it.
 
 
-- **[operator]** Ask 국가데이터처 for commercial use of the MDIS microdata. Phase 1 waits on the answer.
+- **[operator]** Ask 국가데이터처 for commercial use of the MDIS microdata. Phase 1 does not wait on the answer: it stays on the published KOSIS table, per the Scope gate, and only a report built from microdata waits.
 - **[operator]** Ask CODEF whether the personal 국세 납세증명서 and the 지방세 납세증명 work with 간편인증, since the Clean Pass depends on them.
 - **[operator]** Legal review of the 신용정보법 position and of CODEF scraping under the 2027-02-20 본인전송요구권 rules noted in `docs/motivation-risks.md`.
 - **[agent]** Which private agents (Duet, Dots, others) can call an external MCP or A2A tool today, and how they show a consent step.

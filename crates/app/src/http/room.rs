@@ -12,8 +12,8 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use engine::{
-    Method, MoneyBand, PercentBand, PercentileTable, PrivateResult, SegmentKey, Sex, SharedReport,
-    Tier,
+    Citation, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult, SegmentKey, Sex,
+    SharedReport, Tier,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -286,7 +286,7 @@ struct PrivatePage {
     segment: String,
     percentile: u8,
     top_percent: u8,
-    source: String,
+    source: SourceView,
     /// The table is built from published figures: the percentile is a 5-point estimate.
     published: bool,
     next: Next,
@@ -328,9 +328,46 @@ struct ReportView {
     savings: String,
     savings_rate: String,
     negative_savings: bool,
-    source: String,
+    source: SourceView,
     /// The table is built from published figures, so the tier is an estimate.
     published: bool,
+}
+
+/// The source line as `source.html` prints it. A result with a KOSIS citation gets one short
+/// line that links to the table, with every other part in a disclosure, so the six required parts
+/// stay on the page in two lines at 390 px. Any other result prints its line whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SourceView {
+    Line(String),
+    Kosis(Box<KosisSource>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct KosisSource {
+    /// The first producer of a joint survey, for the short line: "국가데이터처" of
+    /// "국가데이터처·금융감독원·한국은행". The disclosure names them all.
+    lead_producer: String,
+    citation: Citation,
+}
+
+impl SourceView {
+    fn new(line: &str, citation: Option<&Citation>) -> Self {
+        match citation {
+            Some(c) => {
+                let producer = &c.attribution.producer;
+                SourceView::Kosis(Box::new(KosisSource {
+                    lead_producer: producer
+                        .split('·')
+                        .next()
+                        .unwrap_or(producer)
+                        .trim()
+                        .to_owned(),
+                    citation: c.clone(),
+                }))
+            }
+            None => SourceView::Line(line.to_owned()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -360,7 +397,7 @@ impl ReportView {
                 .estimated_monthly_savings
                 .to()
                 .is_some_and(|to| to.0 <= 0),
-            source: report.source.clone(),
+            source: SourceView::new(&report.source, report.citation.as_ref()),
             published: report.method == Method::PublishedScaled,
         }
     }
@@ -638,7 +675,7 @@ fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -
         segment: segment_label(&private.segment, private.method),
         percentile: private.percentile,
         top_percent: private.top_percent,
-        source: private.source.clone(),
+        source: SourceView::new(&private.source, private.citation.as_ref()),
         published: private.method == Method::PublishedScaled,
         next,
     }

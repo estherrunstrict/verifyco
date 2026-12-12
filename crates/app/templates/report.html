@@ -19,7 +19,7 @@
 </div>
 {% if view.negative_savings %}<p class="note">함께 살 때 나가는 돈이 들어오는 돈보다 많을 수 있어요.</p>{% endif %}
 <p class="note">각자 입력한 숫자를 넓은 구간으로 묶은 뒤 계산했어요. 혼자일 때와 비교한 수치는 보여 드리지 않아요. 상대의 금액을 드러낼 수 있어서예요.</p>
-<span class="source source-foot"><span class="dot"></span>출처 · {{ view.source }}</span>
+<div class="source-foot">{% let source = view.source %}{% include "source.html" %}</div>
 <section class="card gap-14" aria-labelledby="clean-pass-title" data-interest-card>
 <div class="row"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div><span class="chip chip-gray">준비 중</span></div>
 <div class="stack-4"><p class="h2" id="clean-pass-title">클린 패스, 써 보고 싶나요?</p>

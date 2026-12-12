@@ -77,7 +77,7 @@ The tier and the private percentile come from a lookup table. There are two ways
 - Each segment is the national curve rescaled so that the segment's published median and mean hold exactly.
 - The private percentile compares a partner with all 1인 가구, without sex or age, in 5-point steps (상위 5, 10, 15 and so on).
 - The shared tier compares the couple's combined net assets with all households whose householder is in the older partner's age band (가구주 29세 이하, 30대, 40대, 50대, 60세 이상). The published tables used here give no householder-age breakdown for two-person or married households, so the report says "가구주 30대 가구 중", not 부부 가구.
-- Both pages say 추정(공표통계 기반), and every report prints the six-part KOSIS attribution: producer, survey, compilation date, read date, table title, and URL (KOSIS terms, article 8).
+- Both pages say 추정(공표통계 기반), and every report carries the six-part KOSIS attribution: producer, survey, compilation date, read date, table title, and URL (KOSIS terms, article 8). One short line names the producer, survey, and year and links the KOSIS table id to the URL; the other parts are in a 출처 자세히 disclosure under it.
 
 **Microdata (V2, waiting for approval).** `verify table build` applies the household weights to the MDIS microdata and writes weighted 1% cutoffs per segment: single-person households by sex and 5-year age band, and two-person households by householder age band. The KOSIS and MDIS terms of use (`kosis.kr/serviceInfo/useClause.do`, read directly) forbid commercial use and redistribution of microdata results without prior approval. Gemini said attribution alone is enough. That is wrong for microdata. Get written approval from 국가데이터처 before a paid report uses such a table.
 

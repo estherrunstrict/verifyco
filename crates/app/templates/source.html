@@ -1,0 +1,21 @@
+{% match source %}
+{% when SourceView::Line(line) %}<span class="source"><span class="dot"></span>출처 · {{ line }}</span>
+{% when SourceView::Kosis(k) %}{% let c = k.citation %}{% let a = c.attribution %}<div class="source source-kosis">
+<span class="dot"></span>
+<div class="source-body">
+<span>출처 · {{ k.lead_producer }} 「{{ a.survey }}」 {{ c.survey_year }} ·</span>
+<a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ a.table_id }}<span class="sr-only"> 통계표, 새 창에서 열기</span></a>
+<details class="source-more">
+<summary>출처 자세히</summary>
+<dl class="source-list">
+<dt>작성기관</dt><dd>{{ a.producer }}</dd>
+<dt>조사명</dt><dd>「{{ a.survey }}」 {{ c.survey_year }}년, {{ c.reference_date }} 기준 자산</dd>
+<dt>통계표</dt><dd>「{{ a.table_title }}」</dd>
+<dt>자료갱신일</dt><dd>{{ a.compiled_on }}</dd>
+<dt>조회일</dt><dd>{{ a.read_on }}</dd>
+<dt>URL</dt><dd><a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">{{ a.url }}</a></dd>
+</dl>
+</details>
+</div>
+</div>
+{% endmatch %}

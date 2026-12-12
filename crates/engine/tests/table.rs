@@ -114,6 +114,59 @@ fn the_published_table_keeps_its_method() {
     let again: PercentileTable = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
     assert_eq!(t, again);
     assert!(t.source_line().contains("2026년 조사, 2026-03-31 기준"));
+    let a = t
+        .attribution()
+        .expect("the published table names its KOSIS source");
+    assert_eq!(a.table_id, "DT_1HDAAA21");
+    assert!(a.url.ends_with("tblId=DT_1HDAAA21"), "{}", a.url);
+}
+
+#[test]
+fn a_table_without_an_attribution_writes_none_and_cites_nothing() {
+    let t: PercentileTable = serde_json::from_str(TABLE).unwrap();
+    assert!(t.attribution().is_none());
+    assert!(t.citation().is_none());
+    let json = serde_json::to_value(&t).unwrap();
+    assert!(json.get("attribution").is_none(), "{json}");
+}
+
+#[test]
+fn an_attribution_missing_a_part_or_https_is_refused() {
+    for (field, value) in [
+        ("table_id", ""),
+        ("compiled_on", " "),
+        (
+            "url",
+            "http://kosis.kr/statHtml/statHtml.do?tblId=DT_1HDAAA21",
+        ),
+    ] {
+        let mut json: serde_json::Value = serde_json::from_str(KOSIS_TABLE).unwrap();
+        json["attribution"][field] = value.into();
+        let err = serde_json::from_value::<PercentileTable>(json).unwrap_err();
+        assert!(err.to_string().contains("attribution"), "{field}: {err}");
+    }
+}
+
+#[test]
+fn both_results_cite_the_published_table_and_nothing_else() {
+    let kosis: PercentileTable = serde_json::from_str(KOSIS_TABLE).unwrap();
+    let synthetic: PercentileTable = serde_json::from_str(TABLE).unwrap();
+    let (a, b) = (person(81_000_000, 1994), person(90_000_000, 1992));
+    let citation = kosis.citation().unwrap();
+    assert_eq!(
+        (citation.survey_year, citation.reference_date.as_str()),
+        (2026, "2026-03-31")
+    );
+    assert_eq!(
+        private_result(&a, &kosis).unwrap().citation,
+        Some(citation.clone())
+    );
+    assert_eq!(
+        shared_report(&a, &b, &kosis).unwrap().citation,
+        Some(citation)
+    );
+    assert_eq!(private_result(&a, &synthetic).unwrap().citation, None);
+    assert_eq!(shared_report(&a, &b, &synthetic).unwrap().citation, None);
 }
 
 #[test]

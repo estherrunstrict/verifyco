@@ -54,6 +54,17 @@ struct Attribution {
     url: String,
 }
 
+impl Attribution {
+    /// The KOSIS table id, the `tblId` parameter of the url.
+    fn table_id(&self) -> Option<&str> {
+        let (_, query) = self.url.split_once('?')?;
+        query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("tblId="))
+            .filter(|id| !id.is_empty())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Tolerance {
@@ -193,6 +204,9 @@ impl Published {
         {
             return Err("attribution needs producer, survey, compiled_on, read_on, table_title, and an https url".into());
         }
+        if a.table_id().is_none() {
+            return Err("attribution url names no KOSIS table: it needs a tblId parameter".into());
+        }
         for (name, from) in [
             ("deciles", &p.deciles.from),
             ("mean", &p.mean.from),
@@ -246,6 +260,20 @@ impl Published {
             );
         }
         Ok(p)
+    }
+
+    /// The attribution as the table carries it, with the KOSIS table id from the url.
+    fn table_attribution(&self) -> engine::Attribution {
+        let a = &self.attribution;
+        engine::Attribution {
+            producer: a.producer.clone(),
+            survey: a.survey.clone(),
+            compiled_on: a.compiled_on.clone(),
+            read_on: a.read_on.clone(),
+            table_title: a.table_title.clone(),
+            table_id: a.table_id().unwrap_or_default().to_owned(),
+            url: a.url.clone(),
+        }
     }
 
     /// The six-part attribution, in Korean, as the source line starts.
@@ -672,6 +700,7 @@ pub fn build(p: &Published) -> Result<Built, PublishedError> {
         p.attribution_line(),
         segments,
     )
+    .and_then(|t| t.with_attribution(p.table_attribution()))
     .map_err(|e| match e {
         // Name the segment as the input file does: these are all households by householder
         // age, not the two-person households the engine's key describes.

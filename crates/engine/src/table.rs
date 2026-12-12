@@ -87,6 +87,31 @@ impl Method {
     }
 }
 
+/// The six parts KOSIS asks every use of a published table to name, and the table id the pages
+/// link by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attribution {
+    pub producer: String,
+    pub survey: String,
+    /// The date KOSIS shows as 자료갱신일.
+    pub compiled_on: String,
+    pub read_on: String,
+    pub table_title: String,
+    /// The KOSIS table id, such as `DT_1HDAAA21`.
+    pub table_id: String,
+    pub url: String,
+}
+
+/// What a result names as its source when its table has an attribution: the attribution with
+/// the table's survey year and reference date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Citation {
+    pub survey_year: u16,
+    pub reference_date: String,
+    pub attribution: Attribution,
+}
+
 /// Number of one-percent cutoffs per segment: the 1st to the 99th percentile.
 pub const CUTOFFS: usize = 99;
 
@@ -106,6 +131,7 @@ pub struct PercentileTable {
     reference_date: String,
     source: String,
     method: Method,
+    attribution: Option<Attribution>,
     segments: Vec<Segment>,
 }
 
@@ -118,6 +144,9 @@ struct RawTable {
     /// Absent in a microdata table, so tables written before the field existed stay valid.
     #[serde(default, skip_serializing_if = "Method::is_microdata")]
     method: Method,
+    /// Absent in a table without a KOSIS attribution, such as a microdata table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attribution: Option<Attribution>,
     segments: Vec<RawSegment>,
 }
 
@@ -137,13 +166,17 @@ impl TryFrom<RawTable> for PercentileTable {
             .into_iter()
             .map(|s| (s.key, s.cutoffs.into_iter().map(Won).collect()))
             .collect();
-        Self::with_method(
+        let table = Self::with_method(
             raw.method,
             raw.survey_year,
             raw.reference_date,
             raw.source,
             segments,
-        )
+        )?;
+        match raw.attribution {
+            Some(a) => table.with_attribution(a),
+            None => Ok(table),
+        }
     }
 }
 
@@ -154,6 +187,7 @@ impl From<PercentileTable> for RawTable {
             reference_date: table.reference_date,
             source: table.source,
             method: table.method,
+            attribution: table.attribution,
             segments: table
                 .segments
                 .into_iter()
@@ -264,8 +298,26 @@ impl PercentileTable {
             reference_date,
             source,
             method,
+            attribution: None,
             segments: checked,
         })
+    }
+
+    /// The table with its KOSIS attribution. Every part must be present and the url https.
+    pub fn with_attribution(mut self, a: Attribution) -> Result<Self, TableError> {
+        let parts = [
+            &a.producer,
+            &a.survey,
+            &a.compiled_on,
+            &a.read_on,
+            &a.table_title,
+            &a.table_id,
+        ];
+        if parts.iter().any(|s| s.trim().is_empty()) || !a.url.starts_with("https://") {
+            return Err(TableError::BadAttribution);
+        }
+        self.attribution = Some(a);
+        Ok(self)
     }
 
     pub fn survey_year(&self) -> u16 {
@@ -282,6 +334,19 @@ impl PercentileTable {
 
     pub fn method(&self) -> Method {
         self.method
+    }
+
+    pub fn attribution(&self) -> Option<&Attribution> {
+        self.attribution.as_ref()
+    }
+
+    /// The source a result names, for a table with an attribution.
+    pub fn citation(&self) -> Option<Citation> {
+        self.attribution.clone().map(|attribution| Citation {
+            survey_year: self.survey_year,
+            reference_date: self.reference_date.clone(),
+            attribution,
+        })
     }
 
     /// Each segment's key and its 99 cutoffs, in table order.
@@ -393,6 +458,8 @@ pub(crate) fn tier_in(cutoffs: &[Won], value: Won) -> Tier {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TableError {
     EmptySource,
+    /// The attribution lacks a part or its url is not https.
+    BadAttribution,
     BadReferenceDate(String),
     BadAgeBand(SegmentKey),
     WrongCutoffCount {
@@ -416,6 +483,9 @@ impl fmt::Display for TableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TableError::EmptySource => f.write_str("the table has no source line"),
+            TableError::BadAttribution => {
+                f.write_str("the attribution needs every part and an https url")
+            }
             TableError::BadReferenceDate(d) => {
                 write!(f, "reference_date {d:?} is not YYYY-MM-DD")
             }

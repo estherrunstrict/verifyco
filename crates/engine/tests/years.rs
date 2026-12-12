@@ -341,6 +341,6 @@ fn a_couple_whose_years_do_not_fit_three_years_is_refused() {
     let err = verified_report(&a, &b, &table()).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "years: together the partners' years run from 2022 to 2025, more than 3 consecutive years"
+        "years: together the partners' years cover more than 3 consecutive years"
     );
 }

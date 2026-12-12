@@ -4,7 +4,7 @@ use crate::band::{coarse, coarse_net_assets, rate_band, savings_band};
 use crate::clean::{CheckKind, clean_pass};
 use crate::table::{MissingSegment, PercentileTable, percentile_of, tier_in};
 use crate::types::{
-    BirthYear, InputError, NetAssets, PartnerInput, PrivateResult, Sex, SharedReport,
+    BirthYear, InputError, MAX_YEARS, NetAssets, PartnerInput, PrivateResult, Sex, SharedReport,
     VerifiedInput, Won,
 };
 use crate::years::three_year;
@@ -136,7 +136,11 @@ impl fmt::Display for ReportError {
                     names.join(", ")
                 )
             }
-            ReportError::Years(e) => write!(f, "years: together the partners' years {e}"),
+            // The message names no year, so it cannot tell one partner which years the other has.
+            ReportError::Years(_) => write!(
+                f,
+                "years: together the partners' years cover more than {MAX_YEARS} consecutive years"
+            ),
         }
     }
 }

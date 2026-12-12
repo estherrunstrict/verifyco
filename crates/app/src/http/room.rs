@@ -12,7 +12,8 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use engine::{
-    MoneyBand, PercentBand, PercentileTable, PrivateResult, SegmentKey, Sex, SharedReport, Tier,
+    Method, MoneyBand, PercentBand, PercentileTable, PrivateResult, SegmentKey, Sex, SharedReport,
+    Tier,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -283,6 +284,8 @@ struct PrivatePage {
     percentile: u8,
     top_percent: u8,
     source: String,
+    /// The table is built from published figures: the percentile is a 5-point estimate.
+    published: bool,
     next: Next,
 }
 
@@ -323,6 +326,8 @@ struct ReportView {
     savings_rate: String,
     negative_savings: bool,
     source: String,
+    /// The table is built from published figures, so the tier is an estimate.
+    published: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -335,7 +340,7 @@ struct ScaleStep {
 impl ReportView {
     fn new(report: &SharedReport) -> Self {
         Self {
-            segment: segment_label(&report.segment),
+            segment: segment_label(&report.segment, report.method),
             tier: tier_name(report.tier),
             tier_range: tier_range(report.tier),
             scale: [Tier::Growth, Tier::Stable, Tier::Prime, Tier::Premier]
@@ -353,6 +358,7 @@ impl ReportView {
                 .to()
                 .is_some_and(|to| to.0 <= 0),
             source: report.source.clone(),
+            published: report.method == Method::PublishedScaled,
         }
     }
 }
@@ -626,10 +632,11 @@ async fn submit(
 fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -> PrivatePage {
     PrivatePage {
         token: token.to_hex(),
-        segment: segment_label(&private.segment),
+        segment: segment_label(&private.segment, private.method),
         percentile: private.percentile,
         top_percent: private.top_percent,
         source: private.source.clone(),
+        published: private.method == Method::PublishedScaled,
         next,
     }
 }
@@ -708,23 +715,50 @@ async fn font() -> Response {
 
 // ---- labels ----
 
-fn segment_label(segment: &SegmentKey) -> String {
-    match *segment {
-        SegmentKey::Single {
-            sex,
-            age_from,
-            age_to,
-        } => {
+/// The households a result compares with. A published-scaled table has one curve for every
+/// single person, so its label names no sex or age, and its age bands hold all households by
+/// householder age, so its couple label does not say 부부.
+fn segment_label(segment: &SegmentKey, method: Method) -> String {
+    match (*segment, method) {
+        (SegmentKey::Single { .. }, Method::PublishedScaled) => "1인 가구".to_owned(),
+        (
+            SegmentKey::Couple {
+                householder_age_from: from,
+                householder_age_to: to,
+            },
+            Method::PublishedScaled,
+        ) => format!("가구주 {} 가구", age_band(from, to)),
+        (
+            SegmentKey::Single {
+                sex,
+                age_from,
+                age_to,
+            },
+            Method::Microdata,
+        ) => {
             let sex = match sex {
                 Sex::Female => "여성",
                 Sex::Male => "남성",
             };
             format!("{age_from}~{age_to}세 {sex} 1인 가구")
         }
-        SegmentKey::Couple {
-            householder_age_from,
-            householder_age_to,
-        } => format!("가구주 {householder_age_from}~{householder_age_to}세 부부 가구"),
+        (
+            SegmentKey::Couple {
+                householder_age_from,
+                householder_age_to,
+            },
+            Method::Microdata,
+        ) => format!("가구주 {householder_age_from}~{householder_age_to}세 부부 가구"),
+    }
+}
+
+/// A KOSIS age band as KOSIS names it: "29세 이하", "30대", "60세 이상".
+fn age_band(from: u8, to: u8) -> String {
+    match (from, to) {
+        (..=20, _) => format!("{to}세 이하"),
+        (_, 100..) => format!("{from}세 이상"),
+        (f, t) if f % 10 == 0 && t == f + 9 => format!("{f}대"),
+        (f, t) => format!("{f}~{t}세"),
     }
 }
 
@@ -883,6 +917,33 @@ mod tests {
             );
             assert_eq!(tier_range(report.tier), label);
         }
+    }
+
+    #[test]
+    fn published_labels_name_no_sex_and_no_couple() {
+        let single = SegmentKey::Single {
+            sex: Sex::Female,
+            age_from: 20,
+            age_to: 120,
+        };
+        let couple = |from, to| SegmentKey::Couple {
+            householder_age_from: from,
+            householder_age_to: to,
+        };
+        let published = |key| segment_label(&key, Method::PublishedScaled);
+        assert_eq!(published(single), "1인 가구");
+        assert_eq!(published(couple(20, 29)), "가구주 29세 이하 가구");
+        assert_eq!(published(couple(30, 39)), "가구주 30대 가구");
+        assert_eq!(published(couple(60, 120)), "가구주 60세 이상 가구");
+        assert_eq!(published(couple(30, 34)), "가구주 30~34세 가구");
+        assert_eq!(
+            segment_label(&couple(30, 34), Method::Microdata),
+            "가구주 30~34세 부부 가구"
+        );
+        assert_eq!(
+            segment_label(&single, Method::Microdata),
+            "20~120세 여성 1인 가구"
+        );
     }
 
     #[test]

@@ -58,6 +58,35 @@ impl fmt::Display for SegmentKey {
     }
 }
 
+/// How a table's cutoffs were made. The pages word a result by it, so a figure built from
+/// published aggregates is never shown as if it came from microdata.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Method {
+    /// Weighted cutoffs from survey microdata.
+    #[default]
+    #[serde(rename = "microdata")]
+    Microdata,
+    /// Cutoffs read off a curve fitted to published aggregates and rescaled per segment.
+    /// Each cutoff is an estimate.
+    #[serde(rename = "published-scaled")]
+    PublishedScaled,
+}
+
+impl Method {
+    pub fn is_microdata(&self) -> bool {
+        *self == Method::Microdata
+    }
+
+    /// The private percentile is shown in steps of this many points. A fitted curve is not
+    /// precise to one point, so a published-scaled table shows 5-point steps.
+    pub(crate) fn private_step(self) -> u8 {
+        match self {
+            Method::Microdata => 1,
+            Method::PublishedScaled => 5,
+        }
+    }
+}
+
 /// Number of one-percent cutoffs per segment: the 1st to the 99th percentile.
 pub const CUTOFFS: usize = 99;
 
@@ -76,6 +105,7 @@ pub struct PercentileTable {
     survey_year: u16,
     reference_date: String,
     source: String,
+    method: Method,
     segments: Vec<Segment>,
 }
 
@@ -85,6 +115,9 @@ struct RawTable {
     survey_year: u16,
     reference_date: String,
     source: String,
+    /// Absent in a microdata table, so tables written before the field existed stay valid.
+    #[serde(default, skip_serializing_if = "Method::is_microdata")]
+    method: Method,
     segments: Vec<RawSegment>,
 }
 
@@ -104,7 +137,13 @@ impl TryFrom<RawTable> for PercentileTable {
             .into_iter()
             .map(|s| (s.key, s.cutoffs.into_iter().map(Won).collect()))
             .collect();
-        Self::new(raw.survey_year, raw.reference_date, raw.source, segments)
+        Self::with_method(
+            raw.method,
+            raw.survey_year,
+            raw.reference_date,
+            raw.source,
+            segments,
+        )
     }
 }
 
@@ -114,6 +153,7 @@ impl From<PercentileTable> for RawTable {
             survey_year: table.survey_year,
             reference_date: table.reference_date,
             source: table.source,
+            method: table.method,
             segments: table
                 .segments
                 .into_iter()
@@ -158,9 +198,27 @@ fn is_iso_date(s: &str) -> bool {
 }
 
 impl PercentileTable {
-    /// The only way to make a table; deserializing calls it too. `segments` holds each key
-    /// with its 99 cutoffs, in the order the table keeps them.
+    /// A microdata table. `segments` holds each key with its 99 cutoffs, in the order the
+    /// table keeps them.
     pub fn new(
+        survey_year: u16,
+        reference_date: String,
+        source: String,
+        segments: Vec<(SegmentKey, Vec<Won>)>,
+    ) -> Result<Self, TableError> {
+        Self::with_method(
+            Method::Microdata,
+            survey_year,
+            reference_date,
+            source,
+            segments,
+        )
+    }
+
+    /// The only way to make a table; `new` and deserializing call it too. Every method gets
+    /// the same checks, the tier-width rule included.
+    pub fn with_method(
+        method: Method,
         survey_year: u16,
         reference_date: String,
         source: String,
@@ -205,6 +263,7 @@ impl PercentileTable {
             survey_year,
             reference_date,
             source,
+            method,
             segments: checked,
         })
     }
@@ -221,17 +280,28 @@ impl PercentileTable {
         &self.source
     }
 
+    pub fn method(&self) -> Method {
+        self.method
+    }
+
     /// Each segment's key and its 99 cutoffs, in table order.
     pub fn segments(&self) -> impl Iterator<Item = (SegmentKey, &[Won])> + '_ {
         self.segments.iter().map(|s| (s.key, s.cutoffs.as_slice()))
     }
 
     /// The line every report prints: the source, the survey year, and the reference date.
+    /// A published-scaled table is shown in Korean, and its source holds the KOSIS attribution.
     pub fn source_line(&self) -> String {
-        format!(
-            "{} · {} survey, assets as of {}",
-            self.source, self.survey_year, self.reference_date
-        )
+        match self.method {
+            Method::Microdata => format!(
+                "{} · {} survey, assets as of {}",
+                self.source, self.survey_year, self.reference_date
+            ),
+            Method::PublishedScaled => format!(
+                "{} · {}년 조사, {} 기준 자산",
+                self.source, self.survey_year, self.reference_date
+            ),
+        }
     }
 
     /// Won bounds `[lo, hi)` of a tier in the couple segment for these two partners.

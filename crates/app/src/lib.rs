@@ -6,6 +6,7 @@ pub mod http;
 pub mod rooms;
 pub mod table {
     pub mod build;
+    pub mod published;
 }
 
 use sqlx::PgPool;

@@ -660,8 +660,14 @@ pub fn render(table: &PercentileTable) -> String {
             serde_json::to_string(&SegmentLine { key, cutoffs }).expect("a segment serializes")
         })
         .collect();
+    let method = if table.method().is_microdata() {
+        String::new()
+    } else {
+        let name = serde_json::to_string(&table.method()).expect("a method serializes");
+        format!("  \"method\": {name},\n")
+    };
     format!(
-        "{{\n  \"survey_year\": {},\n  \"reference_date\": {},\n  \"source\": {},\n  \"segments\": [\n    {}\n  ]\n}}\n",
+        "{{\n  \"survey_year\": {},\n  \"reference_date\": {},\n  \"source\": {},\n{method}  \"segments\": [\n    {}\n  ]\n}}\n",
         table.survey_year(),
         s(table.reference_date()),
         s(table.source()),

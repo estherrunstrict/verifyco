@@ -50,7 +50,11 @@ fn repo_path(relative: &str) -> std::path::PathBuf {
 }
 
 fn table() -> PercentileTable {
-    let text = std::fs::read_to_string(repo_path("fixtures/mdis/synthetic-table.json")).unwrap();
+    table_at("fixtures/mdis/synthetic-table.json")
+}
+
+fn table_at(relative: &str) -> PercentileTable {
+    let text = std::fs::read_to_string(repo_path(relative)).unwrap();
     serde_json::from_str(&text).unwrap()
 }
 
@@ -73,6 +77,10 @@ async fn serve() -> Server {
 
 /// `with_peer` serves as `verify serve` does, passing each connection's address to handlers.
 async fn serve_as(with_peer: bool) -> Server {
+    serve_table(with_peer, table()).await
+}
+
+async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
     capture_logs();
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
     let pool = PgPoolOptions::new()
@@ -84,7 +92,7 @@ async fn serve_as(with_peer: bool) -> Server {
     verify::migrate(&pool).await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = verify::http::app(pool.clone(), table());
+    let app = verify::http::app(pool.clone(), table);
     if with_peer {
         let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -410,6 +418,65 @@ async fn a_room_runs_from_start_to_report() {
         "410만",
         "160만",
         "190만",
+    ] {
+        assert!(!body.contains(forbidden), "the report shows {forbidden}");
+    }
+}
+
+/// With the table built from published KOSIS figures, the private page names no sex or age and
+/// shows a 5-point step, and the shared report names the householder age band, not 부부.
+#[tokio::test]
+async fn a_published_table_words_both_pages_as_estimates() {
+    let published = table_at("tables/kosis-2026.json");
+    let expected_a: engine::PartnerInput = serde_json::from_value(input("a")).unwrap();
+    let expected_a = engine::private_result(&expected_a, &published).unwrap();
+    let s = serve_table(false, published).await;
+    let room = s.create().await;
+    let (a, b, key) = (&room.a, &room.b, &room.key);
+
+    let private_a = s.submit(a, key, input("a")).await;
+    assert_eq!((private_a.status, private_a.page()), (200, "private"));
+    assert!(private_a.body.contains("1인 가구 중 순자산"));
+    assert!(private_a.body.contains("추정(공표통계 기반)"));
+    assert!(private_a.body.contains("5% 단위"));
+    assert_eq!(expected_a.top_percent % 5, 0);
+    assert!(private_a.body.contains(&format!(
+        r#"<span class="big-num">{}</span>"#,
+        expected_a.top_percent
+    )));
+    for forbidden in ["여성", "남성", "30~34세", "부부"] {
+        assert!(
+            !private_a.body.contains(forbidden),
+            "private page shows {forbidden}"
+        );
+    }
+    assert_eq!(s.submit(b, key, input("b")).await.status, 200);
+
+    let report = s.get(&format!("/r/{a}/report")).await;
+    assert_eq!(report.page(), "report");
+    let body = report.body.replace(a.as_str(), "");
+    assert!(body.contains("가구주 30대 가구 중 합친 순자산 위치"));
+    assert!(body.contains("추정(공표통계 기반)"));
+    for part in [
+        "국가데이터처·금융감독원·한국은행",
+        "「가계금융복지조사」",
+        "자료갱신일 2026-12-03",
+        "조회일 2026-12-11",
+        "「순자산, 가구소득의 분위별 평균, 점유율 및 경계값 외 4개 표」",
+        "https://kosis.kr/statHtml/statHtml.do?orgId=101",
+        "tblId=DT_1HDAAA21",
+        "2026년 조사, 2026-03-31 기준 자산",
+    ] {
+        assert!(body.contains(part), "the source line lacks {part}");
+    }
+    for forbidden in [
+        "부부",
+        "1인 가구",
+        "big-num",
+        &format!("상위 {}%", expected_a.top_percent),
+        "18,200",
+        "182000000",
+        "95000000",
     ] {
         assert!(!body.contains(forbidden), "the report shows {forbidden}");
     }

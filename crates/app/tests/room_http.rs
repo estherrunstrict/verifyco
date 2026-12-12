@@ -540,6 +540,36 @@ async fn an_expired_room_says_it_has_ended() {
     assert_eq!(s.get(&format!("/r/{}", overdue.a)).await.page(), "expired");
 }
 
+/// A sweep in another request can hold the room's row lock when partner B opens the page. The
+/// page waits for it, so the input is gone when the page says so, even if that sweep rolls back.
+#[tokio::test]
+async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
+    let s = serve().await;
+    let room = s.create().await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    sqlx::query("UPDATE rooms SET created_at = now() - interval '8 days' WHERE id = $1")
+        .bind(room.id)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    let mut sweep = s.pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM rooms WHERE id = $1 FOR UPDATE")
+        .bind(room.id)
+        .execute(&mut *sweep)
+        .await
+        .unwrap();
+
+    let path = format!("/r/{}", room.b);
+    let page = s.get(&path);
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        sweep.rollback().await.unwrap();
+    };
+    let (page, ()) = tokio::join!(page, release);
+    assert_eq!(page.page(), "expired");
+    assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
+}
+
 #[tokio::test]
 async fn the_key_never_reaches_a_log_line_or_a_stored_row() {
     let s = serve().await;

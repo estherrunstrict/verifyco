@@ -131,7 +131,7 @@ fn a_table_without_an_attribution_writes_none_and_cites_nothing() {
 }
 
 #[test]
-fn an_attribution_missing_a_part_or_https_is_refused() {
+fn an_attribution_missing_a_part_or_naming_another_table_is_refused() {
     for (field, value) in [
         ("table_id", ""),
         ("compiled_on", " "),
@@ -139,6 +139,7 @@ fn an_attribution_missing_a_part_or_https_is_refused() {
             "url",
             "http://kosis.kr/statHtml/statHtml.do?tblId=DT_1HDAAA21",
         ),
+        ("table_id", "DT_1HDAAA04"),
     ] {
         let mut json: serde_json::Value = serde_json::from_str(KOSIS_TABLE).unwrap();
         json["attribution"][field] = value.into();

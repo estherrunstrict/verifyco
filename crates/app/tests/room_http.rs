@@ -482,7 +482,7 @@ async fn a_published_table_words_both_pages_as_estimates() {
             "<dt>자료갱신일</dt><dd>2026-12-03</dd>",
             "<dt>조회일</dt><dd>2026-12-11</dd>",
             &format!(
-                r#"<dt>URL</dt><dd><a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a></dd>"#
+                r#"<dt>URL</dt><dd><a href="{url}" target="_blank" rel="noopener noreferrer">{url}<span class="sr-only"> 새 창에서 열기</span></a></dd>"#
             ),
         ] {
             assert!(page.contains(part), "the source lacks {part}");

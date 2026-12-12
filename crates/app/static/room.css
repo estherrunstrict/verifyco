@@ -159,7 +159,7 @@ a.btn-secondary:hover { color: var(--ink); }
 .source-kosis { display: flex; }
 .source-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
 .source-body a { color: var(--accent); text-underline-offset: 2px; }
-.source-more summary { cursor: pointer; color: var(--muted); text-decoration: underline dotted; text-underline-offset: 2px; }
+.source-more summary { padding: 8px 0; margin: -8px 0; cursor: pointer; color: var(--muted); text-decoration: underline dotted; text-underline-offset: 2px; }
 .source-more[open] { flex-basis: 100%; }
 .source-list { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; }
 .source-list dt { font-weight: 600; white-space: nowrap; }

@@ -88,9 +88,9 @@ impl Method {
 }
 
 /// The six parts KOSIS asks every use of a published table to name, and the table id the pages
-/// link by.
+/// link by. Stored results carry it, so it accepts unknown fields: an older build can still read a
+/// result that a newer one wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Attribution {
     pub producer: String,
     pub survey: String,
@@ -303,7 +303,8 @@ impl PercentileTable {
         })
     }
 
-    /// The table with its KOSIS attribution. Every part must be present and the url https.
+    /// The table with its KOSIS attribution. Every part must be present, the url https, and the
+    /// url's `tblId` the table id, so the short line never links to another table.
     pub fn with_attribution(mut self, a: Attribution) -> Result<Self, TableError> {
         let parts = [
             &a.producer,
@@ -313,7 +314,15 @@ impl PercentileTable {
             &a.table_title,
             &a.table_id,
         ];
-        if parts.iter().any(|s| s.trim().is_empty()) || !a.url.starts_with("https://") {
+        let names_table = a.url.split_once('?').is_some_and(|(_, query)| {
+            query
+                .split('&')
+                .any(|kv| kv.strip_prefix("tblId=") == Some(&a.table_id))
+        });
+        if parts.iter().any(|s| s.trim().is_empty())
+            || !a.url.starts_with("https://")
+            || !names_table
+        {
             return Err(TableError::BadAttribution);
         }
         self.attribution = Some(a);
@@ -458,7 +467,7 @@ pub(crate) fn tier_in(cutoffs: &[Won], value: Won) -> Tier {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TableError {
     EmptySource,
-    /// The attribution lacks a part or its url is not https.
+    /// The attribution lacks a part, its url is not https, or the url names another table.
     BadAttribution,
     BadReferenceDate(String),
     BadAgeBand(SegmentKey),
@@ -483,9 +492,9 @@ impl fmt::Display for TableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TableError::EmptySource => f.write_str("the table has no source line"),
-            TableError::BadAttribution => {
-                f.write_str("the attribution needs every part and an https url")
-            }
+            TableError::BadAttribution => f.write_str(
+                "the attribution needs every part and an https url that names its table id",
+            ),
             TableError::BadReferenceDate(d) => {
                 write!(f, "reference_date {d:?} is not YYYY-MM-DD")
             }

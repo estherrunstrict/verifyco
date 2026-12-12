@@ -4,19 +4,24 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use clap::Subcommand;
-use engine::{private_result, shared_report};
 
-use super::engine::load;
+use super::engine::{evaluate, load};
+
+const DEFAULT_FIXTURE: &str = "fixtures/engine/couple-a.json";
 
 /// The p95 limit from the plan's perf rule.
 const ENGINE_P95_LIMIT: Duration = Duration::from_millis(1);
 
 #[derive(Debug, Subcommand)]
 pub enum BenchTarget {
-    /// Time both private results plus the shared report on one fixture.
+    /// Time both private results plus the shared report on one fixture, in either shape.
     Engine {
-        #[arg(default_value = "fixtures/engine/couple-a.json")]
-        fixture: PathBuf,
+        /// The couple fixture. Defaults to fixtures/engine/couple-a.json.
+        #[arg(conflicts_with = "fixture_flag")]
+        fixture: Option<PathBuf>,
+        /// The same as the positional fixture.
+        #[arg(long = "fixture", id = "fixture_flag")]
+        fixture_flag: Option<PathBuf>,
         #[arg(long)]
         table: Option<PathBuf>,
         #[arg(long, default_value_t = 10_000)]
@@ -40,9 +45,16 @@ pub fn run(target: &BenchTarget) -> ExitCode {
     match target {
         BenchTarget::Engine {
             fixture,
+            fixture_flag,
             table,
             runs,
-        } => engine(fixture, table.as_deref(), *runs),
+        } => {
+            let fixture = fixture
+                .as_ref()
+                .or(fixture_flag.as_ref())
+                .map_or_else(|| PathBuf::from(DEFAULT_FIXTURE), PathBuf::clone);
+            engine(&fixture, table.as_deref(), *runs)
+        }
         BenchTarget::Room { .. } => {
             eprintln!("verify bench: bench room runs from main with a database");
             ExitCode::FAILURE
@@ -51,21 +63,15 @@ pub fn run(target: &BenchTarget) -> ExitCode {
 }
 
 fn engine(fixture: &std::path::Path, table: Option<&std::path::Path>, runs: usize) -> ExitCode {
-    let (couple, table) = match load(fixture, table) {
+    let (fixture, table) = match load(fixture, table) {
         Ok(loaded) => loaded,
         Err(err) => {
             eprintln!("verify bench: {err}");
             return ExitCode::FAILURE;
         }
     };
-    let once = || {
-        black_box((
-            private_result(black_box(&couple.a), &table),
-            private_result(black_box(&couple.b), &table),
-            shared_report(black_box(&couple.a), black_box(&couple.b), &table),
-        ))
-    };
-    if let (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) = once() {
+    let once = || black_box(evaluate(black_box(&fixture), &table));
+    if let Err(err) = once() {
         eprintln!("verify bench: {err}");
         return ExitCode::FAILURE;
     }

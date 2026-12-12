@@ -3,7 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::types::{AllowanceToParents, OtherTransfers, PartnerInput, RentByTransfer, Tier, Won};
+use crate::types::{
+    AllowanceToParents, AnnualWon, NetAssets, OtherTransfers, PartnerInput, RentByTransfer, Tier,
+    VerifiedInput, Won, YearFigures,
+};
+use crate::years::{Trend, Variation};
 
 const MAN: i64 = 10_000;
 
@@ -150,6 +154,69 @@ pub(crate) fn coarse(p: &PartnerInput) -> Coarse {
     }
 }
 
+/// One verified year of a partner, seen as `coarse` sees a phase 0 month. The yearly amounts
+/// become monthly by floor division by 12, which keeps every band edge exact: a yearly value
+/// reaches the monthly edge `e` exactly when it reaches `12 * e`.
+pub(crate) fn coarse_year(p: &VerifiedInput, y: &YearFigures) -> Coarse {
+    let monthly = |x: AnnualWon| coarse_flow(Won(x.won().0 / 12));
+    Coarse {
+        take_home: monthly(y.take_home_annual()),
+        outflow: monthly(y.spending_annual())
+            + allowance_value(p.allowance_to_parents)
+            + other_value(p.other_transfers),
+        rent: rent_value(p.rent_by_transfer),
+    }
+}
+
+/// A partner's net assets as the verified tier sees them: the middle of the
+/// `NARROWEST_NET_ASSET_TIER` band that holds them. A partner who opens room after room with the
+/// same other partner and retypes their own value learns the other's only to this band.
+pub(crate) fn coarse_net_assets(n: NetAssets) -> i64 {
+    let width = NARROWEST_NET_ASSET_TIER.0;
+    n.won().0.div_euclid(width) * width + width / 2
+}
+
+// Year-to-year variation and trend edges, in whole percent. PROVISIONAL (Appendix F Q6). On
+// 2026-12-12 we looked for a KOSIS 소득이동통계 table to set them. That survey reports moves
+// between income quintiles and the share of people whose income rose or fell
+// (mods.go.kr statDesc S004009, read 2026-12-12), not how far a household's yearly income
+// swings around its mean, so no table supports these values. They stay at the brief's
+// placeholders until the operator answers Q6.
+/// Variation at or above this share of the mean is `Medium`.
+pub(crate) const VARIATION_MEDIUM_PERCENT: i64 = 10;
+/// Variation at or above this share of the mean is `Large`.
+pub(crate) const VARIATION_LARGE_PERCENT: i64 = 25;
+/// A change from the first to the last year of at least this share is `Rising` or `Falling`.
+pub(crate) const TREND_PERCENT: i64 = 5;
+
+/// `deviation / mean` as a word. Both in the same unit; `mean` > 0. An edge value takes the
+/// larger word.
+pub(crate) fn variation_of(deviation: i64, mean: i64) -> Variation {
+    let at_least =
+        |percent: i64| 100 * i128::from(deviation) >= i128::from(percent) * i128::from(mean);
+    if at_least(VARIATION_LARGE_PERCENT) {
+        Variation::Large
+    } else if at_least(VARIATION_MEDIUM_PERCENT) {
+        Variation::Medium
+    } else {
+        Variation::Small
+    }
+}
+
+/// The change from `first` to `last` as a word. `first` > 0. A change of exactly
+/// `TREND_PERCENT` counts as a move.
+pub(crate) fn trend_of(first: i64, last: i64) -> Trend {
+    let change = 100 * (i128::from(last) - i128::from(first));
+    let edge = i128::from(TREND_PERCENT) * i128::from(first);
+    if change >= edge {
+        Trend::Rising
+    } else if change <= -edge {
+        Trend::Falling
+    } else {
+        Trend::Flat
+    }
+}
+
 /// A half-open won band `[from, to)`. `None` is an open end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoneyBand {
@@ -237,6 +304,42 @@ mod tests {
         assert_eq!(rate_band(-1, 10).to_percent(), Some(0));
         assert_eq!(rate_band(1, 2).from_percent(), Some(50));
         assert_eq!(rate_band(1, 2).to_percent(), None);
+    }
+
+    #[test]
+    fn variation_edges_are_exact() {
+        assert_eq!(variation_of(0, 1000), Variation::Small);
+        assert_eq!(variation_of(99_999, 1_000_000), Variation::Small);
+        assert_eq!(variation_of(100_000, 1_000_000), Variation::Medium);
+        assert_eq!(variation_of(249_999, 1_000_000), Variation::Medium);
+        assert_eq!(variation_of(250_000, 1_000_000), Variation::Large);
+    }
+
+    #[test]
+    fn trend_edges_are_exact() {
+        assert_eq!(trend_of(1_000_000, 1_050_000), Trend::Rising);
+        assert_eq!(trend_of(1_000_000, 1_049_999), Trend::Flat);
+        assert_eq!(trend_of(1_000_000, 950_001), Trend::Flat);
+        assert_eq!(trend_of(1_000_000, 950_000), Trend::Falling);
+    }
+
+    #[test]
+    fn yearly_flows_band_like_their_monthly_value() {
+        let a = |won| AnnualWon::new("test", won).unwrap();
+        let month = |won: i64| coarse_flow(Won(a(won).won().0 / 12));
+        assert_eq!(month(11_999_999), 50 * MAN);
+        assert_eq!(month(12_000_000), 150 * MAN);
+    }
+
+    #[test]
+    fn net_assets_count_at_their_band_middle() {
+        let n = |won| coarse_net_assets(NetAssets::new(won).unwrap());
+        assert_eq!(n(0), 5_000_000);
+        assert_eq!(n(9_999_999), 5_000_000);
+        assert_eq!(n(10_000_000), 15_000_000);
+        assert_eq!(n(-1), -5_000_000);
+        assert_eq!(n(-10_000_000), -5_000_000);
+        assert_eq!(n(-10_000_001), -15_000_000);
     }
 
     #[test]

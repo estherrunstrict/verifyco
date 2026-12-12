@@ -1,0 +1,64 @@
+{
+  "a": {
+    "private": {
+      "segment": {
+        "household": "single",
+        "sex": "female",
+        "age_from": 30,
+        "age_to": 34
+      },
+      "percentile": 84,
+      "top_percent": 16,
+      "source": "SYNTHETIC test table: invented cutoffs, not 가계금융복지조사 or MDIS data · 2026 survey, assets as of 2026-03-31"
+    }
+  },
+  "b": {
+    "private": {
+      "segment": {
+        "household": "single",
+        "sex": "male",
+        "age_from": 30,
+        "age_to": 34
+      },
+      "percentile": 66,
+      "top_percent": 34,
+      "source": "SYNTHETIC test table: invented cutoffs, not 가계금융복지조사 or MDIS data · 2026 survey, assets as of 2026-03-31"
+    }
+  },
+  "shared": {
+    "segment": {
+      "household": "couple",
+      "householder_age_from": 30,
+      "householder_age_to": 34
+    },
+    "tier": "STABLE",
+    "estimated_monthly_savings": {
+      "from": 3000000,
+      "to": 5000000
+    },
+    "estimated_savings_rate": {
+      "from_percent": 40,
+      "to_percent": 50
+    },
+    "source": "SYNTHETIC test table: invented cutoffs, not 가계금융복지조사 or MDIS data · 2026 survey, assets as of 2026-03-31",
+    "three_year": {
+      "years_used": 1,
+      "average_savings": {
+        "from": 3000000,
+        "to": 5000000
+      },
+      "weak_year_savings": {
+        "from": 3000000,
+        "to": 5000000
+      }
+    },
+    "clean_pass": {
+      "checked": [
+        "national_tax",
+        "local_tax",
+        "health_insurance"
+      ],
+      "all_clear": true
+    }
+  }
+}

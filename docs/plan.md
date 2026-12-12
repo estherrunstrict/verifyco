@@ -521,6 +521,7 @@ No prototype ran for this plan. Two questions stay unproven.
 - **Marriage history data.** 법원행정처 moved in 2026 to block scraping of 전자가족관계등록시스템. The brief's marriage history module stays out of every PR in this plan until its gate clears.
 - **Published-figure curve.** V6 builds the table from published aggregates, not from microdata. The curve between published knots is a monotone cubic, the lowest bracket's start is assumed at -1억, the tail above P90 is a Pareto fit, and each segment is a linear rescale of the national curve. The private percentile is shown in 5-point bands and the report says 추정(공표통계 기반). The 통계데이터센터 custom table is the upgrade once its commercial use is confirmed.
 - **Synergy model.** Savings capacity from self-typed numbers is a guess. The report labels it an estimate, per the brief.
+- **Three-year inputs.** Brief decision 8 moves income-based figures to a three-year average with variation and trend from phase 1. No PR in this plan changes for it: phase 0 keeps one self-typed year, labelled 예상치. The phase 1 plan must (a) confirm with CODEF that one 간편인증 session returns three 귀속 years from 홈택스 and 건보, (b) add the variation, trend, and weak-year fields to the engine's shared report as bands, and (c) extend `no_inversion` so a partner's own three years plus the report cannot narrow the other's yearly income below the band width.
 
 ## Appendix D. Links and reading list
 

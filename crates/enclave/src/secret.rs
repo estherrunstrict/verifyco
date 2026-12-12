@@ -36,8 +36,8 @@ impl<T: Zeroize> fmt::Debug for Secret<T> {
     }
 }
 
-/// Who signs in with 간편인증. Lives only inside a `Secret`.
-#[derive(Zeroize)]
+/// Who signs in with 간편인증. Kept inside a `Secret`, and zeroed on drop even outside one.
+#[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Identity {
     pub name: String,
     pub birth_date: BirthDate,

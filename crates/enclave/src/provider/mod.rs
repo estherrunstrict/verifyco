@@ -57,9 +57,16 @@ impl Pending {
     }
 }
 
-/// An opaque id for one pending request. It names no person.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// An opaque, unguessable id for one pending request. It names no person. `Display` gives the
+/// id for the approval stand-in's URL, and `Debug` hides it.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Handle(String);
+
+impl fmt::Debug for Handle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Handle(..)")
+    }
+}
 
 impl Handle {
     pub(crate) fn new(id: String) -> Self {

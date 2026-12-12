@@ -53,17 +53,22 @@ async fn fetch_approved(
 }
 
 fn year_list(input: &VerifiedInput) -> Vec<u16> {
-    input.years.as_slice().iter().map(|y| y.year).collect()
+    input.years.as_slice().iter().map(|y| y.year()).collect()
 }
 
 fn take_home(input: &VerifiedInput) -> Vec<Won> {
-    input.years.as_slice().iter().map(|y| y.take_home).collect()
+    input
+        .years
+        .as_slice()
+        .iter()
+        .map(|y| y.take_home_annual())
+        .collect()
 }
 
 const CLEAR: Arrears = Arrears {
     national_tax: Check::Clear,
     local_tax: Check::Clear,
-    health_premium: Check::Clear,
+    health_insurance: Check::Clear,
 };
 
 #[tokio::test]
@@ -95,7 +100,7 @@ async fn every_approving_persona_converts_with_its_years_and_checks() {
             "health-premium",
             &[2023, 2024, 2025],
             Arrears {
-                health_premium: Check::Found,
+                health_insurance: Check::Found,
                 ..CLEAR
             },
         ),
@@ -107,7 +112,11 @@ async fn every_approving_persona_converts_with_its_years_and_checks() {
         assert_eq!(year_list(&input), years, "{persona}");
         assert_eq!(input.arrears, arrears, "{persona}");
         assert!(
-            input.years.as_slice().iter().all(|y| y.take_home > Won(0)),
+            input
+                .years
+                .as_slice()
+                .iter()
+                .all(|y| y.take_home_annual() > Won(0)),
             "{persona}"
         );
     }
@@ -120,8 +129,11 @@ async fn steady_take_home_is_exact_to_the_won() {
         .await
         .unwrap();
     // 2025: 49,700,000 - 2,110,000 - 211,000 - 1,777,000 - 2,236,500 (4.5%)
-    assert_eq!(input.years.as_slice()[2].take_home, Won(43_365_500));
-    assert_eq!(input.years.as_slice()[2].card_and_cash, Won(18_300_000));
+    assert_eq!(
+        input.years.as_slice()[2].take_home_annual(),
+        Won(43_365_500)
+    );
+    assert_eq!(input.years.as_slice()[2].spending_annual(), Won(18_300_000));
     assert_eq!(input.net_assets, NetAssets::new(80_000_000).unwrap());
     assert_eq!(input.allowance_to_parents, AllowanceToParents::Under300k);
 }
@@ -204,6 +216,30 @@ async fn approval_after_the_wait_starts_is_seen() {
     let scrape = provider.fetch(pending, this_season()).await.unwrap();
     assert!(tap.await.unwrap());
     assert_eq!(format!("{scrape:?}"), "Scrape(..)");
+}
+
+#[tokio::test]
+async fn handles_are_unguessable_hidden_and_tied_to_their_provider() {
+    let (a, b) = (FakeProvider::new(), FakeProvider::new());
+    let pending = start(&a, "steady").await.unwrap();
+    let id = pending.handle().to_string();
+    assert!(id.starts_with("fake-") && id.len() == 5 + 32, "{id}");
+    assert_eq!(format!("{:?}", pending.handle()), "Handle(..)");
+    assert!(!b.approve(pending.handle()));
+    assert_eq!(
+        b.fetch(pending, this_season()).await.unwrap_err(),
+        ProviderError::NotFound
+    );
+}
+
+#[tokio::test]
+async fn a_dropped_wait_forgets_the_phone() {
+    let provider = FakeProvider::new();
+    let pending = start(&provider, "steady").await.unwrap();
+    let handle = pending.handle().clone();
+    let wait = provider.fetch(pending, this_season());
+    let _ = tokio::time::timeout(Duration::from_millis(20), wait).await;
+    assert!(!provider.approve(&handle), "the phone side is gone");
 }
 
 #[tokio::test]

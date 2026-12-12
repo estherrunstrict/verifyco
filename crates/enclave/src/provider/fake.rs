@@ -2,6 +2,7 @@
 //! fixture, which is compiled in so the enclave never reads a file.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -188,6 +189,8 @@ struct Sessions {
 
 pub struct FakeProvider {
     timeout: Duration,
+    /// Randomly keyed per provider, so handles are unguessable and not valid on another provider.
+    seed: RandomState,
     personas: HashMap<String, String>,
     sessions: Mutex<Sessions>,
 }
@@ -202,6 +205,7 @@ impl FakeProvider {
     pub fn new() -> Self {
         Self {
             timeout: DEFAULT_TIMEOUT,
+            seed: RandomState::new(),
             personas: PERSONAS
                 .iter()
                 .map(|(key, text)| ((*key).to_owned(), (*text).to_owned()))
@@ -253,7 +257,11 @@ impl FakeProvider {
         let approval = persona.approval;
         let mut sessions = self.sessions();
         sessions.next += 1;
-        let handle = Handle::new(format!("fake-{}", sessions.next));
+        let handle = Handle::new(format!(
+            "fake-{:016x}{:016x}",
+            self.seed.hash_one((sessions.next, 0_u8)),
+            self.seed.hash_one((sessions.next, 1_u8))
+        ));
         sessions
             .waiting
             .insert(handle.clone(), Waiting { persona, decision });
@@ -278,17 +286,30 @@ impl FakeProvider {
             .waiting
             .remove(&handle)
             .ok_or(ProviderError::NotFound)?;
+        // Forgets the phone side when the wait ends, also when the caller drops this future.
+        let _forget = Forget {
+            provider: self,
+            handle: &handle,
+        };
         let outcome = tokio::time::timeout(self.timeout, decision).await;
-        {
-            let mut sessions = self.sessions();
-            sessions.phones.remove(&handle);
-            sessions.silent.remove(&handle);
-        }
         match outcome {
             Ok(Ok(Decision::Approve)) => Ok(persona.scrape(years)),
             Ok(Ok(Decision::Cancel)) | Ok(Err(_)) => Err(ProviderError::Cancelled),
             Err(_) => Err(ProviderError::TimedOut),
         }
+    }
+}
+
+struct Forget<'a> {
+    provider: &'a FakeProvider,
+    handle: &'a Handle,
+}
+
+impl Drop for Forget<'_> {
+    fn drop(&mut self) {
+        let mut sessions = self.provider.sessions();
+        sessions.phones.remove(self.handle);
+        sessions.silent.remove(self.handle);
     }
 }
 

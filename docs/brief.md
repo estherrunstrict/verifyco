@@ -27,6 +27,7 @@ These were settled by the operator on 2026-12-11. The name is Verify.co. The cod
 5. **The percentile table is updated every year and verified** before any report uses it. Phase 0 builds it from published KOSIS figures; the MDIS microdata table replaces it once its use is approved. See "Percentile data".
 6. **Both partners verify at the same level.** The partner who creates the room picks the verification level. The invited partner sees that level before joining and must complete the same level. The shared report opens only when both have. A partner cannot join at a lower level, and nobody can ask the other for a level they did not take themselves. Added 2026-12-11.
 7. **The Clean Pass uses public records only.** It checks 국세 체납, 지방세 체납, and 건강보험료 체납. It does not check credit-bureau data such as 카드론, 현금서비스, or loan arrears, because a startup cannot lawfully gather that without a 본인신용정보관리업 licence or a licensed partner. Decided 2026-12-11 after the research in `docs/research-2026-12.md`.
+8. **Income-based figures use the last three years.** The same 간편인증 session fetches the three most recent 귀속 years from 홈택스 and 건보. Take-home pay, spending, and savings capacity are computed as a three-year average, and the report adds how much the couple's combined figure moved from year to year and which way it is heading. These are shown only for the couple combined and only as bands, never one partner's figure for one year. The wealth tier stays on current net assets. Phase 0 keeps one self-typed year, labelled 예상치. Decided 2026-12-12. See "Three-year view".
 
 ## Goals and non-goals
 
@@ -63,7 +64,7 @@ The operator sets the targets after the first experiment, as `soksem` did with E
 
 1. Partner A creates a room, picks the verification level, completes it, and sends a KakaoTalk invite. A's agent can draft the message. The invite shows the level B must complete.
 2. Each partner signs in with 간편인증 and answers two or three multiple-choice questions (allowance to parents, rent paid by transfer, other regular transfers).
-3. A stateless enclave scrapes Hometax and 건보 through CODEF, computes the Clean Pass, tier, and estimated savings capacity in memory, signs a 24-hour token bound to the room, and zeroes the memory.
+3. A stateless enclave scrapes the last three 귀속 years of Hometax and 건보 through CODEF, computes the Clean Pass, tier, and estimated savings capacity (a three-year average with its variation and trend) in memory, signs a 24-hour token bound to the room, and zeroes the memory.
 4. When both tokens exist, the shared report opens. If one partner fails the Clean Pass, the other sees a neutral hold, and the flagged partner sees the reason and chooses.
 5. The room expires after 7 days without the second partner. A paid room is refunded then.
 
@@ -96,12 +97,29 @@ The tier and the private percentile come from a lookup table. There are two ways
 3. Before release, the microdata build reproduces published KOSIS aggregates from the same microdata (mean net assets, share below ₩300M, share at or above ₩1B). A table that misses them is not released.
 4. Every table carries its survey year and reference date (assets as of March 31), and every report prints that source line.
 
+## Three-year view
+
+One year of income can mislead: a bonus, a job change, or parental leave moves it a lot. From phase 1 the income-based figures use the three most recent 귀속 years, fetched in the same 간편인증 session as the rest (decision 8).
+
+| Figure | How it is computed | What the report shows |
+|---|---|---|
+| Combined take-home and savings capacity | The mean of the three years, per partner, then combined | A band, as today |
+| Year-to-year variation | The combined yearly figure's largest distance from its three-year mean, as a share of the mean | One of three words: 작아요, 보통, 커요 |
+| Trend | The sign and size of the change from the first year to the third | One of three words: 늘고 있어요, 비슷해요, 줄고 있어요, with bars that carry no amounts |
+| Savings in a weak year | Savings capacity in the lowest of the three years | A band, next to the average |
+
+- **Privacy.** Every figure is for the couple combined and banded. The report never shows a per-year amount, and no figure belongs to one partner. The `no_inversion` test grows to cover the new fields: knowing your own three years and the report must not narrow the other partner's yearly income beyond the band width.
+- **Variation thresholds.** Provisionally ±10% and ±25% of the mean. The phase 1 plan sets them from the KOSIS income-mobility figures or a first sample, and records the source.
+- **Missing years.** A partner with fewer than three years of income (a recent graduate, say) gets the mean of the years that exist, and the report says how many years it used. It does not say which partner.
+- **Net assets.** The wealth tier stays on current net assets, compared with the published table. Only income-based figures use three years.
+- **Phase 0.** Self-typed numbers stay one year and are labelled 예상치. Nothing in phase 0 changes.
+
 ## Scope
 
 | Phase | Ships | Gate |
 |---|---|---|
 | 0. Free calculator | Self-typed numbers, the table built from published KOSIS figures, a two-person room, an invite link. No 간편인증, no payment. | Invite accept rate measured with real couples. MDIS commercial-use approval requested. |
-| 1. Verified couple report | 간편인증 through CODEF in a stateless enclave, the public-records Clean Pass, signed tokens, payment, refund on expiry. | Legal review of the 개인정보보호법 and scraping position. CODEF confirms the Clean Pass products work with 간편인증. MDIS question answered, or the table stays on published KOSIS boundaries. |
+| 1. Verified couple report | 간편인증 through CODEF in a stateless enclave, three years of income data per partner, the public-records Clean Pass, signed tokens, payment, refund on expiry. | Legal review of the 개인정보보호법 and scraping position. CODEF confirms the Clean Pass products work with 간편인증. MDIS question answered, or the table stays on published KOSIS boundaries. |
 | Later. Credit Clean Pass | Adds 카드론, 현금서비스, and loan arrears. | A licensed MyData partner, or a legal opinion on the display-interface exception. |
 | 2. Agent surface | An MCP or A2A tool that a private agent calls to propose and prepare a check. The person still authenticates. | One agent completes the flow end to end with a real person tapping 간편인증. |
 | 3. B2B | Badge API for dating apps and 결혼정보회사, priced per check. | First paying partner. |
@@ -186,4 +204,6 @@ The research of 2026-12-11 answers several of these and adds new ones. See `docs
 - **[operator]** Add health checkup to the legal review: article 23 separate consent, and scraping 건보공단 checkup records for a non-medical purpose.
 - **[operator]** Ask the same providers whether 건보공단 premium and checkup records come back in one 간편인증 session, and whether a 건강in membership is needed.
 - **[agent]** Check the 전자가족관계등록시스템 notice board and 개인정보위 announcements for the status of the scraping block after 2026-08-31.
+- **[operator]** Ask CODEF whether one 간편인증 session returns three 귀속 years of 홈택스 소득금액증명 and 연말정산 지급명세서 and of 건보 납부내역, and at what price per year fetched (decision 8).
+- **[agent]** Set the three-year variation thresholds from KOSIS income-mobility figures before the phase 1 plan; ±10% and ±25% are placeholders.
 - **[agent]** Answered 2026-12-11. The free calculator starts from published KOSIS figures (V6). The microdata table and the 통계데이터센터 custom table remain upgrades.

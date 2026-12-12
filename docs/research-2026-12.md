@@ -80,6 +80,7 @@ Three research passes ran on 2026-12-11 to answer the brief's open questions. Ea
 ## Decisions
 
 - 2026-12-11: the Clean Pass uses public records only (국세, 지방세, 건강보험료 arrears). Credit data waits for a licensed partner or a legal opinion. See brief decision 7.
+- 2026-12-12: income-based figures use the last three 귀속 years, shown as a combined three-year average with variation and trend bands. See brief decision 8. CODEF must confirm the multi-year fetch.
 - Open: whether to send the written questions below now.
 
 ## Questions to send
@@ -89,7 +90,7 @@ Three research passes ran on 2026-12-11 to answer the brief's open questions. Ea
 | MDIS 마이크로데이터 담당 | Is it allowed to show, in a paid consumer service, net-asset band boundaries by household size and age exported from remote access to the authorised tier? Is there a separate process or fee for commercial applicants? When does the 2026 microdata arrive, and which variables are in the public-use file? |
 | 통계데이터센터 | What k value applies to exported aggregates from this survey, and can quantiles be exported? |
 | 국가데이터처 복지통계과 | What is the KOSIS table ID of the p.66 boundary table, and are boundaries published by household size? |
-| CODEF sales | Can one approval cover 홈택스 소득금액증명 and 건보공단 납부확인서 and 건강검진결과 in one session? Which products are under your PIPC 사전협의 and the 건보 agreement, and do they cover a non-lending purpose? Standard price and review for a pre-revenue startup? |
+| CODEF sales | Can one approval cover 홈택스 소득금액증명 and 건보공단 납부확인서 and 건강검진결과 in one session? Which products are under your PIPC 사전협의 and the 건보 agreement, and do they cover a non-lending purpose? Standard price and review for a pre-revenue startup? Can the same session return the last three 귀속 years of 소득금액증명, 연말정산 지급명세서, and 건보 납부내역, and is each year priced as a separate call? |
 | Hyphen, Tilko | Does the checkup API need 건강in membership, and can it reuse a 건보료 session? |
 | NHIS 빅데이터운영실 | When is the agreement procedure for automated access published, and can a service that stores nothing apply directly? |
 | PIPC 온마이데이터 | Is a couple banding service through a scraping vendor type 1, and does the vendor's consultation cover us? |

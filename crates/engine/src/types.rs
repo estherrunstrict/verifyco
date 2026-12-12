@@ -3,7 +3,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::band::{MoneyBand, PercentBand};
+use crate::clean::{Arrears, CheckKind, CleanPass};
 use crate::table::{Citation, Method, SegmentKey};
+use crate::years::ThreeYear;
 
 /// An amount in won. Money is never a float.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -90,6 +92,127 @@ i64_conversions!(NetAssets);
 i64_conversions!(MonthlyWon);
 i64_conversions!(BirthYear);
 
+/// A yearly amount, such as one 귀속 year's take-home pay. Never negative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(into = "i64")]
+pub struct AnnualWon(i64);
+
+impl AnnualWon {
+    /// `field` names the input in the error, such as `take_home_annual`.
+    pub fn new(field: &'static str, won: i64) -> Result<Self, InputError> {
+        check(field, won, 0, MAX_AMOUNT).map(Self)
+    }
+
+    pub fn won(self) -> Won {
+        Won(self.0)
+    }
+}
+
+impl From<AnnualWon> for i64 {
+    fn from(value: AnnualWon) -> i64 {
+        value.0
+    }
+}
+
+/// One 귀속 year of one partner: what the partner took home and spent by card and cash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct YearFigures {
+    year: u16,
+    take_home_annual: AnnualWon,
+    /// Card and cash spending together.
+    spending_annual: AnnualWon,
+}
+
+impl YearFigures {
+    pub fn new(year: i64, take_home_annual: i64, spending_annual: i64) -> Result<Self, InputError> {
+        Ok(Self {
+            year: check("year", year, 1900, 2100)? as u16,
+            take_home_annual: AnnualWon::new("take_home_annual", take_home_annual)?,
+            spending_annual: AnnualWon::new("spending_annual", spending_annual)?,
+        })
+    }
+
+    pub fn year(&self) -> u16 {
+        self.year
+    }
+
+    pub fn take_home_annual(&self) -> AnnualWon {
+        self.take_home_annual
+    }
+
+    pub fn spending_annual(&self) -> AnnualWon {
+        self.spending_annual
+    }
+}
+
+/// The most years a partner brings, and the widest span of calendar years a couple may cover.
+pub const MAX_YEARS: usize = 3;
+
+/// One to three `YearFigures` in increasing year order, no year twice, inside `MAX_YEARS`
+/// consecutive years. A value that exists holds all of that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(into = "Vec<YearFigures>")]
+pub struct Years(Vec<YearFigures>);
+
+impl Years {
+    /// Sorts by year and refuses zero years, more than `MAX_YEARS`, a repeated year, and years
+    /// further apart than `MAX_YEARS` consecutive years.
+    pub fn new(mut years: Vec<YearFigures>) -> Result<Self, InputError> {
+        if years.is_empty() {
+            return Err(InputError::NoYears);
+        }
+        if years.len() > MAX_YEARS {
+            return Err(InputError::TooManyYears { given: years.len() });
+        }
+        years.sort_by_key(|y| y.year);
+        if let Some(w) = years.windows(2).find(|w| w[0].year == w[1].year) {
+            return Err(InputError::RepeatedYear { year: w[0].year });
+        }
+        let (first, last) = (years[0].year, years[years.len() - 1].year);
+        check_span(first, last)?;
+        Ok(Self(years))
+    }
+
+    pub fn as_slice(&self) -> &[YearFigures] {
+        &self.0
+    }
+}
+
+/// Refuses calendar years further apart than `MAX_YEARS` consecutive years.
+pub(crate) fn check_span(first: u16, last: u16) -> Result<(), InputError> {
+    if usize::from(last - first) >= MAX_YEARS {
+        return Err(InputError::YearsTooFarApart { first, last });
+    }
+    Ok(())
+}
+
+impl From<Years> for Vec<YearFigures> {
+    fn from(value: Years) -> Self {
+        value.0
+    }
+}
+
+/// The wire shape of one year. Parsed field by field so an error names the field.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawYear {
+    year: i64,
+    take_home_annual: i64,
+    spending_annual: i64,
+}
+
+impl<'de> Deserialize<'de> for Years {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = Vec::<RawYear>::deserialize(d)?;
+        let years = raw
+            .into_iter()
+            .map(|r| YearFigures::new(r.year, r.take_home_annual, r.spending_annual))
+            .collect::<Result<Vec<_>, _>>()
+            .and_then(Years::new);
+        years.map_err(|e| serde::de::Error::custom(format!("years: {e}")))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sex {
@@ -166,6 +289,24 @@ pub struct PartnerInput {
     pub other_transfers: OtherTransfers,
 }
 
+/// What one partner brings to a verified room: up to three 귀속 years of verified income, the
+/// public-records checks, and the answers and net assets the partner types.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedInput {
+    pub years: Years,
+    /// Current net assets. The phase 1 sources hold no asset data, so the partner types this
+    /// value (Appendix F Q1). The shared tier sees it only rounded to a
+    /// `NARROWEST_NET_ASSET_TIER` band.
+    pub net_assets: NetAssets,
+    pub sex: Sex,
+    pub birth_year: BirthYear,
+    pub allowance_to_parents: AllowanceToParents,
+    pub rent_by_transfer: RentByTransfer,
+    pub other_transfers: OtherTransfers,
+    pub arrears: Arrears,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Tier {
@@ -193,6 +334,10 @@ pub struct PrivateResult {
     /// before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citation: Option<Citation>,
+    /// The Clean Pass checks this partner failed. Only in a verified room, and only in this
+    /// partner's own result.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_checks: Vec<CheckKind>,
 }
 
 /// Shown to both partners. Holds no exact amount or ratio of either partner.
@@ -213,6 +358,13 @@ pub struct SharedReport {
     /// before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citation: Option<Citation>,
+    /// The couple's three-year income view. Only in a verified report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub three_year: Option<ThreeYear>,
+    /// The checks both partners took and whether all came back clear. Only in a verified
+    /// report that took at least one check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean_pass: Option<CleanPass>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +374,17 @@ pub enum InputError {
         value: i64,
         min: i64,
         max: i64,
+    },
+    NoYears,
+    TooManyYears {
+        given: usize,
+    },
+    RepeatedYear {
+        year: u16,
+    },
+    YearsTooFarApart {
+        first: u16,
+        last: u16,
     },
 }
 
@@ -234,6 +397,15 @@ impl fmt::Display for InputError {
                 min,
                 max,
             } => write!(f, "{field} {value} is outside {min}..={max}"),
+            InputError::NoYears => f.write_str("no year given, at least 1"),
+            InputError::TooManyYears { given } => {
+                write!(f, "{given} years given, at most {MAX_YEARS}")
+            }
+            InputError::RepeatedYear { year } => write!(f, "{year} appears twice"),
+            InputError::YearsTooFarApart { first, last } => write!(
+                f,
+                "run from {first} to {last}, more than {MAX_YEARS} consecutive years"
+            ),
         }
     }
 }

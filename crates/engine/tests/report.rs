@@ -1,14 +1,18 @@
 //! The fixture couple against its expected output, plus the edge rules the plan names.
 
 use engine::{
-    AllowanceToParents, BirthYear, MissingSegment, NetAssets, OtherTransfers, PartnerInput,
-    PercentileTable, RentByTransfer, Tier, private_result, shared_report,
+    AllowanceToParents, BirthYear, Check, MissingSegment, NetAssets, OtherTransfers, PartnerInput,
+    PercentileTable, PrivateResult, RentByTransfer, SharedReport, Tier, VerifiedInput,
+    private_result, shared_report, verified_report,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 
 const TABLE: &str = include_str!("../../../fixtures/mdis/synthetic-table.json");
 const COUPLE: &str = include_str!("../../../fixtures/engine/couple-a.json");
 const EXPECTED: &str = include_str!("../../../fixtures/engine/couple-a.expected.json");
+const COUPLE_3Y: &str = include_str!("../../../fixtures/engine/couple-3y.json");
+const COUPLE_GAP: &str = include_str!("../../../fixtures/engine/couple-gap.json");
 
 fn table() -> PercentileTable {
     serde_json::from_str(TABLE).expect("synthetic table parses")
@@ -156,4 +160,87 @@ fn table_round_trips_through_serde() {
     let t = table();
     let again: PercentileTable = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
     assert_eq!(t, again);
+}
+
+/// The CLI's output shape, in its field order.
+#[derive(Serialize)]
+struct Side {
+    private: PrivateResult,
+}
+
+#[derive(Serialize)]
+struct Output {
+    a: Side,
+    b: Side,
+    shared: SharedReport,
+}
+
+#[test]
+fn the_phase_0_fixture_is_unchanged_byte_for_byte() {
+    let t = table();
+    let (a, b) = couple();
+    let out = Output {
+        a: Side {
+            private: private_result(&a, &t).unwrap(),
+        },
+        b: Side {
+            private: private_result(&b, &t).unwrap(),
+        },
+        shared: shared_report(&a, &b, &t).unwrap(),
+    };
+    assert_eq!(serde_json::to_string_pretty(&out).unwrap() + "\n", EXPECTED);
+}
+
+fn verified(json: &str) -> (VerifiedInput, VerifiedInput) {
+    let v: Value = serde_json::from_str(json).unwrap();
+    (
+        serde_json::from_value(v["a"].clone()).unwrap(),
+        serde_json::from_value(v["b"].clone()).unwrap(),
+    )
+}
+
+/// Every object key in `v`, at any depth, and every number.
+fn walk(v: &Value, keys: &mut Vec<String>, numbers: &mut Vec<i64>) {
+    match v {
+        Value::Object(m) => {
+            for (k, v) in m {
+                keys.push(k.clone());
+                walk(v, keys, numbers);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| walk(v, keys, numbers)),
+        Value::Number(n) => numbers.extend(n.as_i64()),
+        _ => {}
+    }
+}
+
+#[test]
+fn a_verified_shared_report_names_no_partner_and_no_year() {
+    let t = table();
+    for json in [COUPLE_3Y, COUPLE_GAP] {
+        let (mut a, b) = verified(json);
+        a.arrears.local_tax = Check::Found;
+        let shared = serde_json::to_value(verified_report(&a, &b, &t).unwrap()).unwrap();
+        let (mut keys, mut numbers) = (Vec::new(), Vec::new());
+        walk(&shared, &mut keys, &mut numbers);
+        for key in &keys {
+            let k = key.to_lowercase();
+            assert!(
+                !["a", "b", "year", "partner"].contains(&k.as_str())
+                    && !k.contains("partner")
+                    && !k.starts_with("a_")
+                    && !k.starts_with("b_")
+                    && !k.chars().any(|c| c.is_ascii_digit()),
+                "shared key {key:?} names a partner or a year"
+            );
+        }
+        let years: Vec<i64> = [&a, &b]
+            .iter()
+            .flat_map(|p| p.years.as_slice().iter().map(|y| i64::from(y.year())))
+            .collect();
+        assert!(
+            !numbers.iter().any(|n| years.contains(n)),
+            "a shared value is an income year: {numbers:?}"
+        );
+    }
 }

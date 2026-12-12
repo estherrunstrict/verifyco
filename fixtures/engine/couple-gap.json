@@ -1,0 +1,52 @@
+{
+  "a": {
+    "years": [
+      {
+        "year": 2023,
+        "take_home_annual": 38400000,
+        "spending_annual": 19200000
+      },
+      {
+        "year": 2024,
+        "take_home_annual": 40800000,
+        "spending_annual": 19800000
+      },
+      {
+        "year": 2025,
+        "take_home_annual": 43200000,
+        "spending_annual": 20400000
+      }
+    ],
+    "net_assets": 182000000,
+    "sex": "female",
+    "birth_year": 1994,
+    "allowance_to_parents": "under_300k",
+    "rent_by_transfer": "500k_to_1m",
+    "other_transfers": "none",
+    "arrears": {
+      "national_tax": "clear",
+      "local_tax": "clear",
+      "health_insurance": "clear"
+    }
+  },
+  "b": {
+    "years": [
+      {
+        "year": 2025,
+        "take_home_annual": 51600000,
+        "spending_annual": 23400000
+      }
+    ],
+    "net_assets": 95000000,
+    "sex": "male",
+    "birth_year": 1993,
+    "allowance_to_parents": "300k_to_700k",
+    "rent_by_transfer": "500k_to_1m",
+    "other_transfers": "under_300k",
+    "arrears": {
+      "national_tax": "clear",
+      "local_tax": "clear",
+      "health_insurance": "clear"
+    }
+  }
+}

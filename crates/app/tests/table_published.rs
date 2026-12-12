@@ -216,6 +216,20 @@ fn each_quintile_is_held_to_five_percent_of_its_own_mean() {
     }
 }
 
+/// The fit depends on the assumed floor: at the earlier -2억 the cubic puts quintile 1 7.7% over.
+#[test]
+fn the_earlier_floor_misses_the_first_quintile() {
+    let dir = scratch("floor");
+    let (run, out) = run_changed(&dir, "floor_manwon = -10000", "floor_manwon = -20000");
+    let printed = text(&run);
+    assert!(!run.status.success(), "{printed}");
+    assert!(
+        printed.contains("quintile 1 mean: curve 1,386 만원, published 1,287 만원, tolerance 64 만원 (5.0%): MISSED"),
+        "{printed}"
+    );
+    assert!(!out.exists());
+}
+
 #[test]
 fn a_gap_between_householder_bands_is_refused() {
     let text = figures().replacen("age_from = 30\n", "age_from = 31\n", 1);

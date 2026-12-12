@@ -3,7 +3,7 @@
 //! The national curve `Q(p)` runs through the published decile boundaries and bracket shares as
 //! a monotone cubic (PCHIP), with a Pareto tail above P90 fitted to the top-decile mean. A
 //! straight line between knots would spread each bracket's households evenly, which puts the
-//! -1억 to 0 bracket's average at -5,000만원 and the lowest quintile's mean about 10% under its
+//! -1억 to 0 bracket's average at -5,000만원 and the lowest quintile's mean 7.8% under its
 //! published value; the cubic keeps every knot and lets the density change smoothly instead.
 //! Each segment's curve is `a + b * Q(p)`, with `a` and `b` chosen so that the segment's
 //! published median and mean hold exactly on the curve. The fit uses `f64`; the
@@ -776,7 +776,7 @@ mod tests {
             / f64::from(n);
         let exact = c.integral(0.0, 0.9);
         assert!(
-            (numeric - exact).abs() < 1e-3 * exact.abs(),
+            (numeric - exact).abs() < 1e-7 * exact.abs(),
             "{numeric} vs {exact}"
         );
         let q1 = c.mean_between(0.0, 0.2);

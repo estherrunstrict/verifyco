@@ -12,9 +12,10 @@ pub use compute::{
     PartnerInput, Submission,
 };
 pub use repo::{
-    EventRow, Invite, MAX_REFRESHES_PER_DAY, ParticipantSeat, PrivateNotice, ReportRead, RoomError,
-    RoomId, RoomStore, RoomView, SubmitOutcome, VerifiedReport, confirm_room_payment_in,
-    expire_room_in, record_expired_refund_event_once_in,
+    AuthFailReason, EventRow, Invite, MAX_AUTH_SESSIONS_PER_PARTNER, MAX_REFRESHES_PER_DAY,
+    ParticipantSeat, PrivateNotice, ReportRead, RoomError, RoomId, RoomStore, RoomView,
+    SubmitOutcome, VerifiedReport, confirm_room_payment_in, expire_room_in,
+    record_expired_refund_event_once_in,
 };
 pub use seal::{ParticipantToken, RoomKey};
 pub use state::{

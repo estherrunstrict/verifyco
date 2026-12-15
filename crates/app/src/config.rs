@@ -8,6 +8,7 @@ use crate::rooms::state::parse_check_kind;
 
 pub const DEFAULT_RESULT_RETENTION_DAYS: u32 = 7;
 pub const DEFAULT_VERIFIED_PRICE_WON: i64 = 9_900;
+pub const DEFAULT_APPROVALS_PER_PERSON: u8 = 2;
 pub const DEFAULT_FAKE_WEBHOOK_SECRET: &str = "fake-webhook-secret";
 pub const DEFAULT_SWEEP_INTERVAL_SECS: u64 = 5 * 60;
 pub const DEFAULT_REFUND_BACKOFF_MS: u64 = 100;
@@ -45,10 +46,12 @@ pub struct Config {
     pub payment: PaymentSetup,
     pub verified_price_won: i64,
     pub verified_checks: BTreeSet<CheckKind>,
+    pub approvals_per_person: u8,
     pub result_retention_days: u32,
     pub sweep_interval_secs: u64,
     pub refund_backoff_ms: u64,
     pub public_origin: Option<String>,
+    pub enclave_origin: Option<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -124,6 +127,8 @@ impl Config {
             });
 
         let verified_checks = parse_verified_checks(lookup("VERIFIED_CHECKS").as_deref())?;
+        let approvals_per_person =
+            parse_approvals_per_person(lookup("APPROVALS_PER_PERSON").as_deref())?;
         let result_retention_days =
             parse_retention_days(lookup("RESULT_RETENTION_DAYS").as_deref())?;
         let verified_price_won = parse_price_won(lookup("VERIFIED_PRICE_WON").as_deref())?;
@@ -145,6 +150,14 @@ impl Config {
         let public_origin = lookup("PUBLIC_ORIGIN")
             .map(|v| v.trim().trim_end_matches('/').to_owned())
             .filter(|v| !v.is_empty());
+        let enclave_origin = lookup("ENCLAVE_ORIGIN")
+            .map(|v| v.trim().trim_end_matches('/').to_owned())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                enclave
+                    .as_ref()
+                    .map(|e| e.url.trim().trim_end_matches('/').to_owned())
+            });
 
         Ok(Self {
             database_url,
@@ -153,10 +166,12 @@ impl Config {
             payment,
             verified_price_won,
             verified_checks,
+            approvals_per_person,
             result_retention_days,
             sweep_interval_secs,
             refund_backoff_ms,
             public_origin,
+            enclave_origin,
         })
     }
 
@@ -191,6 +206,21 @@ pub fn parse_verified_checks(raw: Option<&str>) -> Result<BTreeSet<CheckKind>, C
         checks.insert(kind);
     }
     Ok(checks)
+}
+
+fn parse_approvals_per_person(raw: Option<&str>) -> Result<u8, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(DEFAULT_APPROVALS_PER_PERSON);
+    };
+    let count: u8 = raw.parse().map_err(|_| ConfigError::Invalid {
+        var: "APPROVALS_PER_PERSON",
+    })?;
+    if count == 0 {
+        return Err(ConfigError::Invalid {
+            var: "APPROVALS_PER_PERSON",
+        });
+    }
+    Ok(count)
 }
 
 fn parse_retention_days(raw: Option<&str>) -> Result<u32, ConfigError> {
@@ -311,6 +341,8 @@ mod tests {
             CheckKind::ALL.into_iter().collect::<BTreeSet<_>>()
         );
         assert_eq!(config.result_retention_days, 7);
+        assert_eq!(config.approvals_per_person, DEFAULT_APPROVALS_PER_PERSON);
+        assert_eq!(config.enclave_origin, None);
         assert_eq!(config.verified_price_won, DEFAULT_VERIFIED_PRICE_WON);
         assert_eq!(
             config.payment,
@@ -431,6 +463,46 @@ mod tests {
             .unwrap_err(),
             ConfigError::Invalid {
                 var: "RESULT_RETENTION_DAYS"
+            }
+        );
+    }
+
+    #[test]
+    fn approvals_and_enclave_origin_parse_and_fallback() {
+        let fallback = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("ENCLAVE_URL", "http://127.0.0.1:4000/"),
+            ("ENCLAVE_ATTESTATION", "local"),
+        ]))
+        .unwrap();
+        assert_eq!(fallback.approvals_per_person, 2);
+        assert_eq!(
+            fallback.enclave_origin.as_deref(),
+            Some("http://127.0.0.1:4000")
+        );
+
+        let custom = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("ENCLAVE_URL", "http://127.0.0.1:4000"),
+            ("ENCLAVE_ORIGIN", "https://auth.verify.co/"),
+            ("APPROVALS_PER_PERSON", "1"),
+            ("ENCLAVE_ATTESTATION", "local"),
+        ]))
+        .unwrap();
+        assert_eq!(custom.approvals_per_person, 1);
+        assert_eq!(
+            custom.enclave_origin.as_deref(),
+            Some("https://auth.verify.co")
+        );
+
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("APPROVALS_PER_PERSON", "0"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "APPROVALS_PER_PERSON"
             }
         );
     }

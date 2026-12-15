@@ -58,6 +58,15 @@ pub trait EnclaveClient: Send + Sync {
         spec: &'a SessionSpec,
     ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>>;
 
+    fn create_web_session<'a>(
+        &'a self,
+        spec: &'a SessionSpec,
+        _return_url: &'a str,
+        _approvals_per_person: u8,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        self.create_session(spec)
+    }
+
     fn combine<'a>(
         &'a self,
         input: &'a CombineInput,
@@ -85,6 +94,16 @@ pub(crate) fn pooled_http_client() -> PooledHttp {
 #[derive(Deserialize)]
 struct ErrorWire {
     error: String,
+}
+
+#[derive(Serialize)]
+struct WebSessionRequestWire<'a> {
+    room_id: enclave::RoomId,
+    partner: enclave::Partner,
+    level: &'a enclave::VerifiedLevel,
+    room_expires_at: UnixSeconds,
+    return_url: &'a str,
+    approvals_per_person: u8,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +165,26 @@ impl HttpEnclave {
     pub(crate) fn http(&self) -> &PooledHttp {
         &self.http
     }
+
+    async fn post_session(&self, payload: Vec<u8>) -> Result<OpenedSession, EnclaveError> {
+        let (status, body) = send_request(
+            &self.http,
+            &self.base_url,
+            Method::POST,
+            "/v1/sessions",
+            Some(payload),
+        )
+        .await?;
+        if status != StatusCode::CREATED {
+            return Err(parse_rejection(status, &body));
+        }
+        let created: SessionCreatedWire =
+            serde_json::from_slice(&body).map_err(|_| EnclaveError::Malformed)?;
+        Ok(OpenedSession {
+            session_id: created.session_id,
+            expires_at: created.expires_at,
+        })
+    }
 }
 
 impl EnclaveClient for HttpEnclave {
@@ -155,23 +194,27 @@ impl EnclaveClient for HttpEnclave {
     ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
         Box::pin(async move {
             let payload = serde_json::to_vec(spec).map_err(|_| EnclaveError::Malformed)?;
-            let (status, body) = send_request(
-                &self.http,
-                &self.base_url,
-                Method::POST,
-                "/v1/sessions",
-                Some(payload),
-            )
-            .await?;
-            if status != StatusCode::CREATED {
-                return Err(parse_rejection(status, &body));
-            }
-            let created: SessionCreatedWire =
-                serde_json::from_slice(&body).map_err(|_| EnclaveError::Malformed)?;
-            Ok(OpenedSession {
-                session_id: created.session_id,
-                expires_at: created.expires_at,
+            self.post_session(payload).await
+        })
+    }
+
+    fn create_web_session<'a>(
+        &'a self,
+        spec: &'a SessionSpec,
+        return_url: &'a str,
+        approvals_per_person: u8,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        Box::pin(async move {
+            let payload = serde_json::to_vec(&WebSessionRequestWire {
+                room_id: spec.room_id,
+                partner: spec.partner,
+                level: &spec.level,
+                room_expires_at: spec.room_expires_at,
+                return_url,
+                approvals_per_person,
             })
+            .map_err(|_| EnclaveError::Malformed)?;
+            self.post_session(payload).await
         })
     }
 

@@ -1,0 +1,1043 @@
+use std::io::Write;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use enclave::{
+    Answers, AuthMethod, BirthDate, BoxFuture, Carrier, CheckKind, CivilDate, CoarseInput,
+    CombineOutput, DisclosureChoice, EnclaveKeys, FakeProvider, Identity, KeyRing, PartnerHeader,
+    PartnerToken, PinnedKey, Provider, ReportToken, Secret, SessionSpec, TOKEN_VERSION, TaxYears,
+    UnixSeconds, VerifiedLevel, combine, refresh, to_verified_input,
+};
+use engine::{NetAssets, PercentileTable};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use uuid::Uuid;
+use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
+use verify::payments::confirm::{ConfirmError, ConfirmInput, Confirmed, confirm_payment};
+use verify::payments::fake::{
+    DEFAULT_FAULT_CODE, FakeGateway, WEBHOOK_SIGNATURE_HEADER, sign_webhook,
+};
+use verify::payments::gateway::{
+    CancelRequest, ConfirmRequest, PaymentGateway, PaymentId, PaymentStatus, refund_idempotency_key,
+};
+use verify::payments::refund::{
+    RefundPolicy, RetryOutcome, list_payments, retry_refund, sweep_due,
+};
+use verify::rooms::{
+    DispatchCompute, EngineCompute, Partner, RoomId, RoomStatus, RoomStore, Submission,
+    VerificationLevel,
+};
+
+const PRICE: i64 = 9_900;
+const SECRET: &str = "test-webhook-secret";
+
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct LogWriter;
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn capture_logs() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::ERROR)
+            .with_writer(|| LogWriter)
+            .with_ansi(false)
+            .init();
+    });
+}
+
+fn logs() -> String {
+    String::from_utf8_lossy(&LOG.lock().unwrap()).into_owned()
+}
+
+fn repo_path(relative: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(relative)
+}
+
+fn table() -> PercentileTable {
+    let text = std::fs::read_to_string(repo_path("fixtures/mdis/synthetic-table.json")).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+struct InProcessEnclave {
+    ring: KeyRing,
+    pinned: PinnedKey,
+    table: PercentileTable,
+    provider: FakeProvider,
+}
+
+impl InProcessEnclave {
+    fn new() -> Self {
+        let keys = EnclaveKeys::ephemeral();
+        let pinned = PinnedKey::from_verifying_key(keys.verifying_key());
+        Self {
+            ring: KeyRing::single(keys),
+            pinned,
+            table: table(),
+            provider: FakeProvider::new(),
+        }
+    }
+
+    async fn mint_token(&self, room_id: RoomId, partner: Partner, persona: &str) -> PartnerToken {
+        let level = VerifiedLevel::all_checks();
+        let identity = Secret::new(Identity {
+            name: format!("테스트 {persona}"),
+            birth_date: BirthDate {
+                year: 1994,
+                month: 4,
+                day: 17,
+            },
+            phone: "01012345678".into(),
+            carrier: Carrier::Kt,
+        });
+        let pending = self
+            .provider
+            .start(&identity, AuthMethod::Kakao)
+            .await
+            .unwrap();
+        assert!(self.provider.approve(pending.handle()));
+        let scrape = self
+            .provider
+            .fetch(
+                pending,
+                TaxYears::last_three(CivilDate {
+                    year: 2026,
+                    month: 12,
+                    day: 15,
+                }),
+            )
+            .await
+            .unwrap();
+        let answers = Answers {
+            allowance_to_parents: engine::AllowanceToParents::None,
+            rent_by_transfer: engine::RentByTransfer::From500kTo1m,
+            other_transfers: engine::OtherTransfers::None,
+        };
+        let verified =
+            to_verified_input(scrape, answers, NetAssets::new(150_000_000).unwrap()).unwrap();
+        let coarse = CoarseInput::from_verified(verified, &level.checks).unwrap();
+        let now = UnixSeconds::now();
+        let header = PartnerHeader {
+            version: TOKEN_VERSION,
+            room_id: enclave::RoomId::from_bytes(*room_id.0.as_bytes()),
+            partner: partner.to_enclave(),
+            level,
+            years_used: coarse.years_used(),
+            issued_at: now,
+            expires_at: UnixSeconds(now.0 + 3600),
+        };
+        PartnerToken::seal(self.ring.active(), &header, &coarse, DisclosureChoice::Hold).unwrap()
+    }
+}
+
+impl EnclaveClient for InProcessEnclave {
+    fn create_session<'a>(
+        &'a self,
+        _spec: &'a SessionSpec,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        Box::pin(async { Err(EnclaveError::Transport) })
+    }
+
+    fn combine<'a>(
+        &'a self,
+        input: &'a CombineInput,
+    ) -> BoxFuture<'a, Result<CombineOutput, EnclaveError>> {
+        Box::pin(async move {
+            combine(
+                &self.ring,
+                &self.table,
+                &input.token_a,
+                &input.token_b,
+                input.disclosures,
+                3600,
+                UnixSeconds::now(),
+            )
+            .map_err(|err| EnclaveError::Rejected {
+                status: 400,
+                code: err.code().to_owned(),
+            })
+        })
+    }
+
+    fn refresh<'a>(
+        &'a self,
+        token: &'a ReportToken,
+    ) -> BoxFuture<'a, Result<ReportToken, EnclaveError>> {
+        Box::pin(async move {
+            refresh(&self.ring, token, 3600, UnixSeconds::now()).map_err(|err| {
+                EnclaveError::Rejected {
+                    status: 400,
+                    code: err.code().to_owned(),
+                }
+            })
+        })
+    }
+
+    fn verifying_key(&self) -> &PinnedKey {
+        &self.pinned
+    }
+}
+
+fn make_store(pool: PgPool, enclave: Option<Arc<InProcessEnclave>>) -> RoomStore {
+    let enclave_dyn = enclave.map(|e| e as Arc<dyn EnclaveClient>);
+    let compute = Arc::new(DispatchCompute::new(
+        Arc::new(EngineCompute::new(table())),
+        enclave_dyn,
+    ));
+    RoomStore::new(pool, compute)
+}
+
+struct TestServer {
+    addr: std::net::SocketAddr,
+}
+
+struct Reply {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| {
+            panic!(
+                "invalid json ({e}) status={} body={}",
+                self.status, self.body
+            )
+        })
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case(name).then(|| v.trim())
+        })
+    }
+}
+
+async fn spawn_http(pool: PgPool, enclave: Option<Arc<InProcessEnclave>>) -> TestServer {
+    capture_logs();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let gateway: Arc<dyn PaymentGateway> = Arc::new(FakeGateway::new(pool.clone(), SECRET));
+    let app = verify::http::app_with_services(
+        pool,
+        table(),
+        enclave.map(|e| e as Arc<dyn EnclaveClient>),
+        CheckKind::ALL.into_iter().collect(),
+        gateway,
+        PRICE,
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    TestServer { addr }
+}
+
+impl TestServer {
+    async fn raw(
+        &self,
+        method: &str,
+        path: &str,
+        content_type: &str,
+        extra_headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Reply {
+        let mut stream = TcpStream::connect(self.addr).await.unwrap();
+        let mut head = format!(
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n",
+            body.len()
+        );
+        for (k, v) in extra_headers {
+            head.push_str(&format!("{k}: {v}\r\n"));
+        }
+        head.push_str("\r\n");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(body).await.unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.unwrap();
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let body = if head
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked")
+        {
+            dechunk(body)
+        } else {
+            body.to_owned()
+        };
+        Reply {
+            status,
+            head: head.to_owned(),
+            body,
+        }
+    }
+
+    async fn json_req(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
+        self.raw(method, path, "application/json", &[], &bytes)
+            .await
+    }
+}
+
+fn dechunk(mut body: &str) -> String {
+    let mut out = String::new();
+    loop {
+        let (size, rest) = body.split_once("\r\n").unwrap();
+        let size = usize::from_str_radix(size.trim(), 16).unwrap();
+        if size == 0 {
+            return out;
+        }
+        out.push_str(&rest[..size]);
+        body = &rest[size + 2..];
+    }
+}
+
+async fn ok_cancel_count(pool: &PgPool, payment_key: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM fake_gateway_calls
+         WHERE operation = 'cancel' AND outcome = 'ok' AND payment_key = $1",
+    )
+    .bind(payment_key)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn checkout_page_and_form_confirm_move_room_to_created_and_invite(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new());
+    let s = spawn_http(pool.clone(), Some(enclave)).await;
+
+    let created = s
+        .json_req("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await;
+    assert_eq!(created.status, 201);
+    let room = created.json();
+    let room_id = Uuid::parse_str(room["room_id"].as_str().unwrap()).unwrap();
+    let tok_a = room["token_a"].as_str().unwrap();
+    let tok_b = room["token_b"].as_str().unwrap();
+    assert_eq!(room["status"], json!("PENDING_PAYMENT"));
+    assert_eq!(room["checkout_path"], json!(format!("/r/{tok_a}/checkout")));
+
+    let b_checkout = s
+        .raw(
+            "GET",
+            &format!("/r/{tok_b}/checkout"),
+            "text/plain",
+            &[],
+            b"",
+        )
+        .await;
+    assert_eq!(b_checkout.status, 404);
+
+    let page = s
+        .raw(
+            "GET",
+            &format!("/r/{tok_a}/checkout"),
+            "text/plain",
+            &[],
+            b"",
+        )
+        .await;
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("9,900원"));
+    assert!(
+        page.body
+            .contains("7일 안에 두 분이 모두 마치지 않으면 자동으로 환불돼요")
+    );
+    assert!(page.body.contains(">결제</button>"));
+    for forbidden in ["검증", "자산 확인", "탈락", "연체", "카드론", "현금서비스"]
+    {
+        assert!(
+            !page.body.contains(forbidden),
+            "checkout leaked forbidden copy {forbidden}"
+        );
+    }
+
+    let form_body =
+        format!("room_id={room_id}&payment_key=pk-checkout-1&amount_won={PRICE}&token={tok_a}");
+    let paid = s
+        .raw(
+            "POST",
+            "/api/pay/confirm",
+            "application/x-www-form-urlencoded",
+            &[],
+            form_body.as_bytes(),
+        )
+        .await;
+    assert_eq!(paid.status, 303);
+    assert_eq!(
+        paid.header("location"),
+        Some(format!("/r/{tok_a}/invite").as_str())
+    );
+
+    let invite = s
+        .raw("GET", &format!("/r/{tok_a}/invite"), "text/plain", &[], b"")
+        .await;
+    assert_eq!(invite.status, 200);
+    assert!(invite.body.contains("data-page=\"invite\""));
+
+    let (status, paid_at_set): (String, bool) =
+        sqlx::query_as("SELECT status, paid_at IS NOT NULL FROM rooms WHERE id = $1")
+            .bind(room_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "CREATED");
+    assert!(paid_at_set);
+
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT event FROM room_events WHERE room_id = $1 ORDER BY id")
+            .bind(room_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events, ["ROOM_CREATED", "PAYMENT_CONFIRMED"]);
+
+    let rows = list_payments(&pool, false).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].status, PaymentStatus::Confirmed);
+    assert_eq!(rows[0].amount_won, PRICE);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn confirm_checks_amount_key_ownership_double_confirm_and_late_confirm(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+
+    let self_room = store
+        .create(&VerificationLevel::self_typed())
+        .await
+        .unwrap();
+    let err = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: self_room.room_id,
+            payment_key: "pk-self".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, ConfirmError::NotPayable));
+
+    let verified = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let bad_amount = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: verified.room_id,
+            payment_key: "pk-bad-amt".into(),
+            amount_won: 100,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        bad_amount,
+        ConfirmError::AmountMismatch {
+            expected: PRICE,
+            requested: 100
+        }
+    ));
+
+    let first = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: verified.room_id,
+            payment_key: "pk-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+    let Confirmed::Paid { payment_id: id1 } = first else {
+        panic!("expected Paid, got {first:?}");
+    };
+
+    let replay = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: verified.room_id,
+            payment_key: "pk-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay, Confirmed::AlreadyPaid { payment_id: id1 });
+
+    let other_room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let key_mismatch = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: other_room.room_id,
+            payment_key: "pk-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(key_mismatch, ConfirmError::PaymentKeyMismatch));
+
+    let second = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: verified.room_id,
+            payment_key: "pk-2".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            second,
+            ConfirmError::DuplicateRefunded {
+                status: PaymentStatus::Refunded,
+                ..
+            }
+        ),
+        "{second:?}"
+    );
+    assert_eq!(ok_cancel_count(&pool, "pk-2").await, 1);
+
+    let statuses: Vec<(String, String)> = sqlx::query_as(
+        "SELECT payment_key, status FROM payments WHERE room_id = $1 ORDER BY payment_key",
+    )
+    .bind(verified.room_id.0)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        statuses,
+        vec![
+            ("pk-1".to_owned(), "CONFIRMED".to_owned()),
+            ("pk-2".to_owned(), "REFUNDED".to_owned()),
+        ]
+    );
+
+    sqlx::query("UPDATE rooms SET created_at = created_at - interval '8 days' WHERE id = $1")
+        .bind(other_room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+    let unpaid_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM payments WHERE room_id = $1")
+        .bind(other_room.room_id.0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(unpaid_rows, 0);
+
+    let late = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: other_room.room_id,
+            payment_key: "pk-late".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            late,
+            ConfirmError::ExpiredRefunded {
+                status: PaymentStatus::Refunded,
+                ..
+            }
+        ),
+        "{late:?}"
+    );
+    assert_eq!(ok_cancel_count(&pool, "pk-late").await, 1);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn webhook_replay_and_invalid_signature_and_gateway_fetch_authority(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let s = spawn_http(pool.clone(), None).await;
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    gateway
+        .confirm(ConfirmRequest {
+            room_id: room.room_id,
+            payment_key: "pk-wh-1".into(),
+            amount_won: PRICE,
+        })
+        .await
+        .unwrap();
+
+    let payload = serde_json::to_vec(&json!({
+        "event_id": "evt-replay-1",
+        "payment_key": "pk-wh-1",
+        "status": "CANCELED"
+    }))
+    .unwrap();
+
+    let bad_sig = s
+        .raw(
+            "POST",
+            "/api/pay/webhook",
+            "application/json",
+            &[(WEBHOOK_SIGNATURE_HEADER, "0000")],
+            &payload,
+        )
+        .await;
+    assert_eq!(bad_sig.status, 401);
+    let wh_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM payment_webhooks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(wh_rows, 0);
+    assert_eq!(
+        store.show(room.room_id).await.unwrap().unwrap().status,
+        RoomStatus::PendingPayment
+    );
+
+    let sig = sign_webhook(SECRET, &payload);
+    for i in 0..5 {
+        let reply = s
+            .raw(
+                "POST",
+                "/api/pay/webhook",
+                "application/json",
+                &[(WEBHOOK_SIGNATURE_HEADER, sig.as_str())],
+                &payload,
+            )
+            .await;
+        assert_eq!(reply.status, 200, "delivery #{i}: {}", reply.body);
+        if i == 0 {
+            assert_eq!(reply.json()["status"], json!("ok"));
+        } else {
+            assert_eq!(reply.json()["status"], json!("duplicate"));
+        }
+    }
+
+    let wh_rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payment_webhooks WHERE event_id = 'evt-replay-1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(wh_rows, 1);
+    let payment_status: String =
+        sqlx::query_scalar("SELECT status FROM payments WHERE payment_key = 'pk-wh-1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(payment_status, "CONFIRMED");
+    assert_eq!(
+        store.show(room.room_id).await.unwrap().unwrap().status,
+        RoomStatus::Created
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn repeated_cancel_under_one_idempotency_key_logs_once(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let payment_id = PaymentId(Uuid::new_v4());
+    let key = refund_idempotency_key(payment_id);
+
+    for _ in 0..4 {
+        gateway
+            .cancel(CancelRequest {
+                room_id: room.room_id,
+                payment_key: "pk-idem".into(),
+                amount_won: PRICE,
+                idempotency_key: key.clone(),
+            })
+            .await
+            .unwrap();
+    }
+    assert_eq!(ok_cancel_count(&pool, "pk-idem").await, 1);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn expiry_sets_refund_due_in_same_tx_counts_from_paid_at_and_handles_held(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new());
+    let store = make_store(pool.clone(), Some(enclave.clone()));
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE rooms SET created_at = created_at - interval '6 days' WHERE id = $1")
+        .bind(room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room.room_id,
+            payment_key: "pk-ttl-paid".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE rooms SET created_at = created_at - interval '2 days' WHERE id = $1")
+        .bind(room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        0
+    );
+
+    let tok_a = enclave.mint_token(room.room_id, Partner::A, "steady").await;
+    let tok_b = enclave
+        .mint_token(room.room_id, Partner::B, "local-tax")
+        .await;
+    store
+        .submit(
+            room.room_id,
+            Partner::A,
+            &room.token_a,
+            &room.key,
+            &Submission::verified(tok_a),
+        )
+        .await
+        .unwrap();
+    let held = store
+        .submit(
+            room.room_id,
+            Partner::B,
+            &room.token_b,
+            &room.key,
+            &Submission::verified(tok_b),
+        )
+        .await
+        .unwrap();
+    assert_eq!(held.to, RoomStatus::Held);
+
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '7 days' WHERE id = $1")
+        .bind(room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    let (room_status, pay_status): (String, String) = sqlx::query_as(
+        "SELECT r.status, p.status
+         FROM rooms r JOIN payments p ON p.room_id = r.id
+         WHERE r.id = $1",
+    )
+    .bind(room.room_id.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (room_status.as_str(), pay_status.as_str()),
+        ("EXPIRED", "REFUND_DUE")
+    );
+
+    let report = sweep_due(
+        &pool,
+        &gateway,
+        &RefundPolicy::with_backoff(Duration::ZERO),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((report.refunded, report.failed), (1, 0));
+    assert_eq!(ok_cancel_count(&pool, "pk-ttl-paid").await, 1);
+
+    let events: Vec<String> =
+        sqlx::query_scalar("SELECT event FROM room_events WHERE room_id = $1 ORDER BY id")
+            .bind(room.room_id.0)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events.last().map(String::as_str), Some("REFUNDED"));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn fault_path_reaches_refund_failed_after_five_attempts_and_retry_recovers(pool: PgPool) {
+    capture_logs();
+    let store = make_store(pool.clone(), None);
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let Confirmed::Paid { payment_id } = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room.room_id,
+            payment_key: "pk-fault-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected Paid");
+    };
+
+    FakeGateway::set_cancel_fault(&pool, true, None, "PG_DOWN")
+        .await
+        .unwrap();
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '7 days' WHERE id = $1")
+        .bind(room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    let report = sweep_due(
+        &pool,
+        &gateway,
+        &RefundPolicy::with_backoff(Duration::ZERO),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((report.refunded, report.failed), (0, 1));
+
+    let failed = list_payments(&pool, true).await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].id, payment_id);
+    assert_eq!(failed[0].status, PaymentStatus::RefundFailed);
+    assert_eq!(failed[0].attempts, 5);
+    assert_eq!(failed[0].last_error_code.as_deref(), Some("PG_DOWN"));
+
+    let expected_log = format!("refund failed payment={} code=PG_DOWN", payment_id.0);
+    assert!(logs().contains(&expected_log), "logs: {}", logs());
+
+    FakeGateway::set_cancel_fault(&pool, false, None, DEFAULT_FAULT_CODE)
+        .await
+        .unwrap();
+    let retried = retry_refund(&pool, &gateway, payment_id, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    assert_eq!(retried, RetryOutcome::Refunded { attempts: 6 });
+    assert!(list_payments(&pool, true).await.unwrap().is_empty());
+    assert_eq!(ok_cancel_count(&pool, "pk-fault-1").await, 1);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_sweeps_cancel_a_due_refund_once(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let gateway_a = FakeGateway::new(pool.clone(), SECRET);
+    let gateway_b = FakeGateway::new(pool.clone(), SECRET);
+
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    confirm_payment(
+        &pool,
+        &gateway_a,
+        PRICE,
+        ConfirmInput {
+            room_id: room.room_id,
+            payment_key: "pk-conc-sweep".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '7 days' WHERE id = $1")
+        .bind(room.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    store.expire_due(OffsetDateTime::now_utc()).await.unwrap();
+
+    let policy = RefundPolicy::with_backoff(Duration::ZERO);
+    let now = OffsetDateTime::now_utc();
+    let (r1, r2) = tokio::join!(
+        sweep_due(&pool, &gateway_a, &policy, now),
+        sweep_due(&pool, &gateway_b, &policy, now),
+    );
+    let (r1, r2) = (r1.unwrap(), r2.unwrap());
+    assert_eq!(r1.refunded + r2.refunded, 1);
+    assert_eq!(r1.failed + r2.failed, 0);
+    assert_eq!(ok_cancel_count(&pool, "pk-conc-sweep").await, 1);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_confirms_leave_one_confirmed_and_one_refunded(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let gw1 = FakeGateway::new(pool.clone(), SECRET);
+    let gw2 = FakeGateway::new(pool.clone(), SECRET);
+
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let (r1, r2) = tokio::join!(
+        confirm_payment(
+            &pool,
+            &gw1,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: "pk-race-1".into(),
+                amount_won: PRICE,
+            },
+        ),
+        confirm_payment(
+            &pool,
+            &gw2,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: "pk-race-2".into(),
+                amount_won: PRICE,
+            },
+        ),
+    );
+    let (ok_count, dup_count) = match (r1, r2) {
+        (Ok(Confirmed::Paid { .. }), Err(ConfirmError::DuplicateRefunded { .. }))
+        | (Err(ConfirmError::DuplicateRefunded { .. }), Ok(Confirmed::Paid { .. })) => (1, 1),
+        other => panic!("expected one Paid and one DuplicateRefunded, got {other:?}"),
+    };
+    assert_eq!((ok_count, dup_count), (1, 1));
+
+    let confirmed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payments WHERE room_id = $1 AND status = 'CONFIRMED'",
+    )
+    .bind(room.room_id.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let refunded: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payments WHERE room_id = $1 AND status = 'REFUNDED'",
+    )
+    .bind(room.room_id.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((confirmed, refunded), (1, 1));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn payments_table_has_no_payer_pii_columns(pool: PgPool) {
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'payments'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(!columns.is_empty());
+    for col in &columns {
+        let lower = col.to_ascii_lowercase();
+        for forbidden in [
+            "name", "email", "phone", "card", "payer", "customer", "user",
+        ] {
+            assert!(
+                !lower.contains(forbidden),
+                "payments column {col} looks like PII ({forbidden})"
+            );
+        }
+    }
+}
+
+#[sqlx::test]
+async fn migration_0004_preserves_existing_self_typed_and_verified_rows(pool: PgPool) {
+    const M1: &str = include_str!("../../../migrations/0001_rooms.sql");
+    const M2: &str = include_str!("../../../migrations/0002_interest.sql");
+    const M3: &str = include_str!("../../../migrations/0003_verified_rooms.sql");
+    const M4: &str = include_str!("../../../migrations/0004_payments.sql");
+    sqlx::raw_sql(M1).execute(&pool).await.unwrap();
+    sqlx::raw_sql(M2).execute(&pool).await.unwrap();
+    sqlx::raw_sql(M3).execute(&pool).await.unwrap();
+
+    let self_id = Uuid::new_v4();
+    let verified_id = Uuid::new_v4();
+    let key_check = vec![0u8; 28];
+    sqlx::query(
+        "INSERT INTO rooms (id, status, base_level, checks, modules, key_check)
+         VALUES ($1, 'CREATED', 'SELF_TYPED', '{}', '{}', $3),
+                ($2, 'WAITING_FOR_PARTNER', 'VERIFIED', ARRAY['national_tax'], '{}', $3)",
+    )
+    .bind(self_id)
+    .bind(verified_id)
+    .bind(&key_check)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(M4).execute(&pool).await.unwrap();
+
+    let self_paid_at: Option<OffsetDateTime> =
+        sqlx::query_scalar("SELECT paid_at FROM rooms WHERE id = $1")
+            .bind(self_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(self_paid_at.is_none());
+
+    let verified_paid_at: Option<OffsetDateTime> =
+        sqlx::query_scalar("SELECT paid_at FROM rooms WHERE id = $1")
+            .bind(verified_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(verified_paid_at.is_some());
+}

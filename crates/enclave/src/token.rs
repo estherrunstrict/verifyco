@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use aes_gcm::Aes256Gcm;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Key};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::Signature;
@@ -408,7 +408,7 @@ impl PartnerToken {
         let mut nonce = [0u8; NONCE_BYTES];
         rand::fill(&mut nonce);
         let aad = build_partner_aad(keys.key_id(), &h_bytes);
-        let ciphertext = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*keys.sealing_key()))
+        let ciphertext = Aes256Gcm::new(keys.sealing_key().into())
             .encrypt(
                 &nonce.into(),
                 Payload {
@@ -481,7 +481,7 @@ impl PartnerToken {
             .map_err(|_| TokenError::InvalidSignature)?;
         let aad = build_partner_aad(decoded.kid, &decoded.h_bytes);
         let plaintext = Zeroizing::new(
-            Aes256Gcm::new(&Key::<Aes256Gcm>::from(*keys.sealing_key()))
+            Aes256Gcm::new(keys.sealing_key().into())
                 .decrypt(
                     &decoded.nonce.into(),
                     Payload {

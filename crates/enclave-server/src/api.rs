@@ -201,6 +201,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
+                drop(body);
                 match state
                     .sessions
                     .start_auth(&sid, Secret::new(req.identity), req.method)
@@ -219,6 +220,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 let Ok(req) = serde_json::from_slice::<AnswersRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
+                drop(body);
                 match state
                     .sessions
                     .set_answers(&sid, req.answers, req.net_assets)
@@ -227,14 +229,18 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     Err(err) => session_error_reply(err),
                 }
             }
-            "finish" => match state.sessions.finish(&sid).await {
-                Ok(preview) => json_reply(StatusCode::OK, &preview),
-                Err(err) => session_error_reply(err),
-            },
+            "finish" => {
+                drop(body);
+                match state.sessions.finish(&sid).await {
+                    Ok(preview) => json_reply(StatusCode::OK, &preview),
+                    Err(err) => session_error_reply(err),
+                }
+            }
             "disclosure" => {
                 let Ok(req) = serde_json::from_slice::<DisclosureRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
+                drop(body);
                 match state.sessions.set_disclosure(&sid, req.choice) {
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
                     Err(err) => session_error_reply(err),

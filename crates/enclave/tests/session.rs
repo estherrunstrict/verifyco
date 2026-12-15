@@ -436,3 +436,115 @@ async fn cancelled_provider_removes_session_and_returns_code() {
     );
     assert_eq!(store.active_count(), 0);
 }
+
+#[tokio::test]
+async fn evict_expired_drops_abandoned_sessions_below_capacity() {
+    let provider = Arc::new(FakeProvider::new());
+    let clock = TestClock::new(START_TS);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionStore::DEFAULT_LIMITS,
+        clock.clone(),
+    );
+    let keys = EnclaveKeys::ephemeral();
+
+    let (sid_collecting, expires_at) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    let handle_collecting = store
+        .start_auth(&sid_collecting, identity("steady"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_collecting));
+    store
+        .set_answers(
+            &sid_collecting,
+            ANSWERS,
+            NetAssets::new(120_000_000).unwrap(),
+        )
+        .unwrap();
+
+    let (sid_ready, _) = store
+        .create(spec(Partner::B, VerifiedLevel::all_checks()))
+        .unwrap();
+    let handle_ready = store
+        .start_auth(&sid_ready, identity("steady"), AuthMethod::Pass)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_ready));
+    store
+        .set_answers(&sid_ready, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    let preview_ready = store.finish(&sid_ready).await.unwrap();
+    assert!(!preview_ready.requires_disclosure);
+
+    let (sid_flagged, _) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    let handle_flagged = store
+        .start_auth(&sid_flagged, identity("local-tax"), AuthMethod::Naver)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_flagged));
+    store
+        .set_answers(&sid_flagged, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    let preview_flagged = store.finish(&sid_flagged).await.unwrap();
+    assert!(preview_flagged.requires_disclosure);
+
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(store.active_count(), 3);
+    assert_eq!(store.evict_expired(), 0);
+    assert_eq!(store.active_count(), 3);
+
+    clock.set(expires_at.0);
+    assert_eq!(store.evict_expired(), 3);
+    assert_eq!(store.active_count(), 0);
+
+    assert_eq!(
+        store.finish(&sid_collecting).await.unwrap_err(),
+        SessionError::NotFound
+    );
+    assert_eq!(
+        store.issue_token(&sid_ready, &keys).unwrap_err(),
+        SessionError::NotFound
+    );
+    assert_eq!(
+        store.set_disclosure(&sid_flagged, DisclosureChoice::Hold),
+        Err(SessionError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn abandoned_background_fetch_stops_at_session_expiry() {
+    let provider = Arc::new(FakeProvider::new().with_timeout(Duration::from_secs(3600)));
+    let clock = TestClock::new(START_TS);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionLimits {
+            session_ttl_secs: 1,
+            max_sessions: 16,
+        },
+        clock.clone(),
+    );
+
+    let (sid, expires_at) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    let handle = store
+        .start_auth(&sid, identity("steady"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        !provider.approve(&handle),
+        "provider fetch should have timed out and dropped handle at session expiry"
+    );
+
+    clock.set(expires_at.0);
+    assert_eq!(store.evict_expired(), 1);
+    assert_eq!(store.active_count(), 0);
+}

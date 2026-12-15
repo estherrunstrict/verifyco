@@ -212,11 +212,16 @@ impl ZeroizedCoarseInput {
     }
 }
 
+enum FetchOutcome {
+    Ready(Result<Scrape, ProviderError>),
+    Expired,
+}
+
 enum SessionState {
     Open,
     Authing,
     Collecting {
-        fetch_rx: oneshot::Receiver<Result<Scrape, ProviderError>>,
+        fetch_rx: oneshot::Receiver<FetchOutcome>,
         _fetch_task: AbortOnDrop,
     },
     Finishing,
@@ -243,8 +248,10 @@ struct SessionMap {
 }
 
 impl SessionMap {
-    fn evict_expired(&mut self, now: UnixSeconds) {
+    fn evict_expired(&mut self, now: UnixSeconds) -> usize {
+        let before = self.entries.len();
         self.entries.retain(|_, entry| now < entry.expires_at);
+        before - self.entries.len()
     }
 
     fn get_live_mut(
@@ -373,14 +380,17 @@ impl SessionStore {
         method: AuthMethod,
     ) -> Result<Handle, SessionError> {
         let now_before = self.clock.now();
-        {
+        let expires_at = {
             let mut map = self.lock();
             let entry = map.get_live_mut(id, now_before)?;
             match entry.state {
-                SessionState::Open => entry.state = SessionState::Authing,
+                SessionState::Open => {
+                    entry.state = SessionState::Authing;
+                    entry.expires_at
+                }
                 _ => return Err(SessionError::AlreadyStarted),
             }
-        }
+        };
 
         let mut cleanup = RemoveOnDrop::arm(self, id.clone());
         let pending = match self.provider.start(&identity, method).await {
@@ -395,12 +405,21 @@ impl SessionStore {
         };
 
         let now_after = self.clock.now();
+        let remaining_secs = expires_at.0.saturating_sub(now_after.0);
+        if remaining_secs <= 0 {
+            return Err(SessionError::Expired);
+        }
+        let remaining = Duration::from_secs(remaining_secs as u64);
         let handle = pending.handle().clone();
         let tax_years = TaxYears::last_three(CivilDate::from_unix_korea(now_after.0));
         let (tx, rx) = oneshot::channel();
         let provider = Arc::clone(&self.provider);
         let task = AbortOnDrop(tokio::spawn(async move {
-            let outcome = provider.fetch(pending, tax_years).await;
+            let outcome =
+                match tokio::time::timeout(remaining, provider.fetch(pending, tax_years)).await {
+                    Ok(res) => FetchOutcome::Ready(res),
+                    Err(_) => FetchOutcome::Expired,
+                };
             let _ = tx.send(outcome);
         }));
 
@@ -494,8 +513,9 @@ impl SessionStore {
         )
         .await
         {
-            Ok(Ok(Ok(scrape))) => scrape,
-            Ok(Ok(Err(err))) => return Err(SessionError::Provider(err)),
+            Ok(Ok(FetchOutcome::Ready(Ok(scrape)))) => scrape,
+            Ok(Ok(FetchOutcome::Ready(Err(err)))) => return Err(SessionError::Provider(err)),
+            Ok(Ok(FetchOutcome::Expired)) => return Err(SessionError::Expired),
             Ok(Err(_)) => return Err(SessionError::Provider(ProviderError::Unavailable)),
             Err(_) => return Err(SessionError::Expired),
         };
@@ -639,6 +659,11 @@ impl SessionStore {
             PartnerToken::seal(keys, &header, &coarse, disclosure).map_err(SessionError::Token)?;
         drop(input);
         Ok((token, header))
+    }
+
+    pub fn evict_expired(&self) -> usize {
+        let now = self.clock.now();
+        self.lock().evict_expired(now)
     }
 
     pub fn active_count(&self) -> usize {

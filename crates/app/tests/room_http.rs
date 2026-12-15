@@ -986,30 +986,24 @@ impl StubEnclave {
         }
     }
 
-    fn mint_partner_token(
+    fn mint_custom_token(
         &self,
         room_id: Uuid,
         partner: enclave::Partner,
         checks: BTreeSet<CheckKind>,
+        years: Vec<engine::YearFigures>,
+        arrears: engine::Arrears,
+        choice: enclave::DisclosureChoice,
     ) -> PartnerToken {
         let verified = engine::VerifiedInput {
-            years: engine::Years::new(vec![
-                engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
-                engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
-                engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
-            ])
-            .unwrap(),
+            years: engine::Years::new(years).unwrap(),
             net_assets: engine::NetAssets::new(150_000_000).unwrap(),
             sex: engine::Sex::Female,
             birth_year: engine::BirthYear::new(1994).unwrap(),
             allowance_to_parents: engine::AllowanceToParents::None,
             rent_by_transfer: engine::RentByTransfer::From500kTo1m,
             other_transfers: engine::OtherTransfers::None,
-            arrears: engine::Arrears {
-                national_tax: engine::Check::Clear,
-                local_tax: engine::Check::Clear,
-                health_insurance: engine::Check::Clear,
-            },
+            arrears,
         };
         let coarse = enclave::CoarseInput::from_verified(verified, &checks).unwrap();
         let now = UnixSeconds::now();
@@ -1022,13 +1016,44 @@ impl StubEnclave {
             issued_at: now,
             expires_at: UnixSeconds(now.0 + 3600),
         };
-        PartnerToken::seal(
-            self.ring.active(),
-            &header,
-            &coarse,
+        PartnerToken::seal(self.ring.active(), &header, &coarse, choice).unwrap()
+    }
+
+    fn mint_partner_token(
+        &self,
+        room_id: Uuid,
+        partner: enclave::Partner,
+        checks: BTreeSet<CheckKind>,
+    ) -> PartnerToken {
+        let arrears = engine::Arrears {
+            national_tax: if checks.contains(&CheckKind::NationalTax) {
+                engine::Check::Clear
+            } else {
+                engine::Check::NotChecked
+            },
+            local_tax: if checks.contains(&CheckKind::LocalTax) {
+                engine::Check::Clear
+            } else {
+                engine::Check::NotChecked
+            },
+            health_insurance: if checks.contains(&CheckKind::HealthInsurance) {
+                engine::Check::Clear
+            } else {
+                engine::Check::NotChecked
+            },
+        };
+        self.mint_custom_token(
+            room_id,
+            partner,
+            checks,
+            vec![
+                engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+                engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+                engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+            ],
+            arrears,
             enclave::DisclosureChoice::Hold,
         )
-        .unwrap()
     }
 }
 
@@ -1565,6 +1590,9 @@ fn p6_templates_have_no_forbidden_words_or_hardcoded_checks() {
         "join.html",
         "private.html",
         "checkout.html",
+        "notice.html",
+        "hold.html",
+        "waiting.html",
     ] {
         let text = std::fs::read_to_string(dir.join(file)).unwrap();
         for banned in [
@@ -1583,5 +1611,528 @@ fn p6_templates_have_no_forbidden_words_or_hardcoded_checks() {
                 "{file} contains forbidden or hardcoded term {banned}"
             );
         }
+        if matches!(
+            file,
+            "notice.html" | "hold.html" | "waiting.html" | "private.html"
+        ) {
+            assert!(
+                !text.contains("건강보험료"),
+                "{file} contains hardcoded term 건강보험료"
+            );
+        }
     }
+}
+
+async fn create_paid_verified_room(s: &Server, price_won: i64, pay_key: &str) -> Room {
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await;
+    assert_eq!(created.status, 201);
+    let room = created.json();
+    let id = Uuid::parse_str(room["room_id"].as_str().unwrap()).unwrap();
+    let paid = s
+        .send(
+            "POST",
+            "/api/pay/confirm",
+            Some(&json!({
+                "room_id": id.to_string(),
+                "payment_key": pay_key,
+                "amount_won": price_won
+            })),
+        )
+        .await;
+    assert_eq!(paid.status, 200);
+    Room {
+        a: room["token_a"].as_str().unwrap().to_owned(),
+        b: room["token_b"].as_str().unwrap().to_owned(),
+        key: room["key"].as_str().unwrap().to_owned(),
+        id,
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn hold_and_notice_hide_checks_and_support_reverify_clear(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool, enclave.clone(), checks.clone(), 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-p7-hold").await;
+
+    let tok_a = enclave.mint_partner_token(room.id, enclave::Partner::A, checks.clone());
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let tok_b_flagged = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::B,
+        checks.clone(),
+        vec![
+            engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+            engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+            engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+        ],
+        engine::Arrears {
+            national_tax: engine::Check::Clear,
+            local_tax: engine::Check::Found,
+            health_insurance: engine::Check::Clear,
+        },
+        enclave::DisclosureChoice::Hold,
+    );
+    let sub_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b_flagged.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (sub_b.status, sub_b.json()["to"].as_str()),
+        (200, Some("HELD"))
+    );
+
+    for path in [format!("/r/{}", room.a), format!("/r/{}/report", room.a)] {
+        let hold_page = s.get(&path).await;
+        assert_eq!((hold_page.status, hold_page.page()), (200, "hold"));
+        assert!(hold_page.body.contains("리포트가 잠시"));
+        assert!(
+            hold_page
+                .body
+                .contains("어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요")
+        );
+        let cleaned = hold_page.body.replace(room.a.as_str(), "");
+        for leak in [
+            "국세",
+            "지방세",
+            "건강보험료",
+            "체납",
+            "national_tax",
+            "local_tax",
+            "health_insurance",
+            "partner_a",
+            "partner_b",
+            "FLAGGED",
+            "42,000,000",
+            "150,000,000",
+        ] {
+            assert!(!cleaned.contains(leak), "hold page leaked {leak}");
+        }
+    }
+    assert_eq!(
+        s.get(&format!("/api/r/{}/status", room.a)).await.json(),
+        json!({ "status": "HELD" })
+    );
+    assert_eq!(
+        s.get(&format!("/api/r/{}/report", room.a)).await.json(),
+        json!({ "status": "HELD" })
+    );
+
+    let notice_page = s.get(&format!("/r/{}", room.b)).await;
+    assert_eq!((notice_page.status, notice_page.page()), (200, "notice"));
+    assert!(notice_page.body.contains("직접 이야기한 뒤 다시 진행하기"));
+    assert!(
+        notice_page
+            .body
+            .contains("지금 상태 그대로 공개하고 진행하기")
+    );
+    assert!(notice_page.body.contains("대기 중"));
+    for leak in ["지방세", "local_tax", "체납", "연체", "카드론"] {
+        assert!(
+            !notice_page.body.contains(leak),
+            "notice HTML leaked {leak}"
+        );
+    }
+
+    let priv_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/private", room.b),
+            Some(&json!({ "key": room.key })),
+        )
+        .await;
+    assert_eq!(priv_b.status, 200);
+    assert_eq!(priv_b.json()["failed_check_labels"], json!(["지방세 체납"]));
+
+    let ret_b = s.get(&format!("/r/{}/return", room.b)).await;
+    assert_eq!((ret_b.status, ret_b.page()), (200, "return"));
+    assert!(ret_b.body.contains(r#"data-return-reverify="true""#));
+
+    let tok_b_clear = enclave.mint_partner_token(room.id, enclave::Partner::B, checks);
+    let rev_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/reverify", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b_clear.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (rev_b.status, rev_b.json()["to"].as_str()),
+        (200, Some("OPENED"))
+    );
+
+    let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!((rep_a.status, rep_a.page()), (200, "report"));
+    assert!(rep_a.body.contains("국세·지방세·건강보험료 체납 없음"));
+    assert!(rep_a.body.contains("자산은 직접 입력한 금액 기준"));
+    assert!(rep_a.body.contains("data-three-year-card"));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn both_flagged_hold_moves_first_discloser_to_neutral_hold_until_both_disclose(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool, enclave.clone(), checks.clone(), 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-p7-both").await;
+
+    let years = vec![
+        engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+        engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+        engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+    ];
+    let tok_a = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::A,
+        checks.clone(),
+        years.clone(),
+        engine::Arrears {
+            national_tax: engine::Check::Found,
+            local_tax: engine::Check::Clear,
+            health_insurance: engine::Check::Clear,
+        },
+        enclave::DisclosureChoice::Hold,
+    );
+    let tok_b = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::B,
+        checks,
+        years,
+        engine::Arrears {
+            national_tax: engine::Check::Clear,
+            local_tax: engine::Check::Clear,
+            health_insurance: engine::Check::Found,
+        },
+        enclave::DisclosureChoice::Hold,
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("HELD")
+    );
+
+    assert_eq!(s.get(&format!("/r/{}", room.a)).await.page(), "notice");
+    assert_eq!(s.get(&format!("/r/{}", room.b)).await.page(), "notice");
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/private", room.a),
+            Some(&json!({ "key": room.key }))
+        )
+        .await
+        .json()["failed_check_labels"],
+        json!(["국세 체납"])
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/private", room.b),
+            Some(&json!({ "key": room.key }))
+        )
+        .await
+        .json()["failed_check_labels"],
+        json!(["건강보험료 체납"])
+    );
+
+    let disc_a = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/disclose", room.a),
+            Some(&json!({ "key": room.key })),
+        )
+        .await;
+    assert_eq!(
+        (disc_a.status, disc_a.json()["to"].as_str()),
+        (200, Some("HELD"))
+    );
+    assert_eq!(s.get(&format!("/r/{}", room.a)).await.page(), "hold");
+    assert_eq!(s.get(&format!("/r/{}", room.b)).await.page(), "notice");
+
+    let disc_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/disclose", room.b),
+            Some(&json!({ "key": room.key })),
+        )
+        .await;
+    assert_eq!(
+        (disc_b.status, disc_b.json()["to"].as_str()),
+        (200, Some("OPENED"))
+    );
+
+    let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
+    let rep_b = s.get(&format!("/r/{}/report", room.b)).await;
+    assert_eq!((rep_a.page(), rep_b.page()), ("report", "report"));
+    assert_eq!(
+        rep_a.body.replace(room.a.as_str(), ""),
+        rep_b.body.replace(room.b.as_str(), "")
+    );
+    assert!(rep_a.body.contains("국세 체납"));
+    assert!(rep_a.body.contains("건강보험료 체납"));
+    assert!(rep_a.body.contains("본인이 공개했어요"));
+    assert!(rep_a.body.contains("지방세 체납 없음"));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn verified_report_three_year_privacy_one_year_rising_and_self_typed_parity(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let subset_checks = BTreeSet::from([CheckKind::NationalTax, CheckKind::HealthInsurance]);
+    let s = serve_verified(pool, enclave.clone(), subset_checks.clone(), 9_900, 2).await;
+
+    let self_room = s.create().await;
+    assert_eq!(
+        s.submit(&self_room.a, &self_room.key, input("a"))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        s.submit(&self_room.b, &self_room.key, input("b"))
+            .await
+            .status,
+        200
+    );
+    let self_rep = s.get(&format!("/r/{}/report", self_room.a)).await;
+    assert_eq!((self_rep.status, self_rep.page()), (200, "report"));
+    assert!(self_rep.body.contains("숫자 직접 입력 · 예상치"));
+    assert!(self_rep.body.contains("data-interest-card"));
+    for absent in [
+        "data-three-year-card",
+        "data-clean-pass-card",
+        "최근 3년 흐름",
+        "자산은 직접 입력한 금액 기준",
+    ] {
+        assert!(
+            !self_rep.body.contains(absent),
+            "self-typed report showed {absent}"
+        );
+    }
+
+    let rising_room = create_paid_verified_room(&s, 9_900, "pk-p7-rising").await;
+    let clear_subset = engine::Arrears {
+        national_tax: engine::Check::Clear,
+        local_tax: engine::Check::NotChecked,
+        health_insurance: engine::Check::Clear,
+    };
+    let rising_years = vec![
+        engine::YearFigures::new(2023, 36_000_000, 16_000_000).unwrap(),
+        engine::YearFigures::new(2024, 48_000_000, 18_000_000).unwrap(),
+        engine::YearFigures::new(2025, 62_000_000, 20_000_000).unwrap(),
+    ];
+    let tok_a = enclave.mint_custom_token(
+        rising_room.id,
+        enclave::Partner::A,
+        subset_checks.clone(),
+        rising_years.clone(),
+        clear_subset,
+        enclave::DisclosureChoice::Hold,
+    );
+    let tok_b = enclave.mint_custom_token(
+        rising_room.id,
+        enclave::Partner::B,
+        subset_checks.clone(),
+        rising_years,
+        clear_subset,
+        enclave::DisclosureChoice::Hold,
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", rising_room.a),
+            Some(&json!({ "key": rising_room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", rising_room.b),
+            Some(&json!({ "key": rising_room.key, "partner_token": tok_b.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("OPENED")
+    );
+
+    let rising_rep = s.get(&format!("/r/{}/report", rising_room.a)).await;
+    assert_eq!((rising_rep.status, rising_rep.page()), (200, "report"));
+    let body = rising_rep.body.replace(rising_room.a.as_str(), "");
+    assert!(body.contains("국세·건강보험료 체납 없음"));
+    assert!(!body.contains("지방세"));
+    assert!(body.contains("자산은 직접 입력한 금액 기준"));
+    assert!(body.contains("늘고 있어요"));
+    assert!(body.contains("trend-bars trend-rising"));
+    assert!(!body.contains("style="));
+    for forbidden in [
+        "36,000,000",
+        "48,000,000",
+        "62,000,000",
+        "3,600만",
+        "4,800만",
+        "6,200만",
+        "150,000,000",
+        "15,000만",
+        "카드론",
+        "연체",
+        "현금서비스",
+        "신혼집 예산권",
+        "5년 뒤 추가 자산",
+        "생활비 절감",
+        "AI 비서에게 결과 보내기",
+        "결과 카드 저장",
+        "data-interest-card",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "verified report leaked {forbidden}"
+        );
+    }
+
+    let one_year_room = create_paid_verified_room(&s, 9_900, "pk-p7-1y").await;
+    let tok_a_3y =
+        enclave.mint_partner_token(one_year_room.id, enclave::Partner::A, subset_checks.clone());
+    let tok_b_1y = enclave.mint_custom_token(
+        one_year_room.id,
+        enclave::Partner::B,
+        subset_checks,
+        vec![engine::YearFigures::new(2025, 42_000_000, 18_000_000).unwrap()],
+        clear_subset,
+        enclave::DisclosureChoice::Hold,
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", one_year_room.a),
+            Some(&json!({ "key": one_year_room.key, "partner_token": tok_a_3y.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", one_year_room.b),
+            Some(&json!({ "key": one_year_room.key, "partner_token": tok_b_1y.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("OPENED")
+    );
+    let one_rep = s.get(&format!("/r/{}/report", one_year_room.a)).await;
+    assert_eq!((one_rep.status, one_rep.page()), (200, "report"));
+    assert!(one_rep.body.contains("1년 자료로 계산했어요"));
+    for hidden in [
+        "data-variation-word",
+        "data-trend-word",
+        "trend-bars",
+        "늘고 있어요",
+        "비슷해요",
+        "줄고 있어요",
+        "작아요",
+        "보통",
+        "커요",
+    ] {
+        assert!(
+            !one_rep.body.contains(hidden),
+            "one-year report showed {hidden}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn expired_verified_report_token_shows_reopen_and_refreshes(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks.clone(), 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-p7-exp").await;
+
+    let tok_a = enclave.mint_partner_token(room.id, enclave::Partner::A, checks.clone());
+    let tok_b = enclave.mint_partner_token(room.id, enclave::Partner::B, checks);
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("OPENED")
+    );
+
+    let past_out = combine(
+        &enclave.ring,
+        &enclave.table,
+        &tok_a,
+        &tok_b,
+        enclave::Disclosures::NONE,
+        3600,
+        UnixSeconds(UnixSeconds::now().0 - 7200),
+    )
+    .unwrap();
+    assert!(!past_out.held);
+    sqlx::query("UPDATE rooms SET report_token = $2 WHERE id = $1")
+        .bind(room.id)
+        .bind(past_out.report_token.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let expired = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!((expired.status, expired.page()), (410, "report"));
+    assert!(expired.body.contains("data-report-expired"));
+    assert!(expired.body.contains("다시 열기"));
+    assert!(expired.body.contains(r#"data-action="refresh-report""#));
+
+    let refreshed = s
+        .send("POST", &format!("/api/r/{}/report/refresh", room.a), None)
+        .await;
+    assert_eq!(refreshed.status, 200);
+
+    let active = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!((active.status, active.page()), (200, "report"));
+    assert!(active.body.contains("data-clean-pass-card"));
+    assert!(active.body.contains("data-three-year-card"));
+    assert!(!active.body.contains("data-report-expired"));
 }

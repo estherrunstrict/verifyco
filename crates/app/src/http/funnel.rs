@@ -2,7 +2,8 @@
 //! partner's interest in the verified Clean Pass. Neither stores anything about a person.
 
 use std::convert::Infallible;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{ConnectInfo, FromRequestParts, Path, Request, State};
@@ -33,12 +34,139 @@ pub fn routes(pool: PgPool) -> Router {
         .with_state(pool)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidCidr;
+
+impl std::fmt::Display for InvalidCidr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("invalid CIDR entry")
+    }
+}
+
+impl std::error::Error for InvalidCidr {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cidr {
+    V4 { network: u32, mask: u32 },
+    V6 { network: u128, mask: u128 },
+}
+
+impl Cidr {
+    pub fn parse(raw: &str) -> Result<Self, InvalidCidr> {
+        let (addr_str, prefix_str) = raw.trim().split_once('/').ok_or(InvalidCidr)?;
+        let addr: IpAddr = addr_str.trim().parse().map_err(|_| InvalidCidr)?;
+        let prefix: u8 = prefix_str.trim().parse().map_err(|_| InvalidCidr)?;
+        match addr {
+            IpAddr::V4(v4) => {
+                if prefix > 32 {
+                    return Err(InvalidCidr);
+                }
+                let mask = if prefix == 0 {
+                    0u32
+                } else {
+                    u32::MAX << (32 - prefix)
+                };
+                Ok(Self::V4 {
+                    network: u32::from(v4) & mask,
+                    mask,
+                })
+            }
+            IpAddr::V6(v6) => {
+                if prefix > 128 {
+                    return Err(InvalidCidr);
+                }
+                let mask = if prefix == 0 {
+                    0u128
+                } else {
+                    u128::MAX << (128 - prefix)
+                };
+                Ok(Self::V6 {
+                    network: u128::from(v6) & mask,
+                    mask,
+                })
+            }
+        }
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        match (*self, canonical_ip(ip)) {
+            (Self::V4 { network, mask }, IpAddr::V4(v4)) => (u32::from(v4) & mask) == network,
+            (Self::V6 { network, mask }, IpAddr::V6(v6)) => (u128::from(v6) & mask) == network,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrustedProxies {
+    cidrs: Arc<[Cidr]>,
+}
+
+impl TrustedProxies {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, InvalidCidr> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(Self::empty());
+        }
+        let mut cidrs = Vec::new();
+        for part in trimmed.split(',') {
+            let item = part.trim();
+            if item.is_empty() {
+                return Err(InvalidCidr);
+            }
+            cidrs.push(Cidr::parse(item)?);
+        }
+        Ok(Self {
+            cidrs: Arc::from(cidrs),
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cidrs.is_empty()
+    }
+
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        self.cidrs.iter().any(|cidr| cidr.contains(ip))
+    }
+}
+
+fn canonical_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientAddr(pub Option<IpAddr>);
+
+impl ClientAddr {
+    pub fn bucket_ip(self) -> IpAddr {
+        self.0.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientAddr {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
+        let trusted = parts.extensions.get::<TrustedProxies>();
+        Ok(Self(resolve_client_ip(peer, &parts.headers, trusted)))
+    }
+}
+
 /// What a request says about the browser that sent it. The raw values live only in this value for
 /// the length of the request; only marks keyed by the room key are stored.
 pub struct Client {
     cookie: Option<String>,
-    /// The client address and the user agent. None when the address is not known, so a proxy's
-    /// own address does not make every pair look the same.
     net: Option<String>,
 }
 
@@ -50,9 +178,10 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip());
+        let trusted = parts.extensions.get::<TrustedProxies>();
         Ok(Client {
             cookie: client_cookie(&parts.headers),
-            net: client_ip(peer, &parts.headers).map(|ip| {
+            net: resolve_client_ip(peer, &parts.headers, trusted).map(|ip| {
                 let agent = parts
                     .headers
                     .get(header::USER_AGENT)
@@ -64,30 +193,36 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
     }
 }
 
-/// The client's address. A peer on a public address is the client. A peer on this machine or a
-/// private network is taken to be a proxy, and the client is the address it appended last to
-/// X-Forwarded-For, or unknown when there is none. This assumes such a proxy appends that header;
-/// a client reaching the server directly over a private network can set it to anything, which
-/// only lets it hide from the same-client count.
-fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap) -> Option<IpAddr> {
-    let peer = peer?;
-    if !is_internal(peer) {
+fn resolve_client_ip(
+    peer: Option<IpAddr>,
+    headers: &HeaderMap,
+    trusted: Option<&TrustedProxies>,
+) -> Option<IpAddr> {
+    match trusted {
+        Some(list) => client_ip(peer, headers, list),
+        None => peer.map(canonical_ip),
+    }
+}
+
+pub fn client_ip(
+    peer: Option<IpAddr>,
+    headers: &HeaderMap,
+    trusted: &TrustedProxies,
+) -> Option<IpAddr> {
+    let peer = canonical_ip(peer?);
+    if !trusted.contains(peer) {
         return Some(peer);
     }
-    headers
+    let forwarded = headers
         .get_all("x-forwarded-for")
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
-        .filter_map(|v| v.trim().parse::<IpAddr>().ok())
-        .next_back()
-}
-
-fn is_internal(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
-    }
+        .map(str::trim)
+        .rfind(|s| !s.is_empty())
+        .and_then(|s| s.parse::<IpAddr>().ok())
+        .map(canonical_ip);
+    Some(forwarded.unwrap_or(peer))
 }
 
 fn client_cookie(headers: &HeaderMap) -> Option<String> {
@@ -298,6 +433,8 @@ async fn interest(State(pool): State<PgPool>, Path(token): Path<String>) -> Resp
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv6Addr;
+
     use super::*;
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
@@ -312,23 +449,76 @@ mod tests {
     }
 
     #[test]
-    fn the_address_is_the_peer_or_the_last_proxy_hop() {
-        let public: IpAddr = "203.0.113.7".parse().unwrap();
+    fn client_ip_ignores_forwarded_header_without_trusted_proxies() {
+        let empty = TrustedProxies::empty();
         let local: IpAddr = "127.0.0.1".parse().unwrap();
-        let forwarded = headers(&[("x-forwarded-for", "10.0.0.1, 198.51.100.4")]);
-        assert_eq!(client_ip(Some(public), &forwarded), Some(public));
-        assert_eq!(
-            client_ip(Some(local), &forwarded),
-            Some("198.51.100.4".parse().unwrap())
-        );
-        assert_eq!(client_ip(Some(local), &HeaderMap::new()), None);
         let private: IpAddr = "10.1.2.3".parse().unwrap();
+        let public: IpAddr = "203.0.113.7".parse().unwrap();
+        let forwarded = headers(&[("x-forwarded-for", "198.51.100.4")]);
+
+        assert_eq!(client_ip(Some(local), &forwarded, &empty), Some(local));
+        assert_eq!(client_ip(Some(private), &forwarded, &empty), Some(private));
+        assert_eq!(client_ip(Some(public), &forwarded, &empty), Some(public));
+        assert_eq!(client_ip(None, &forwarded, &empty), None);
+    }
+
+    #[test]
+    fn client_ip_uses_rightmost_hop_only_for_trusted_proxies() {
+        let trusted = TrustedProxies::parse("127.0.0.1/32, 10.0.0.0/8, fd00::/8").unwrap();
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        let private_trusted: IpAddr = "10.20.30.40".parse().unwrap();
+        let private_untrusted: IpAddr = "192.168.1.5".parse().unwrap();
+        let v6_trusted: IpAddr = "fd12::1".parse().unwrap();
+        let v4_mapped: IpAddr = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001));
+        let forwarded = headers(&[("x-forwarded-for", "192.0.2.1, 198.51.100.4")]);
+        let two_headers = headers(&[
+            ("x-forwarded-for", "192.0.2.1"),
+            ("x-forwarded-for", "203.0.113.9"),
+        ]);
+        let bad_tail = headers(&[("x-forwarded-for", "198.51.100.4, not-an-ip")]);
+
         assert_eq!(
-            client_ip(Some(private), &forwarded),
+            client_ip(Some(local), &forwarded, &trusted),
             Some("198.51.100.4".parse().unwrap())
         );
-        assert_eq!(client_ip(Some(private), &HeaderMap::new()), None);
-        assert_eq!(client_ip(None, &forwarded), None);
+        assert_eq!(
+            client_ip(Some(private_trusted), &two_headers, &trusted),
+            Some("203.0.113.9".parse().unwrap())
+        );
+        assert_eq!(
+            client_ip(Some(v6_trusted), &forwarded, &trusted),
+            Some("198.51.100.4".parse().unwrap())
+        );
+        assert_eq!(
+            client_ip(Some(v4_mapped), &forwarded, &trusted),
+            Some("198.51.100.4".parse().unwrap())
+        );
+        assert_eq!(
+            client_ip(Some(private_untrusted), &forwarded, &trusted),
+            Some(private_untrusted)
+        );
+        assert_eq!(
+            client_ip(Some(local), &HeaderMap::new(), &trusted),
+            Some(local)
+        );
+        assert_eq!(client_ip(Some(local), &bad_tail, &trusted), Some(local));
+    }
+
+    #[test]
+    fn trusted_proxies_rejects_malformed_cidrs() {
+        assert!(TrustedProxies::parse("").unwrap().is_empty());
+        assert!(TrustedProxies::parse("0.0.0.0/0, ::/0").is_ok());
+        for bad in [
+            "127.0.0.1",
+            "127.0.0.1/33",
+            "::1/129",
+            "127.0.0.1/32,",
+            ",127.0.0.1/32",
+            "not-an-ip/24",
+            "10.0.0.0/-1",
+        ] {
+            assert!(TrustedProxies::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

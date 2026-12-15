@@ -95,6 +95,28 @@ pub struct SessionLimits {
     pub max_sessions: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthPoll {
+    Pending,
+    Approved,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionPhase {
+    Open,
+    Authing,
+    Collecting { approved: bool },
+    Finishing,
+    AwaitingDisclosure,
+    ReadyToMint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSnapshot {
+    pub level: VerifiedLevel,
+    pub phase: SessionPhase,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FinishPreview {
     pub private_result: PrivateResult,
@@ -217,12 +239,19 @@ enum FetchOutcome {
     Expired,
 }
 
+enum FetchSlot {
+    Pending {
+        fetch_rx: oneshot::Receiver<FetchOutcome>,
+        _fetch_task: AbortOnDrop,
+    },
+    Ready(Scrape),
+}
+
 enum SessionState {
     Open,
     Authing,
     Collecting {
-        fetch_rx: oneshot::Receiver<FetchOutcome>,
-        _fetch_task: AbortOnDrop,
+        fetch: FetchSlot,
     },
     Finishing,
     AwaitingDisclosure {
@@ -428,8 +457,10 @@ impl SessionStore {
             match map.get_live_mut(id, now_after) {
                 Ok(entry) if matches!(entry.state, SessionState::Authing) => {
                     entry.state = SessionState::Collecting {
-                        fetch_rx: rx,
-                        _fetch_task: task,
+                        fetch: FetchSlot::Pending {
+                            fetch_rx: rx,
+                            _fetch_task: task,
+                        },
                     };
                     Ok(())
                 }
@@ -440,6 +471,63 @@ impl SessionStore {
         res?;
         cleanup.disarm();
         Ok(handle)
+    }
+
+    pub fn inspect(&self, id: &SessionId) -> Result<SessionSnapshot, SessionError> {
+        let now = self.clock.now();
+        let mut map = self.lock();
+        let entry = map.get_live_mut(id, now)?;
+        let phase = match &entry.state {
+            SessionState::Open => SessionPhase::Open,
+            SessionState::Authing => SessionPhase::Authing,
+            SessionState::Collecting { fetch } => SessionPhase::Collecting {
+                approved: matches!(fetch, FetchSlot::Ready(_)),
+            },
+            SessionState::Finishing => SessionPhase::Finishing,
+            SessionState::AwaitingDisclosure { .. } => SessionPhase::AwaitingDisclosure,
+            SessionState::ReadyToMint { .. } => SessionPhase::ReadyToMint,
+        };
+        Ok(SessionSnapshot {
+            level: entry.spec.level.clone(),
+            phase,
+        })
+    }
+
+    pub fn poll_auth(&self, id: &SessionId) -> Result<AuthPoll, SessionError> {
+        let now = self.clock.now();
+        let mut map = self.lock();
+        let outcome = {
+            let entry = map.get_live_mut(id, now)?;
+            match &mut entry.state {
+                SessionState::Open | SessionState::Authing => {
+                    return Err(SessionError::AuthNotStarted);
+                }
+                SessionState::Finishing
+                | SessionState::AwaitingDisclosure { .. }
+                | SessionState::ReadyToMint { .. } => {
+                    return Ok(AuthPoll::Approved);
+                }
+                SessionState::Collecting { fetch } => match fetch {
+                    FetchSlot::Ready(_) => return Ok(AuthPoll::Approved),
+                    FetchSlot::Pending { fetch_rx, .. } => match fetch_rx.try_recv() {
+                        Err(oneshot::error::TryRecvError::Empty) => {
+                            return Ok(AuthPoll::Pending);
+                        }
+                        Ok(FetchOutcome::Ready(Ok(scrape))) => {
+                            *fetch = FetchSlot::Ready(scrape);
+                            return Ok(AuthPoll::Approved);
+                        }
+                        Ok(FetchOutcome::Ready(Err(err))) => Err(SessionError::Provider(err)),
+                        Ok(FetchOutcome::Expired) => Err(SessionError::Expired),
+                        Err(oneshot::error::TryRecvError::Closed) => {
+                            Err(SessionError::Provider(ProviderError::Unavailable))
+                        }
+                    },
+                },
+            }
+        };
+        map.entries.remove(id);
+        outcome
     }
 
     pub fn set_answers(
@@ -464,7 +552,7 @@ impl SessionStore {
 
     pub async fn finish(&self, id: &SessionId) -> Result<FinishPreview, SessionError> {
         let now_before = self.clock.now();
-        let (fetch_rx, _fetch_task, answers, net_assets, requested_checks, expires_at) = {
+        let (fetch, answers, net_assets, requested_checks, expires_at) = {
             let mut map = self.lock();
             let entry = map.get_live_mut(id, now_before)?;
             match &entry.state {
@@ -485,39 +573,35 @@ impl SessionStore {
             let requested_checks = entry.spec.level.checks.clone();
             let expires_at = entry.expires_at;
             let old = std::mem::replace(&mut entry.state, SessionState::Finishing);
-            let SessionState::Collecting {
-                fetch_rx,
-                _fetch_task,
-            } = old
-            else {
+            let SessionState::Collecting { fetch } = old else {
                 unreachable!("matched Collecting above");
             };
-            (
-                fetch_rx,
-                _fetch_task,
-                answers,
-                net_assets,
-                requested_checks,
-                expires_at,
-            )
+            (fetch, answers, net_assets, requested_checks, expires_at)
         };
 
         let mut cleanup = RemoveOnDrop::arm(self, id.clone());
-        let remaining_secs = expires_at.0.saturating_sub(now_before.0);
-        if remaining_secs <= 0 {
-            return Err(SessionError::Expired);
-        }
-        let scrape = match tokio::time::timeout(
-            Duration::from_secs(remaining_secs as u64),
-            fetch_rx,
-        )
-        .await
-        {
-            Ok(Ok(FetchOutcome::Ready(Ok(scrape)))) => scrape,
-            Ok(Ok(FetchOutcome::Ready(Err(err)))) => return Err(SessionError::Provider(err)),
-            Ok(Ok(FetchOutcome::Expired)) => return Err(SessionError::Expired),
-            Ok(Err(_)) => return Err(SessionError::Provider(ProviderError::Unavailable)),
-            Err(_) => return Err(SessionError::Expired),
+        let scrape = match fetch {
+            FetchSlot::Ready(scrape) => scrape,
+            FetchSlot::Pending {
+                fetch_rx,
+                _fetch_task,
+            } => {
+                let remaining_secs = expires_at.0.saturating_sub(now_before.0);
+                if remaining_secs <= 0 {
+                    return Err(SessionError::Expired);
+                }
+                match tokio::time::timeout(Duration::from_secs(remaining_secs as u64), fetch_rx)
+                    .await
+                {
+                    Ok(Ok(FetchOutcome::Ready(Ok(scrape)))) => scrape,
+                    Ok(Ok(FetchOutcome::Ready(Err(err)))) => {
+                        return Err(SessionError::Provider(err));
+                    }
+                    Ok(Ok(FetchOutcome::Expired)) => return Err(SessionError::Expired),
+                    Ok(Err(_)) => return Err(SessionError::Provider(ProviderError::Unavailable)),
+                    Err(_) => return Err(SessionError::Expired),
+                }
+            }
         };
 
         let now_after = self.clock.now();

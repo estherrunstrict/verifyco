@@ -1,9 +1,12 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use askama::Template;
 use enclave::{
-    Answers, AttestationNonce, AuthMethod, CombineError, DisclosureChoice, Disclosures,
-    FakeProvider, Identity, KeyRing, PartnerToken, ProviderError, ReportToken, Secret,
-    SessionError, SessionId, SessionSpec, SessionStore, TokenError, UnixSeconds, combine, refresh,
+    Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CombineError, DisclosureChoice,
+    Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken, ProviderError,
+    ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec, SessionStore,
+    TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
 };
 use engine::{NetAssets, PercentileTable};
 use http_body_util::{BodyExt, Full, Limited};
@@ -15,18 +18,114 @@ use zeroize::Zeroizing;
 use crate::dev;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
+const DEFAULT_APPROVALS_PER_PERSON: u8 = 2;
+
+const HTML_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; \
+    img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
+    frame-ancestors 'none'";
+
+#[derive(Clone)]
+struct WebMeta {
+    return_url: Option<String>,
+    approvals_per_person: u8,
+    handle: Option<String>,
+    expires_at: UnixSeconds,
+}
+
+#[derive(Default)]
+pub struct WebSessions {
+    entries: Mutex<HashMap<SessionId, WebMeta>>,
+}
+
+impl WebSessions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn insert(&self, id: SessionId, meta: WebMeta) {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.insert(id, meta);
+    }
+
+    fn get(&self, id: &SessionId) -> Option<WebMeta> {
+        let guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get(id).cloned()
+    }
+
+    fn set_handle(&self, id: &SessionId, handle: String) {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(meta) = guard.get_mut(id) {
+            meta.handle = Some(handle);
+        }
+    }
+
+    fn take_return_url(&self, id: &SessionId) -> Option<String> {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.remove(id).and_then(|m| m.return_url)
+    }
+
+    pub fn evict_expired(&self, now: UnixSeconds) {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.retain(|_, meta| now < meta.expires_at);
+    }
+}
 
 pub struct EnclaveState {
     pub keys: Arc<KeyRing>,
     pub table: Arc<PercentileTable>,
     pub sessions: Arc<SessionStore>,
+    pub web_sessions: Arc<WebSessions>,
     pub report_ttl_secs: i64,
     pub dev_fake: Option<Arc<FakeProvider>>,
+}
+
+#[derive(Template)]
+#[template(path = "identity.html")]
+struct IdentityPage {
+    session_id: String,
+}
+
+#[derive(Template)]
+#[template(path = "approve.html")]
+struct ApprovePage {
+    session_id: String,
+    approvals_per_person: u8,
+    fake_approve_path: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "questions.html")]
+struct QuestionsPage {
+    session_id: String,
+    checks_json: String,
+}
+
+#[derive(Serialize)]
+struct CheckItem {
+    code: &'static str,
+    label: &'static str,
 }
 
 #[derive(Serialize)]
 struct ErrorBody {
     error: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    return_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateSessionRequest {
+    room_id: RoomId,
+    partner: Partner,
+    level: VerifiedLevel,
+    room_expires_at: UnixSeconds,
+    #[serde(default)]
+    return_url: Option<String>,
+    #[serde(default)]
+    approvals_per_person: Option<u8>,
 }
 
 #[derive(Serialize)]
@@ -47,6 +146,15 @@ struct AuthResponse {
     handle: String,
 }
 
+#[derive(Serialize)]
+struct StatusResponse {
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    return_url: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswersRequest {
@@ -65,6 +173,8 @@ struct DisclosureRequest {
 struct TokenResponse {
     partner_token: PartnerToken,
     header: enclave::PartnerHeader,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    return_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -99,9 +209,24 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
     let query = req.uri().query().map(str::to_owned);
+    let headers = req.headers().clone();
 
     if method == Method::GET && path == "/v1/health" {
         return json_static(StatusCode::OK, r#"{"status":"ok"}"#);
+    }
+
+    if method == Method::GET && path == "/static/auth.js" {
+        return static_asset(
+            include_bytes!("../static/auth.js"),
+            "text/javascript; charset=utf-8",
+        );
+    }
+
+    if method == Method::GET && path == "/static/auth.css" {
+        return static_asset(
+            include_bytes!("../static/auth.css"),
+            "text/css; charset=utf-8",
+        );
     }
 
     if method == Method::GET && path == "/v1/attestation" {
@@ -113,6 +238,50 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         };
         let doc = state.keys.active().attest_local(&nonce, UnixSeconds::now());
         return json_reply(StatusCode::OK, &doc);
+    }
+
+    if method == Method::GET
+        && let Some(rest) = path.strip_prefix("/s/")
+    {
+        return handle_page(&state, rest);
+    }
+
+    if method == Method::GET
+        && let Some(rest) = path.strip_prefix("/v1/sessions/")
+        && let Some(id_hex) = rest.strip_suffix("/status")
+    {
+        let Some(sid) = SessionId::parse_hex(id_hex) else {
+            return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+        };
+        return match state.sessions.poll_auth(&sid) {
+            Ok(AuthPoll::Pending) => json_reply(
+                StatusCode::OK,
+                &StatusResponse {
+                    state: "pending",
+                    reason: None,
+                    return_url: None,
+                },
+            ),
+            Ok(AuthPoll::Approved) => json_reply(
+                StatusCode::OK,
+                &StatusResponse {
+                    state: "approved",
+                    reason: None,
+                    return_url: None,
+                },
+            ),
+            Err(err) => {
+                let return_url = state.web_sessions.take_return_url(&sid);
+                json_reply(
+                    StatusCode::OK,
+                    &StatusResponse {
+                        state: "failed",
+                        reason: Some(session_error_reason(err)),
+                        return_url,
+                    },
+                )
+            }
+        };
     }
 
     if let Some(rest) = path.strip_prefix("/dev/") {
@@ -129,7 +298,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             Ok(b) => b,
             Err(resp) => return resp,
         };
-        return dev::handle(fake, &method, action, handle, &body);
+        return dev::handle(
+            fake,
+            &method,
+            action,
+            handle,
+            query.as_deref(),
+            &headers,
+            &body,
+        );
     }
 
     if method != Method::POST {
@@ -143,18 +320,45 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     let now = UnixSeconds::now();
 
     if path == "/v1/sessions" {
-        let Ok(spec) = serde_json::from_slice::<SessionSpec>(&body) else {
+        let Ok(req) = serde_json::from_slice::<CreateSessionRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
+        if let Some(ref url) = req.return_url
+            && !validate_return_url(url)
+        {
+            return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
+        }
+        let approvals_per_person = match req.approvals_per_person {
+            None => DEFAULT_APPROVALS_PER_PERSON,
+            Some(0) => return error_reply(StatusCode::BAD_REQUEST, "invalid_request"),
+            Some(n) => n,
+        };
+        let spec = SessionSpec {
+            room_id: req.room_id,
+            partner: req.partner,
+            level: req.level,
+            room_expires_at: req.room_expires_at,
+        };
         return match state.sessions.create(spec) {
-            Ok((session_id, expires_at)) => json_reply(
-                StatusCode::CREATED,
-                &SessionCreatedBody {
-                    session_id,
-                    expires_at,
-                },
-            ),
-            Err(err) => session_error_reply(err),
+            Ok((session_id, expires_at)) => {
+                state.web_sessions.insert(
+                    session_id.clone(),
+                    WebMeta {
+                        return_url: req.return_url,
+                        approvals_per_person,
+                        handle: None,
+                        expires_at,
+                    },
+                );
+                json_reply(
+                    StatusCode::CREATED,
+                    &SessionCreatedBody {
+                        session_id,
+                        expires_at,
+                    },
+                )
+            }
+            Err(err) => session_error_reply(err, None),
         };
     }
 
@@ -207,13 +411,17 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     .start_auth(&sid, Secret::new(req.identity), req.method)
                     .await
                 {
-                    Ok(handle) => json_reply(
-                        StatusCode::OK,
-                        &AuthResponse {
-                            handle: handle.to_string(),
-                        },
-                    ),
-                    Err(err) => session_error_reply(err),
+                    Ok(handle) => {
+                        let handle_str = handle.to_string();
+                        state.web_sessions.set_handle(&sid, handle_str.clone());
+                        json_reply(StatusCode::OK, &AuthResponse { handle: handle_str })
+                    }
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
                 }
             }
             "answers" => {
@@ -226,14 +434,24 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     .set_answers(&sid, req.answers, req.net_assets)
                 {
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
-                    Err(err) => session_error_reply(err),
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
                 }
             }
             "finish" => {
                 drop(body);
                 match state.sessions.finish(&sid).await {
                     Ok(preview) => json_reply(StatusCode::OK, &preview),
-                    Err(err) => session_error_reply(err),
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
                 }
             }
             "disclosure" => {
@@ -243,24 +461,242 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 drop(body);
                 match state.sessions.set_disclosure(&sid, req.choice) {
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
-                    Err(err) => session_error_reply(err),
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
                 }
             }
             "token" => match state.sessions.issue_token(&sid, state.keys.active()) {
-                Ok((partner_token, header)) => json_reply(
-                    StatusCode::OK,
-                    &TokenResponse {
-                        partner_token,
-                        header,
-                    },
-                ),
-                Err(err) => session_error_reply(err),
+                Ok((partner_token, header)) => {
+                    let return_url = state.web_sessions.take_return_url(&sid);
+                    json_reply(
+                        StatusCode::OK,
+                        &TokenResponse {
+                            partner_token,
+                            header,
+                            return_url,
+                        },
+                    )
+                }
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.take_return_url(&sid))
+                        .flatten();
+                    session_error_reply(err, return_url)
+                }
             },
             _ => error_reply(StatusCode::NOT_FOUND, "not_found"),
         };
     }
 
     error_reply(StatusCode::NOT_FOUND, "not_found")
+}
+
+fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
+    let (id_hex, sub) = match rest.split_once('/') {
+        Some((id, sub)) if !sub.contains('/') => (id, Some(sub)),
+        Some(_) => return session_ended_page(StatusCode::NOT_FOUND),
+        None => (rest, None),
+    };
+    let Some(sid) = SessionId::parse_hex(id_hex) else {
+        return session_ended_page(StatusCode::NOT_FOUND);
+    };
+    let snapshot = match state.sessions.inspect(&sid) {
+        Ok(snap) => snap,
+        Err(SessionError::Expired | SessionError::RoomExpired) => {
+            if let Some(url) = state.web_sessions.take_return_url(&sid) {
+                return redirect(&format!("{url}?e=session_expired"));
+            }
+            return session_ended_page(StatusCode::GONE);
+        }
+        Err(_) => return session_ended_page(StatusCode::NOT_FOUND),
+    };
+    let meta = state.web_sessions.get(&sid);
+    let sid_hex = sid.to_hex();
+
+    match sub {
+        None => match snapshot.phase {
+            SessionPhase::Open => render_template(IdentityPage {
+                session_id: sid_hex,
+            }),
+            SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                redirect(&format!("/s/{sid_hex}/approve"))
+            }
+            SessionPhase::Collecting { approved: true }
+            | SessionPhase::Finishing
+            | SessionPhase::AwaitingDisclosure
+            | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
+        },
+        Some("approve") => match snapshot.phase {
+            SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::Collecting { approved: true }
+            | SessionPhase::Finishing
+            | SessionPhase::AwaitingDisclosure
+            | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
+            SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                let approvals_per_person = meta
+                    .as_ref()
+                    .map_or(DEFAULT_APPROVALS_PER_PERSON, |m| m.approvals_per_person);
+                let fake_approve_path = state.dev_fake.as_ref().and_then(|_| {
+                    meta.as_ref()
+                        .and_then(|m| m.handle.as_deref())
+                        .map(|h| format!("/dev/approve/{h}?s={sid_hex}"))
+                });
+                render_template(ApprovePage {
+                    session_id: sid_hex,
+                    approvals_per_person,
+                    fake_approve_path,
+                })
+            }
+        },
+        Some("questions") => match snapshot.phase {
+            SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                match state.sessions.poll_auth(&sid) {
+                    Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level),
+                    Ok(AuthPoll::Pending) => redirect(&format!("/s/{sid_hex}/approve")),
+                    Err(err) => {
+                        if let Some(url) = state.web_sessions.take_return_url(&sid) {
+                            return redirect(&format!("{url}?e={}", session_error_reason(err)));
+                        }
+                        session_ended_page(StatusCode::GONE)
+                    }
+                }
+            }
+            SessionPhase::Collecting { approved: true }
+            | SessionPhase::Finishing
+            | SessionPhase::AwaitingDisclosure
+            | SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level),
+        },
+        Some(_) => session_ended_page(StatusCode::NOT_FOUND),
+    }
+}
+
+fn render_questions(session_id: String, level: &VerifiedLevel) -> Response<Full<Bytes>> {
+    let items: Vec<CheckItem> = CheckKind::ALL
+        .into_iter()
+        .filter(|k| level.checks.contains(k))
+        .map(|k| CheckItem {
+            code: check_code(k),
+            label: check_label(k),
+        })
+        .collect();
+    let checks_json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned());
+    render_template(QuestionsPage {
+        session_id,
+        checks_json,
+    })
+}
+
+fn check_code(kind: CheckKind) -> &'static str {
+    match kind {
+        CheckKind::NationalTax => "national_tax",
+        CheckKind::LocalTax => "local_tax",
+        CheckKind::HealthInsurance => "health_insurance",
+    }
+}
+
+fn check_label(kind: CheckKind) -> &'static str {
+    match kind {
+        CheckKind::NationalTax => "국세 체납",
+        CheckKind::LocalTax => "지방세 체납",
+        CheckKind::HealthInsurance => "건강보험료 체납",
+    }
+}
+
+fn validate_return_url(raw: &str) -> bool {
+    let rest = if let Some(r) = raw.strip_prefix("http://") {
+        r
+    } else if let Some(r) = raw.strip_prefix("https://") {
+        r
+    } else {
+        return false;
+    };
+    if raw.bytes().any(|b| {
+        b.is_ascii_control() || matches!(b, b' ' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>' | b'\\')
+    }) {
+        return false;
+    }
+    let Some((authority, path)) = rest.split_once('/') else {
+        return false;
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let Some(mid) = path
+        .strip_prefix("r/")
+        .and_then(|p| p.strip_suffix("/return"))
+    else {
+        return false;
+    };
+    mid.len() == 64 && mid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn session_error_reason(err: SessionError) -> &'static str {
+    match err {
+        SessionError::Provider(ProviderError::Cancelled) => "cancelled",
+        SessionError::Provider(ProviderError::TimedOut) => "timeout",
+        SessionError::Expired | SessionError::RoomExpired | SessionError::NotFound => {
+            "session_expired"
+        }
+        _ => "provider_error",
+    }
+}
+
+fn is_terminal_error(err: SessionError) -> bool {
+    matches!(
+        err,
+        SessionError::NotFound
+            | SessionError::Expired
+            | SessionError::RoomExpired
+            | SessionError::Provider(_)
+            | SessionError::Convert(_)
+            | SessionError::Coarse(_)
+            | SessionError::MissingSegment
+    )
+}
+
+fn render_template(page: impl Template) -> Response<Full<Bytes>> {
+    match page.render() {
+        Ok(html) => html_response(StatusCode::OK, html),
+        Err(_) => error_reply(StatusCode::INTERNAL_SERVER_ERROR, "template_error"),
+    }
+}
+
+fn session_ended_page(status: StatusCode) -> Response<Full<Bytes>> {
+    html_response(
+        status,
+        r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>인증 세션 만료 · Verify.co</title><link rel="stylesheet" href="/static/auth.css"></head><body data-page="ended"><div class="app"><main><header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header><div class="content gap-16"><h1 class="h1 h1-md">인증 세션이 끝났어요</h1><p class="sub">시간이 지났거나 이미 끝난 인증이에요. 방 화면으로 돌아가 다시 시작해 주세요.</p></div></main></div></body></html>"#.to_owned(),
+    )
+}
+
+fn html_response(status: StatusCode, html: String) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_SECURITY_POLICY, HTML_CSP)
+        .body(Full::new(Bytes::from(html)))
+        .expect("valid html response")
+}
+
+fn redirect(location: &str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::SEE_OTHER)
+        .header(header::LOCATION, location)
+        .body(Full::new(Bytes::new()))
+        .expect("valid redirect")
+}
+
+fn static_asset(bytes: &'static [u8], content_type: &'static str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .body(Full::new(Bytes::from_static(bytes)))
+        .expect("valid asset")
 }
 
 async fn read_body(req: Request<Incoming>) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
@@ -281,7 +717,7 @@ fn query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
-fn session_error_reply(err: SessionError) -> Response<Full<Bytes>> {
+fn session_error_reply(err: SessionError, return_url: Option<String>) -> Response<Full<Bytes>> {
     let status = match err {
         SessionError::NotFound => StatusCode::NOT_FOUND,
         SessionError::Expired | SessionError::RoomExpired => StatusCode::GONE,
@@ -304,7 +740,18 @@ fn session_error_reply(err: SessionError) -> Response<Full<Bytes>> {
         }
         SessionError::Token(tok) => token_status(tok),
     };
-    error_reply(status, err.code())
+    let reason = return_url.is_some().then(|| session_error_reason(err));
+    let bytes = serde_json::to_vec(&ErrorBody {
+        error: err.code(),
+        reason,
+        return_url,
+    })
+    .expect("error serializes");
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Full::new(Bytes::from(bytes)))
+        .expect("valid response")
 }
 
 fn combine_error_reply(err: CombineError) -> Response<Full<Bytes>> {
@@ -352,7 +799,12 @@ fn json_reply<T: Serialize>(status: StatusCode, value: &T) -> Response<Full<Byte
 }
 
 fn error_reply(status: StatusCode, code: &'static str) -> Response<Full<Bytes>> {
-    let bytes = serde_json::to_vec(&ErrorBody { error: code }).expect("fixed error serializes");
+    let bytes = serde_json::to_vec(&ErrorBody {
+        error: code,
+        reason: None,
+        return_url: None,
+    })
+    .expect("fixed error serializes");
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "application/json")
@@ -378,4 +830,147 @@ fn with_security_headers(mut response: Response<Full<Bytes>>) -> Response<Full<B
         header::HeaderValue::from_static("DENY"),
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn enclave_templates_never_reference_another_origin_or_banned_words() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for origin in ["http://", "https://", "//"] {
+                assert!(
+                    !text.contains(origin),
+                    "{} references another origin ({origin})",
+                    path.display()
+                );
+            }
+            for banned in [
+                "검증",
+                "자산 확인",
+                "탈락",
+                "연체",
+                "카드론",
+                "현금서비스",
+                "국세",
+                "지방세",
+                "건강보험료",
+            ] {
+                assert!(
+                    !text.contains(banned),
+                    "{} contains forbidden or hardcoded term {banned}",
+                    path.display()
+                );
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 3);
+    }
+
+    #[test]
+    fn enclave_static_assets_never_reference_another_origin() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
+        for file in ["auth.js", "auth.css"] {
+            let text = std::fs::read_to_string(dir.join(file)).unwrap();
+            for origin in ["http://", "https://"] {
+                assert!(
+                    !text.contains(origin),
+                    "{file} references another origin ({origin})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rendered_enclave_pages_have_no_external_origin_and_dynamic_values() {
+        let sid = "a".repeat(64);
+        let id_html = IdentityPage {
+            session_id: sid.clone(),
+        }
+        .render()
+        .unwrap();
+        let approve_html = ApprovePage {
+            session_id: sid.clone(),
+            approvals_per_person: 3,
+            fake_approve_path: Some(format!("/dev/approve/fake-1?s={sid}")),
+        }
+        .render()
+        .unwrap();
+        let q_html = QuestionsPage {
+            session_id: sid,
+            checks_json: serde_json::to_string(&vec![CheckItem {
+                code: "national_tax",
+                label: "국세 체납",
+            }])
+            .unwrap(),
+        }
+        .render()
+        .unwrap();
+
+        for html in [&id_html, &approve_html, &q_html] {
+            assert!(!html.contains("http://") && !html.contains("https://"));
+        }
+        assert!(approve_html.contains("휴대폰에서 인증을 승인해 주세요"));
+        assert!(approve_html.contains("총 3번 승인해 주세요"));
+        assert!(q_html.contains("카드와 현금영수증 지출은 이미 불러왔어요"));
+        assert!(q_html.contains("직접 입력"));
+    }
+
+    #[test]
+    fn questions_radios_match_engine_answers_exactly() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/questions.html");
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        for radio in text.split(r#"type="radio" name=""#).skip(1) {
+            let (name, rest) = radio.split_once('"').unwrap();
+            let val = rest.split(r#"value=""#).nth(1).unwrap();
+            let val = &val[..val.find('"').unwrap()];
+            let mut obj = serde_json::json!({
+                "allowance_to_parents": "none",
+                "rent_by_transfer": "none",
+                "other_transfers": "none",
+            });
+            obj[name] = serde_json::json!(val);
+            let parsed: Result<Answers, _> = serde_json::from_value(obj);
+            assert!(parsed.is_ok(), "{name}={val} rejected by engine Answers");
+            *counts.entry(name.to_owned()).or_default() += 1;
+        }
+        assert_eq!(
+            counts.into_iter().collect::<Vec<_>>(),
+            vec![
+                ("allowance_to_parents".to_owned(), 5),
+                ("other_transfers".to_owned(), 5),
+                ("rent_by_transfer".to_owned(), 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn return_url_validation_allows_only_room_return_paths() {
+        let tok = "0123456789abcdef".repeat(4);
+        assert!(validate_return_url(&format!(
+            "http://127.0.0.1:3000/r/{tok}/return"
+        )));
+        assert!(validate_return_url(&format!(
+            "https://verify.co/r/{tok}/return"
+        )));
+        assert!(!validate_return_url(&format!(
+            "javascript://verify.co/r/{tok}/return"
+        )));
+        assert!(!validate_return_url(&format!(
+            "https://verify.co/r/{tok}/return?x=1"
+        )));
+        assert!(!validate_return_url(&format!(
+            "https://verify.co/r/{tok}/return#frag"
+        )));
+        assert!(!validate_return_url("https://verify.co/r/short/return"));
+        assert!(!validate_return_url("https://evil.example/other"));
+    }
 }

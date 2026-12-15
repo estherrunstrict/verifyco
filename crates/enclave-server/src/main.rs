@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use enclave::{DEFAULT_REPORT_TTL_SECS, FakeProvider, Provider, SessionStore};
 
-use crate::api::EnclaveState;
+use crate::api::{EnclaveState, WebSessions};
 use crate::local::KeySource;
 
 enum ProviderKind {
@@ -151,6 +151,7 @@ fn main() -> ExitCode {
         keys,
         table,
         sessions,
+        web_sessions: Arc::new(WebSessions::new()),
         report_ttl_secs: args.report_ttl_secs,
         dev_fake,
     });

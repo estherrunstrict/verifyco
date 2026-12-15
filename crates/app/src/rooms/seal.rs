@@ -85,6 +85,26 @@ pub struct Sealed {
     pub ciphertext: Vec<u8>,
 }
 
+impl Sealed {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(NONCE_BYTES + self.ciphertext.len());
+        out.extend_from_slice(&self.nonce);
+        out.extend_from_slice(&self.ciphertext);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OpenError> {
+        let (nonce, ciphertext) = bytes.split_at_checked(NONCE_BYTES).ok_or(OpenError)?;
+        if ciphertext.len() < 16 {
+            return Err(OpenError);
+        }
+        Ok(Self {
+            nonce: nonce.try_into().map_err(|_| OpenError)?,
+            ciphertext: ciphertext.to_vec(),
+        })
+    }
+}
+
 impl fmt::Debug for Sealed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Sealed({} bytes)", self.ciphertext.len())
@@ -134,13 +154,17 @@ pub fn key_check(key: &RoomKey, aad: &[u8]) -> Vec<u8> {
     [&sealed.nonce[..], &sealed.ciphertext].concat()
 }
 
+pub fn open_packed(key: &RoomKey, aad: &[u8], packed: &[u8]) -> Result<Vec<u8>, OpenError> {
+    let sealed = Sealed::from_bytes(packed)?;
+    open(key, aad, &sealed)
+}
+
+pub fn seal_packed(key: &RoomKey, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+    seal(key, aad, plaintext).to_bytes()
+}
+
 pub fn verify_key_check(key: &RoomKey, aad: &[u8], check: &[u8]) -> Result<(), OpenError> {
-    let (nonce, tag) = check.split_at_checked(NONCE_BYTES).ok_or(OpenError)?;
-    let sealed = Sealed {
-        nonce: nonce.try_into().map_err(|_| OpenError)?,
-        ciphertext: tag.to_vec(),
-    };
-    open(key, aad, &sealed).map(|_| ())
+    open_packed(key, aad, check).map(|_| ())
 }
 
 fn hex(bytes: &[u8]) -> String {

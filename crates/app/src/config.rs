@@ -1,5 +1,12 @@
+use std::collections::BTreeSet;
+
 use enclave::AttestationPolicy;
+use engine::CheckKind;
 use thiserror::Error;
+
+use crate::rooms::state::parse_check_kind;
+
+pub const DEFAULT_RESULT_RETENTION_DAYS: u32 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -18,6 +25,8 @@ pub struct Config {
     pub database_url: String,
     pub env: AppEnv,
     pub enclave: Option<EnclaveConfig>,
+    pub verified_checks: BTreeSet<CheckKind>,
+    pub result_retention_days: u32,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -92,12 +101,57 @@ impl Config {
                 attestation: attestation.unwrap_or(AttestationPolicy::Nitro(None)),
             });
 
+        let verified_checks = parse_verified_checks(lookup("VERIFIED_CHECKS").as_deref())?;
+        let result_retention_days =
+            parse_retention_days(lookup("RESULT_RETENTION_DAYS").as_deref())?;
+
         Ok(Self {
             database_url,
             env,
             enclave,
+            verified_checks,
+            result_retention_days,
         })
     }
+
+    pub fn result_retention(&self) -> time::Duration {
+        time::Duration::days(i64::from(self.result_retention_days))
+    }
+}
+
+pub fn parse_verified_checks(raw: Option<&str>) -> Result<BTreeSet<CheckKind>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(CheckKind::ALL.into_iter().collect());
+    };
+    let mut checks = BTreeSet::new();
+    for part in raw.split(',') {
+        let item = part.trim();
+        if item.is_empty() {
+            return Err(ConfigError::Invalid {
+                var: "VERIFIED_CHECKS",
+            });
+        }
+        let kind = parse_check_kind(item).map_err(|_| ConfigError::Invalid {
+            var: "VERIFIED_CHECKS",
+        })?;
+        checks.insert(kind);
+    }
+    Ok(checks)
+}
+
+fn parse_retention_days(raw: Option<&str>) -> Result<u32, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(DEFAULT_RESULT_RETENTION_DAYS);
+    };
+    let days: u32 = raw.parse().map_err(|_| ConfigError::Invalid {
+        var: "RESULT_RETENTION_DAYS",
+    })?;
+    if days == 0 {
+        return Err(ConfigError::Invalid {
+            var: "RESULT_RETENTION_DAYS",
+        });
+    }
+    Ok(days)
 }
 
 #[cfg(test)]
@@ -126,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_database_url() {
+    fn reads_database_url_and_defaults() {
         let config = Config::from_lookup(map_lookup(&[(
             "DATABASE_URL",
             "postgres://localhost/verify",
@@ -135,6 +189,11 @@ mod tests {
         assert_eq!(config.database_url, "postgres://localhost/verify");
         assert_eq!(config.env, AppEnv::Development);
         assert_eq!(config.enclave, None);
+        assert_eq!(
+            config.verified_checks,
+            CheckKind::ALL.into_iter().collect::<BTreeSet<_>>()
+        );
+        assert_eq!(config.result_retention_days, 7);
     }
 
     #[test]
@@ -169,6 +228,42 @@ mod tests {
                 url: "http://127.0.0.1:4000".into(),
                 attestation: AttestationPolicy::Local,
             })
+        );
+    }
+
+    #[test]
+    fn verified_checks_and_retention_days_parse_and_validate() {
+        let config = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("VERIFIED_CHECKS", "national_tax, health_insurance"),
+            ("RESULT_RETENTION_DAYS", "14"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            config.verified_checks,
+            BTreeSet::from([CheckKind::NationalTax, CheckKind::HealthInsurance])
+        );
+        assert_eq!(config.result_retention_days, 14);
+
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("VERIFIED_CHECKS", "national_tax,credit_score"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "VERIFIED_CHECKS"
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("RESULT_RETENTION_DAYS", "0"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "RESULT_RETENTION_DAYS"
+            }
         );
     }
 }

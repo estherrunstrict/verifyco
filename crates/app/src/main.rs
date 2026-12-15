@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use verify::cli::bench::BenchTarget;
 use verify::config::Config;
 use verify::enclave::{EnclaveClient, HttpEnclave};
-use verify::rooms::{EngineCompute, RoomStore};
+use verify::rooms::{DispatchCompute, EngineCompute, RoomStore};
 
 #[derive(Parser)]
 #[command(name = "verify", version)]
@@ -85,8 +85,8 @@ async fn main() -> ExitCode {
         Command::Room(args) => verify::cli::room::run(&config, args).await,
         Command::Stats(args) => verify::cli::stats::run(&config, args).await,
         Command::Bench {
-            target: BenchTarget::Room { rooms },
-        } => verify::cli::room::bench(&config, rooms).await,
+            target: BenchTarget::Room { rooms, level },
+        } => verify::cli::room::bench(&config, rooms, level).await,
         Command::Engine(_) | Command::Table(_) | Command::Enclave(_) | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }
@@ -106,8 +106,6 @@ fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
         .connect_lazy(&config.database_url)
 }
 
-/// The table the pages compute with. `serve` asks for it by name, so it never falls back to the
-/// synthetic table by accident.
 fn serve_table() -> Result<PercentileTable, Box<dyn std::error::Error>> {
     let path = std::env::var_os("TABLE_PATH")
         .filter(|v| !v.is_empty())
@@ -127,13 +125,21 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         .try_init();
     let pool = pool(config)?;
     let table = serve_table()?;
-    if let Some(enclave_cfg) = &config.enclave {
-        let enclave = HttpEnclave::connect(enclave_cfg, config.env).await?;
-        tracing::info!(key_id = %enclave.verifying_key().key_id(), "enclave attested");
-    }
-    let store = RoomStore::new(pool.clone(), Arc::new(EngineCompute::new(table.clone())));
-    tokio::spawn(sweep(store));
-    let app = verify::http::app(pool, table);
+    let enclave: Option<Arc<dyn EnclaveClient>> = match &config.enclave {
+        Some(enclave_cfg) => {
+            let client = HttpEnclave::connect(enclave_cfg, config.env).await?;
+            tracing::info!(key_id = %client.verifying_key().key_id(), "enclave attested");
+            Some(Arc::new(client))
+        }
+        None => None,
+    };
+    let compute = Arc::new(DispatchCompute::new(
+        Arc::new(EngineCompute::new(table.clone())),
+        enclave.clone(),
+    ));
+    let store = RoomStore::new(pool.clone(), compute);
+    tokio::spawn(sweep(store, config.result_retention()));
+    let app = verify::http::app_with_enclave(pool, table, enclave, config.verified_checks.clone());
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");
@@ -145,18 +151,23 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-/// How often `serve` expires overdue rooms, so a room nobody opens still loses its sealed input
-/// soon after its 7 days end.
+/// How often `serve` expires overdue rooms and sweeps opened rooms past `RESULT_RETENTION_DAYS`.
 const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 
-async fn sweep(store: RoomStore) {
+async fn sweep(store: RoomStore, retention: time::Duration) {
     let mut tick = tokio::time::interval(SWEEP_EVERY);
     loop {
         tick.tick().await;
-        match store.expire_due(OffsetDateTime::now_utc()).await {
+        let now = OffsetDateTime::now_utc();
+        match store.expire_due(now).await {
             Ok(0) => {}
             Ok(expired) => tracing::info!(expired, "expired overdue rooms"),
             Err(err) => tracing::error!(error = %err, "expiring overdue rooms failed"),
+        }
+        match store.sweep_retention(now, retention).await {
+            Ok(0) => {}
+            Ok(swept) => tracing::info!(swept, "swept expired room results"),
+            Err(err) => tracing::error!(error = %err, "sweeping room results failed"),
         }
     }
 }

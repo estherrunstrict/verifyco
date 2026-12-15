@@ -6,7 +6,17 @@ pub mod repo;
 pub mod seal;
 pub mod state;
 
-pub use compute::{Compute, ComputeError, Computed, EngineCompute, InputError, PartnerInput};
-pub use repo::{Invite, RoomError, RoomId, RoomStore, RoomView, SubmitOutcome};
+pub use compute::{
+    COMBINE_TIMEOUT, CheckContext, Compute, ComputeError, Computed, DispatchCompute,
+    EnclaveCompute, EngineCompute, InputError, MAX_INPUT_BYTES, MAX_TOKEN_BYTES, Outcome,
+    PartnerInput, Submission,
+};
+pub use repo::{
+    EventRow, Invite, MAX_REFRESHES_PER_DAY, ParticipantSeat, PrivateNotice, ReportRead, RoomError,
+    RoomId, RoomStore, RoomView, SubmitOutcome, VerifiedReport,
+};
 pub use seal::{ParticipantToken, RoomKey};
-pub use state::{Partner, RoomStatus, VerificationLevel};
+pub use state::{
+    BaseLevel, HoldState, Partner, PartnerHold, RoomStatus, VerificationLevel, check_kind_label,
+    check_kind_str, parse_check_kind,
+};

@@ -3,14 +3,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use enclave::{BoxFuture, Disclosures};
 use engine::{PercentileTable, private_result, shared_report};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use verify::rooms::{
-    Compute, ComputeError, Computed, EngineCompute, Invite, Partner, PartnerInput, RoomError,
-    RoomKey, RoomStatus, RoomStore, VerificationLevel,
+    CheckContext, Compute, ComputeError, EngineCompute, Invite, Outcome, Partner, PartnerInput,
+    RoomError, RoomKey, RoomStatus, RoomStore, Submission, VerificationLevel,
 };
 
 /// The real engine over the synthetic table, counting its calls, or failing every compute.
@@ -21,16 +22,25 @@ struct Counting {
 }
 
 impl Compute for Counting {
-    fn check(&self, input: &PartnerInput) -> Result<(), ComputeError> {
-        self.engine.check(input)
+    fn check(
+        &self,
+        submission: &Submission,
+        ctx: &CheckContext,
+    ) -> Result<VerificationLevel, ComputeError> {
+        self.engine.check(submission, ctx)
     }
 
-    fn compute(&self, a: &PartnerInput, b: &PartnerInput) -> Result<Computed, ComputeError> {
+    fn compute<'a>(
+        &'a self,
+        a: &'a Submission,
+        b: &'a Submission,
+        disclosures: Disclosures,
+    ) -> BoxFuture<'a, Result<Outcome, ComputeError>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.fail {
-            return Err(ComputeError::Other("refused by the test"));
+            return Box::pin(async { Err(ComputeError::Other("refused by the test")) });
         }
-        self.engine.compute(a, b)
+        self.engine.compute(a, b, disclosures)
     }
 }
 
@@ -104,15 +114,9 @@ async fn submit(
         Partner::A => &invite.token_a,
         Partner::B => &invite.token_b,
     };
+    let submission = Submission::self_typed(level(), input(partner.as_str()));
     store
-        .submit(
-            invite.room_id,
-            partner,
-            token,
-            key,
-            level(),
-            &input(partner.as_str()),
-        )
+        .submit(invite.room_id, partner, token, key, &submission)
         .await
 }
 
@@ -341,8 +345,9 @@ async fn a_token_only_works_for_its_own_room_and_partner() {
         (other.room_id, Partner::A, &invite.token_a),
     ];
     for (room, partner, token) in cases {
+        let submission = Submission::self_typed(level(), input("a"));
         let err = store
-            .submit(room, partner, token, &invite.key, level(), &input("a"))
+            .submit(room, partner, token, &invite.key, &submission)
             .await
             .unwrap_err();
         assert!(matches!(err, RoomError::UnknownToken), "{err:?}");
@@ -440,14 +445,14 @@ async fn an_input_the_table_cannot_place_is_refused_before_it_is_sealed() {
     let mut a = couple()["a"].clone();
     a["birth_year"] = json!(1901);
     let outside = PartnerInput::from_json(a).unwrap();
+    let submission = Submission::self_typed(level(), outside);
     let err = store
         .submit(
             invite.room_id,
             Partner::A,
             &invite.token_a,
             &invite.key,
-            level(),
-            &outside,
+            &submission,
         )
         .await
         .unwrap_err();

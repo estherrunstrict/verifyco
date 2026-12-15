@@ -1308,6 +1308,7 @@ async fn auth_start(
         partner: seat.partner.to_enclave(),
         level,
         room_expires_at,
+        room_anchor_at: None,
     };
     let return_url = format!("{app_origin}/r/{}/return", token.to_hex());
     let opened = match enclave

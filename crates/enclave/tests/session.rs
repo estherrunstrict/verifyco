@@ -5,8 +5,8 @@ use std::time::Duration;
 use enclave::{
     Answers, AuthMethod, BirthDate, Carrier, CheckKind, Clock, DEFAULT_SESSION_TTL_SECS,
     DisclosureChoice, EnclaveKeys, FakeProvider, Identity, KeyRing, Partner, ProviderError, RoomId,
-    Secret, SessionError, SessionId, SessionLimits, SessionSpec, SessionStore, UnixSeconds,
-    VerifiedLevel,
+    Secret, SessionError, SessionId, SessionLimits, SessionPhase, SessionSpec, SessionStore,
+    UnixSeconds, VerifiedLevel, combine,
 };
 use engine::{AllowanceToParents, NetAssets, OtherTransfers, PercentileTable, RentByTransfer};
 
@@ -64,7 +64,22 @@ fn spec(partner: Partner, level: VerifiedLevel) -> SessionSpec {
         partner,
         level,
         room_expires_at: UnixSeconds(START_TS + 7 * 86_400),
+        room_anchor_at: None,
     }
+}
+
+async fn wait_for_finishing(store: &SessionStore, sid: &SessionId) {
+    for _ in 0..1_000 {
+        if matches!(
+            store.inspect(sid).map(|s| s.phase),
+            Ok(SessionPhase::Finishing)
+        ) {
+            return;
+        }
+        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("session did not enter Finishing phase");
 }
 
 #[tokio::test]
@@ -216,7 +231,7 @@ async fn finish_rejects_session_that_expires_while_awaiting_approval() {
     let sid_task = sid.clone();
     let task = tokio::spawn(async move { store_task.finish(&sid_task).await });
 
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    wait_for_finishing(&store, &sid).await;
     clock.advance(61);
     assert!(provider.approve(&handle));
 
@@ -250,7 +265,7 @@ async fn concurrent_second_finish_is_rejected_while_first_waits() {
     let sid_first = sid.clone();
     let first = tokio::spawn(async move { store_first.finish(&sid_first).await });
 
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    wait_for_finishing(&store, &sid).await;
     assert_eq!(
         store.finish(&sid).await.unwrap_err(),
         SessionError::AlreadyFinished
@@ -516,7 +531,7 @@ async fn evict_expired_drops_abandoned_sessions_below_capacity() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn abandoned_background_fetch_stops_at_session_expiry() {
     let provider = Arc::new(FakeProvider::new().with_timeout(Duration::from_secs(3600)));
     let clock = TestClock::new(START_TS);
@@ -547,4 +562,213 @@ async fn abandoned_background_fetch_stops_at_session_expiry() {
     clock.set(expires_at.0);
     assert_eq!(store.evict_expired(), 1);
     assert_eq!(store.active_count(), 0);
+}
+
+#[tokio::test]
+async fn start_auth_failure_reverts_session_to_open_for_retry() {
+    let provider = Arc::new(FakeProvider::new());
+    let clock = TestClock::new(START_TS);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionStore::DEFAULT_LIMITS,
+        clock,
+    );
+
+    let (sid, _) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    let err = store
+        .start_auth(&sid, identity("unknown-typo"), AuthMethod::Kakao)
+        .await
+        .unwrap_err();
+    assert_eq!(err, SessionError::Provider(ProviderError::NotFound));
+    assert_eq!(store.active_count(), 1);
+    assert_eq!(store.inspect(&sid).unwrap().phase, SessionPhase::Open);
+
+    let handle = store
+        .start_auth(&sid, identity("steady"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle));
+}
+
+#[tokio::test]
+async fn ready_to_mint_preview_recomputes_deterministically_after_finish() {
+    let provider = Arc::new(FakeProvider::new());
+    let clock = TestClock::new(START_TS);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionStore::DEFAULT_LIMITS,
+        clock,
+    );
+
+    let (sid, _) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    assert_eq!(store.preview(&sid).unwrap_err(), SessionError::InvalidState);
+
+    let handle = store
+        .start_auth(&sid, identity("steady"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle));
+    store
+        .set_answers(&sid, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    let finished = store.finish(&sid).await.unwrap();
+    let replayed = store.preview(&sid).unwrap();
+    assert_eq!(replayed, finished);
+}
+
+#[tokio::test]
+async fn room_anchor_at_pins_tax_years_across_june_1_cutover() {
+    let y2022_persona = serde_json::json!({
+        "name": "김과거(가상)",
+        "approval": "approve",
+        "birth_year": 1994,
+        "sex": "female",
+        "years": [
+            {
+                "year": 2022,
+                "income": { "income": 45000000, "decided_tax": 1700000 },
+                "card_and_cash": 16000000,
+                "health_paid": 1500000
+            },
+            {
+                "year": 2023,
+                "income": { "income": 47000000, "decided_tax": 1850000 },
+                "card_and_cash": 16800000,
+                "health_paid": 1620000
+            },
+            {
+                "year": 2024,
+                "income": { "income": 48900000, "decided_tax": 2050000 },
+                "card_and_cash": 17900000,
+                "health_paid": 1733000
+            }
+        ],
+        "arrears": {
+            "national_tax": false,
+            "local_tax": false,
+            "health_premium": false
+        }
+    })
+    .to_string();
+    let provider = Arc::new(
+        FakeProvider::new()
+            .with_persona("y2022", &y2022_persona)
+            .unwrap(),
+    );
+    let may_31_kst = 1_780_236_000_i64;
+    let june_1_kst = may_31_kst + 7_200;
+    assert_eq!(
+        enclave::CivilDate::from_unix_korea(may_31_kst),
+        enclave::CivilDate::new(2026, 5, 31).unwrap()
+    );
+    assert_eq!(
+        enclave::CivilDate::from_unix_korea(june_1_kst),
+        enclave::CivilDate::new(2026, 6, 1).unwrap()
+    );
+
+    let clock = TestClock::new(may_31_kst);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionStore::DEFAULT_LIMITS,
+        clock.clone(),
+    );
+    let ring = KeyRing::single(EnclaveKeys::ephemeral());
+    let room_id = RoomId::generate();
+    let room_expires_at = UnixSeconds(may_31_kst + 7 * 86_400);
+    let level = VerifiedLevel::all_checks();
+
+    let (sid_a, _) = store
+        .create(SessionSpec {
+            room_id,
+            partner: Partner::A,
+            level: level.clone(),
+            room_expires_at,
+            room_anchor_at: Some(UnixSeconds(may_31_kst)),
+        })
+        .unwrap();
+    let handle_a = store
+        .start_auth(&sid_a, identity("y2022"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_a));
+    store
+        .set_answers(&sid_a, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    let preview_a = store.finish(&sid_a).await.unwrap();
+    assert_eq!(preview_a.years_used, 3);
+    let (tok_a, _) = store.issue_token(&sid_a, ring.active()).unwrap();
+
+    clock.set(june_1_kst);
+    let (sid_unpinned, _) = store
+        .create(SessionSpec {
+            room_id,
+            partner: Partner::B,
+            level: level.clone(),
+            room_expires_at,
+            room_anchor_at: None,
+        })
+        .unwrap();
+    let handle_unpinned = store
+        .start_auth(&sid_unpinned, identity("rising"), AuthMethod::Pass)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_unpinned));
+    store
+        .set_answers(&sid_unpinned, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    store.finish(&sid_unpinned).await.unwrap();
+    let (tok_unpinned, _) = store.issue_token(&sid_unpinned, ring.active()).unwrap();
+    assert_eq!(
+        combine(
+            &ring,
+            &table(),
+            &tok_a,
+            &tok_unpinned,
+            enclave::Disclosures::NONE,
+            86_400,
+            clock.now(),
+        )
+        .unwrap_err(),
+        enclave::CombineError::YearsSpan
+    );
+
+    let (sid_b, _) = store
+        .create(SessionSpec {
+            room_id,
+            partner: Partner::B,
+            level,
+            room_expires_at,
+            room_anchor_at: Some(UnixSeconds(may_31_kst)),
+        })
+        .unwrap();
+    let handle_b = store
+        .start_auth(&sid_b, identity("rising"), AuthMethod::Pass)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle_b));
+    store
+        .set_answers(&sid_b, ANSWERS, NetAssets::new(150_000_000).unwrap())
+        .unwrap();
+    let preview_b = store.finish(&sid_b).await.unwrap();
+    assert_eq!(preview_b.years_used, 2);
+    let (tok_b, _) = store.issue_token(&sid_b, ring.active()).unwrap();
+
+    let combined = combine(
+        &ring,
+        &table(),
+        &tok_a,
+        &tok_b,
+        enclave::Disclosures::NONE,
+        86_400,
+        clock.now(),
+    )
+    .unwrap();
+    assert!(!combined.held);
 }

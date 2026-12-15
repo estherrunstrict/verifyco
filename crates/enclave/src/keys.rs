@@ -1,12 +1,14 @@
 use std::fmt;
 use std::fmt::Write;
 
+use aes_gcm::Aes256Gcm;
+use aes_gcm::aead::KeyInit;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::token::UnixSeconds;
 
@@ -83,10 +85,12 @@ impl fmt::Display for KeyError {
 impl std::error::Error for KeyError {}
 
 /// Signing (Ed25519) and sealing (AES-256-GCM) keypair. Both keys zeroize on drop.
+#[derive(ZeroizeOnDrop)]
 pub struct EnclaveKeys {
+    #[zeroize(skip)]
     key_id: KeyId,
     signing: SigningKey,
-    sealing: Zeroizing<[u8; 32]>,
+    cipher: Aes256Gcm,
 }
 
 impl fmt::Debug for EnclaveKeys {
@@ -109,10 +113,11 @@ impl EnclaveKeys {
     pub fn from_seeds(signing: Zeroizing<[u8; 32]>, sealing: Zeroizing<[u8; 32]>) -> Self {
         let signing_key = SigningKey::from_bytes(&signing);
         let key_id = KeyId::from_verifying_key(&signing_key.verifying_key());
+        let cipher = Aes256Gcm::new((&*sealing).into());
         Self {
             key_id,
             signing: signing_key,
-            sealing,
+            cipher,
         }
     }
 
@@ -175,8 +180,8 @@ impl EnclaveKeys {
         self.signing.sign(msg).to_bytes()
     }
 
-    pub(crate) fn sealing_key(&self) -> &[u8; 32] {
-        &self.sealing
+    pub(crate) fn cipher(&self) -> &Aes256Gcm {
+        &self.cipher
     }
 }
 
@@ -443,4 +448,17 @@ pub(crate) fn decode_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
         *slot = u8::from_str_radix(text, 16).ok()?;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enclave_keys_implement_zeroize_on_drop() {
+        fn assert_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+        assert_zeroize_on_drop::<Aes256Gcm>();
+        assert_zeroize_on_drop::<SigningKey>();
+        assert_zeroize_on_drop::<EnclaveKeys>();
+    }
 }

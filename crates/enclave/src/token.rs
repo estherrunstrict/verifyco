@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aes_gcm::Aes256Gcm;
-use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::aead::{Aead, Payload};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::Signature;
@@ -336,6 +335,12 @@ struct PartnerBodyWire {
     disclosure: DisclosureChoice,
 }
 
+#[derive(Serialize)]
+struct PartnerBodyRef<'a> {
+    input: &'a VerifiedInput,
+    disclosure: DisclosureChoice,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PartnerEnvelopeWire {
@@ -399,8 +404,8 @@ impl PartnerToken {
         }
 
         let h_bytes = serde_json::to_vec(header).map_err(|_| TokenError::Malformed)?;
-        let body = PartnerBodyWire {
-            input: input.as_verified().clone(),
+        let body = PartnerBodyRef {
+            input: input.as_verified(),
             disclosure,
         };
         let plaintext =
@@ -408,7 +413,8 @@ impl PartnerToken {
         let mut nonce = [0u8; NONCE_BYTES];
         rand::fill(&mut nonce);
         let aad = build_partner_aad(keys.key_id(), &h_bytes);
-        let ciphertext = Aes256Gcm::new(keys.sealing_key().into())
+        let ciphertext = keys
+            .cipher()
             .encrypt(
                 &nonce.into(),
                 Payload {
@@ -481,7 +487,7 @@ impl PartnerToken {
             .map_err(|_| TokenError::InvalidSignature)?;
         let aad = build_partner_aad(decoded.kid, &decoded.h_bytes);
         let plaintext = Zeroizing::new(
-            Aes256Gcm::new(keys.sealing_key().into())
+            keys.cipher()
                 .decrypt(
                     &decoded.nonce.into(),
                     Payload {
@@ -526,19 +532,11 @@ impl PartnerToken {
         let h_bytes = URL_SAFE_NO_PAD
             .decode(wire.h.as_bytes())
             .map_err(|_| TokenError::Malformed)?;
-        let nonce: [u8; NONCE_BYTES] = URL_SAFE_NO_PAD
-            .decode(wire.n.as_bytes())
-            .map_err(|_| TokenError::Malformed)?
-            .try_into()
-            .map_err(|_| TokenError::Malformed)?;
+        let nonce = decode_nonce(&wire.n)?;
         let c_bytes = URL_SAFE_NO_PAD
             .decode(wire.c.as_bytes())
             .map_err(|_| TokenError::Malformed)?;
-        let sig_bytes: [u8; 64] = URL_SAFE_NO_PAD
-            .decode(wire.s.as_bytes())
-            .map_err(|_| TokenError::Malformed)?
-            .try_into()
-            .map_err(|_| TokenError::Malformed)?;
+        let sig_bytes = decode_signature(&wire.s)?;
         Ok(DecodedPartnerEnvelope {
             kid: wire.kid,
             h_bytes,
@@ -685,11 +683,7 @@ impl ReportToken {
         let p_bytes = URL_SAFE_NO_PAD
             .decode(wire.p.as_bytes())
             .map_err(|_| TokenError::Malformed)?;
-        let sig_bytes: [u8; 64] = URL_SAFE_NO_PAD
-            .decode(wire.s.as_bytes())
-            .map_err(|_| TokenError::Malformed)?
-            .try_into()
-            .map_err(|_| TokenError::Malformed)?;
+        let sig_bytes = decode_signature(&wire.s)?;
         Ok(DecodedReportEnvelope {
             kid: wire.kid,
             p_bytes,
@@ -735,6 +729,42 @@ impl fmt::Display for TokenError {
 }
 
 impl std::error::Error for TokenError {}
+
+fn decode_nonce(encoded: &str) -> Result<[u8; NONCE_BYTES], TokenError> {
+    if encoded.len() != 16 {
+        return Err(TokenError::Malformed);
+    }
+    let mut buf = [0u8; NONCE_BYTES];
+    let n = URL_SAFE_NO_PAD
+        .decode_slice(encoded.as_bytes(), &mut buf)
+        .map_err(|_| TokenError::Malformed)?;
+    if n != NONCE_BYTES {
+        return Err(TokenError::Malformed);
+    }
+    Ok(buf)
+}
+
+fn decode_signature(encoded: &str) -> Result<[u8; 64], TokenError> {
+    if encoded.len() != 86 {
+        return Err(TokenError::Malformed);
+    }
+    let mut buf = [0u8; 66];
+    let n = URL_SAFE_NO_PAD
+        .decode_slice(encoded.as_bytes(), &mut buf)
+        .map_err(|_| TokenError::Malformed)?;
+    if n != 64 {
+        return Err(TokenError::Malformed);
+    }
+    Ok(buf[..64].try_into().expect("64 bytes checked"))
+}
+
+pub(crate) fn scrub_coarse_input(input: CoarseInput) {
+    let mut years: Vec<YearFigures> = input.0.years.into();
+    if let Ok(blank) = YearFigures::new(1900, 0, 0) {
+        years.fill(blank);
+        std::hint::black_box(&mut years);
+    }
+}
 
 fn build_partner_aad(kid: KeyId, h_bytes: &[u8]) -> Vec<u8> {
     let mut aad = Vec::with_capacity(PARTNER_AAD_DOMAIN.len() + 8 + 4 + h_bytes.len());

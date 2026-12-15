@@ -287,6 +287,7 @@ async fn http_enclave_pins_key_and_runs_session_combine_and_refresh() {
             partner: Partner::A,
             level: VerifiedLevel::all_checks(),
             room_expires_at: UnixSeconds(now.0 + 7 * 86_400),
+            room_anchor_at: None,
         })
         .await
         .unwrap();

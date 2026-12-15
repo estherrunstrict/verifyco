@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use askama::Template;
 use enclave::{
@@ -9,28 +10,57 @@ use enclave::{
     TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
 };
 use engine::{NetAssets, PercentileTable};
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode, header};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::dev;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
+const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_WEB_SESSIONS: usize = 4_096;
+const WEB_META_GRACE_SECS: i64 = 3_600;
 const DEFAULT_APPROVALS_PER_PERSON: u8 = 2;
 
 const HTML_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; \
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
     frame-ancestors 'none'";
 
-#[derive(Clone)]
+const HSTS: &str = "max-age=31536000; includeSubDomains";
+
+fn encode_check(kind: CheckKind) -> u8 {
+    match kind {
+        CheckKind::NationalTax => 1,
+        CheckKind::LocalTax => 2,
+        CheckKind::HealthInsurance => 3,
+    }
+}
+
+fn decode_check(code: u8) -> Option<CheckKind> {
+    match code {
+        1 => Some(CheckKind::NationalTax),
+        2 => Some(CheckKind::LocalTax),
+        3 => Some(CheckKind::HealthInsurance),
+        _ => None,
+    }
+}
+
+#[derive(Zeroize, ZeroizeOnDrop)]
 struct WebMeta {
     return_url: Option<String>,
     approvals_per_person: u8,
     handle: Option<String>,
-    failed_checks: Vec<CheckKind>,
+    failed_checks: Vec<u8>,
+    #[zeroize(skip)]
     expires_at: UnixSeconds,
+}
+
+struct WebPageMeta {
+    approvals_per_person: u8,
+    handle: Option<String>,
+    failed_checks: Vec<CheckKind>,
 }
 
 #[derive(Default)]
@@ -43,14 +73,33 @@ impl WebSessions {
         Self::default()
     }
 
-    fn insert(&self, id: SessionId, meta: WebMeta) {
+    fn insert(&self, id: SessionId, meta: WebMeta, now: UnixSeconds) {
         let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.len() >= MAX_WEB_SESSIONS {
+            guard.retain(|_, existing| now < existing.expires_at);
+            if guard.len() >= MAX_WEB_SESSIONS
+                && let Some(oldest) = guard
+                    .iter()
+                    .min_by_key(|(_, existing)| existing.expires_at)
+                    .map(|(key, _)| key.clone())
+            {
+                guard.remove(&oldest);
+            }
+        }
         guard.insert(id, meta);
     }
 
-    fn get(&self, id: &SessionId) -> Option<WebMeta> {
+    fn page_meta(&self, id: &SessionId) -> Option<WebPageMeta> {
         let guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.get(id).cloned()
+        guard.get(id).map(|meta| WebPageMeta {
+            approvals_per_person: meta.approvals_per_person,
+            handle: meta.handle.clone(),
+            failed_checks: meta
+                .failed_checks
+                .iter()
+                .filter_map(|&code| decode_check(code))
+                .collect(),
+        })
     }
 
     fn set_handle(&self, id: &SessionId, handle: String) {
@@ -60,16 +109,21 @@ impl WebSessions {
         }
     }
 
-    fn set_failed_checks(&self, id: &SessionId, failed_checks: Vec<CheckKind>) {
+    fn set_failed_checks(&self, id: &SessionId, failed_checks: &[CheckKind]) {
         let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(meta) = guard.get_mut(id) {
-            meta.failed_checks = failed_checks;
+            meta.failed_checks = failed_checks.iter().copied().map(encode_check).collect();
         }
+    }
+
+    fn get_return_url(&self, id: &SessionId) -> Option<String> {
+        let guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get(id).and_then(|m| m.return_url.clone())
     }
 
     fn take_return_url(&self, id: &SessionId) -> Option<String> {
         let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.remove(id).and_then(|m| m.return_url)
+        guard.remove(id).and_then(|m| m.return_url.clone())
     }
 
     pub fn evict_expired(&self, now: UnixSeconds) {
@@ -107,6 +161,7 @@ struct ApprovePage {
 struct QuestionsPage {
     session_id: String,
     checks_json: String,
+    ready: bool,
 }
 
 #[derive(Template)]
@@ -138,6 +193,8 @@ struct CreateSessionRequest {
     partner: Partner,
     level: VerifiedLevel,
     room_expires_at: UnixSeconds,
+    #[serde(default)]
+    room_anchor_at: Option<UnixSeconds>,
     #[serde(default)]
     return_url: Option<String>,
     #[serde(default)]
@@ -217,36 +274,41 @@ pub async fn route(
     state: Arc<EnclaveState>,
     req: Request<Incoming>,
 ) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
+    let hsts = state
+        .app_origin
+        .as_deref()
+        .is_some_and(|origin| origin.starts_with("https://"));
     let response = dispatch(state, req).await;
-    Ok(with_security_headers(response))
+    Ok(with_security_headers(response, hsts))
 }
 
 async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<Full<Bytes>> {
-    let method = req.method().clone();
-    let path = req.uri().path().to_owned();
-    let query = req.uri().query().map(str::to_owned);
-    let headers = req.headers().clone();
+    let (parts, body) = req.into_parts();
+    let method = &parts.method;
+    let path = parts.uri.path();
+    let query = parts.uri.query();
+    let headers = &parts.headers;
 
-    if method == Method::GET && path == "/v1/health" {
+    if *method == Method::GET && path == "/v1/health" {
         return json_static(StatusCode::OK, r#"{"status":"ok"}"#);
     }
 
-    if method == Method::GET && path == "/static/auth.js" {
+    if *method == Method::GET && path == "/static/auth.js" {
         return static_asset(
             include_bytes!("../static/auth.js"),
             "text/javascript; charset=utf-8",
         );
     }
 
-    if method == Method::GET && path == "/static/auth.css" {
+    if *method == Method::GET && path == "/static/auth.css" {
         return static_asset(
             include_bytes!("../static/auth.css"),
             "text/css; charset=utf-8",
         );
     }
 
-    if method == Method::GET && path == "/v1/attestation" {
-        let Some(nonce_hex) = query.as_deref().and_then(|q| query_param(q, "nonce")) else {
+    if *method == Method::GET && path == "/v1/attestation" {
+        let Some(nonce_hex) = query.and_then(|q| query_param(q, "nonce")) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_nonce");
         };
         let Some(nonce) = AttestationNonce::parse_hex(nonce_hex) else {
@@ -256,50 +318,66 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         return json_reply(StatusCode::OK, &doc);
     }
 
-    if method == Method::GET
+    if *method == Method::GET
         && let Some(rest) = path.strip_prefix("/s/")
     {
         return handle_page(&state, rest);
     }
 
-    if method == Method::GET
+    if *method == Method::GET
         && let Some(rest) = path.strip_prefix("/v1/sessions/")
-        && let Some(id_hex) = rest.strip_suffix("/status")
     {
-        let Some(sid) = SessionId::parse_hex(id_hex) else {
-            return error_reply(StatusCode::NOT_FOUND, "session_not_found");
-        };
-        return match state.sessions.poll_auth(&sid) {
-            Ok(AuthPoll::Pending) => json_reply(
-                StatusCode::OK,
-                &StatusResponse {
-                    state: "pending",
-                    reason: None,
-                    return_url: None,
-                },
-            ),
-            Ok(AuthPoll::Approved) => json_reply(
-                StatusCode::OK,
-                &StatusResponse {
-                    state: "approved",
-                    reason: None,
-                    return_url: None,
-                },
-            ),
-            Err(err) => {
-                let return_url = is_terminal_error(err)
-                    .then(|| state.web_sessions.take_return_url(&sid))
-                    .flatten();
-                json_reply(
+        if let Some(id_hex) = rest.strip_suffix("/status") {
+            let Some(sid) = SessionId::parse_hex(id_hex) else {
+                return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+            };
+            return match state.sessions.poll_auth(&sid) {
+                Ok(AuthPoll::Pending) => json_reply(
                     StatusCode::OK,
                     &StatusResponse {
-                        state: "failed",
-                        reason: Some(session_error_reason(err)),
-                        return_url,
+                        state: "pending",
+                        reason: None,
+                        return_url: None,
                     },
-                )
-            }
-        };
+                ),
+                Ok(AuthPoll::Approved) => json_reply(
+                    StatusCode::OK,
+                    &StatusResponse {
+                        state: "approved",
+                        reason: None,
+                        return_url: None,
+                    },
+                ),
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
+                    json_reply(
+                        StatusCode::OK,
+                        &StatusResponse {
+                            state: "failed",
+                            reason: Some(session_error_reason(err)),
+                            return_url,
+                        },
+                    )
+                }
+            };
+        }
+
+        if let Some(id_hex) = rest.strip_suffix("/preview") {
+            let Some(sid) = SessionId::parse_hex(id_hex) else {
+                return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+            };
+            return match state.sessions.preview(&sid) {
+                Ok(preview) => json_reply(StatusCode::OK, &preview),
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
+                    session_error_reply(err, return_url)
+                }
+            };
+        }
     }
 
     if let Some(rest) = path.strip_prefix("/dev/") {
@@ -312,26 +390,18 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         if handle.contains('/') {
             return error_reply(StatusCode::NOT_FOUND, "not_found");
         }
-        let body = match read_body(req).await {
+        let body = match read_body(body).await {
             Ok(b) => b,
             Err(resp) => return resp,
         };
-        return dev::handle(
-            fake,
-            &method,
-            action,
-            handle,
-            query.as_deref(),
-            &headers,
-            &body,
-        );
+        return dev::handle(fake, method, action, handle, query, headers, &body);
     }
 
-    if method != Method::POST {
+    if *method != Method::POST {
         return error_reply(StatusCode::NOT_FOUND, "not_found");
     }
 
-    let body = match read_body(req).await {
+    let body = match read_body(body).await {
         Ok(b) => b,
         Err(resp) => return resp,
     };
@@ -356,9 +426,13 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             partner: req.partner,
             level: req.level,
             room_expires_at: req.room_expires_at,
+            room_anchor_at: req.room_anchor_at,
         };
         return match state.sessions.create(spec) {
             Ok((session_id, expires_at)) => {
+                let retain_until = expires_at
+                    .checked_add_secs(WEB_META_GRACE_SECS)
+                    .unwrap_or(expires_at);
                 state.web_sessions.insert(
                     session_id.clone(),
                     WebMeta {
@@ -366,8 +440,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                         approvals_per_person,
                         handle: None,
                         failed_checks: Vec::new(),
-                        expires_at,
+                        expires_at: retain_until,
                     },
+                    now,
                 );
                 json_reply(
                     StatusCode::CREATED,
@@ -436,9 +511,10 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                         json_reply(StatusCode::OK, &AuthResponse { handle: handle_str })
                     }
                     Err(err) => {
-                        let return_url = is_terminal_error(err)
-                            .then(|| state.web_sessions.take_return_url(&sid))
-                            .flatten();
+                        let return_url = (!matches!(err, SessionError::Provider(_))
+                            && is_terminal_error(err))
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
                         session_error_reply(err, return_url)
                     }
                 }
@@ -455,7 +531,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
-                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .then(|| state.web_sessions.get_return_url(&sid))
                             .flatten();
                         session_error_reply(err, return_url)
                     }
@@ -466,16 +542,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 match state.sessions.finish(&sid).await {
                     Ok(preview) => {
                         if preview.requires_disclosure {
-                            state.web_sessions.set_failed_checks(
-                                &sid,
-                                preview.private_result.failed_checks.clone(),
-                            );
+                            state
+                                .web_sessions
+                                .set_failed_checks(&sid, &preview.private_result.failed_checks);
                         }
                         json_reply(StatusCode::OK, &preview)
                     }
                     Err(err) => {
                         let return_url = is_terminal_error(err)
-                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .then(|| state.web_sessions.get_return_url(&sid))
                             .flatten();
                         session_error_reply(err, return_url)
                     }
@@ -490,7 +565,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
-                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .then(|| state.web_sessions.get_return_url(&sid))
                             .flatten();
                         session_error_reply(err, return_url)
                     }
@@ -510,7 +585,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 }
                 Err(err) => {
                     let return_url = is_terminal_error(err)
-                        .then(|| state.web_sessions.take_return_url(&sid))
+                        .then(|| state.web_sessions.get_return_url(&sid))
                         .flatten();
                     session_error_reply(err, return_url)
                 }
@@ -533,15 +608,25 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
     };
     let snapshot = match state.sessions.inspect(&sid) {
         Ok(snap) => snap,
-        Err(SessionError::Expired | SessionError::RoomExpired) => {
-            if let Some(url) = state.web_sessions.take_return_url(&sid) {
-                return redirect(&format!("{url}?e=session_expired"));
+        Err(err @ (SessionError::Expired | SessionError::RoomExpired | SessionError::NotFound)) => {
+            if let Some(url) = state.web_sessions.get_return_url(&sid) {
+                let reason = if matches!(err, SessionError::NotFound) {
+                    "session_expired"
+                } else {
+                    session_error_reason(err)
+                };
+                return redirect(&format!("{url}?e={reason}"));
             }
-            return session_ended_page(StatusCode::GONE);
+            let status = if matches!(err, SessionError::NotFound) {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::GONE
+            };
+            return session_ended_page(status);
         }
         Err(_) => return session_ended_page(StatusCode::NOT_FOUND),
     };
-    let meta = state.web_sessions.get(&sid);
+    let meta = state.web_sessions.page_meta(&sid);
     let sid_hex = sid.to_hex();
     let has_failed_checks = meta.as_ref().is_some_and(|m| !m.failed_checks.is_empty());
 
@@ -590,11 +675,11 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
                 match state.sessions.poll_auth(&sid) {
-                    Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level),
+                    Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level, false),
                     Ok(AuthPoll::Pending) => redirect(&format!("/s/{sid_hex}/approve")),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
-                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .then(|| state.web_sessions.get_return_url(&sid))
                             .flatten();
                         if let Some(url) = return_url {
                             return redirect(&format!("{url}?e={}", session_error_reason(err)));
@@ -607,9 +692,10 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
             SessionPhase::ReadyToMint if has_failed_checks => {
                 redirect(&format!("/s/{sid_hex}/notice"))
             }
-            SessionPhase::Collecting { approved: true }
-            | SessionPhase::Finishing
-            | SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level),
+            SessionPhase::Collecting { approved: true } | SessionPhase::Finishing => {
+                render_questions(sid_hex, &snapshot.level, false)
+            }
+            SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level, true),
         },
         Some("notice") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
@@ -638,7 +724,11 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
     }
 }
 
-fn render_questions(session_id: String, level: &VerifiedLevel) -> Response<Full<Bytes>> {
+fn render_questions(
+    session_id: String,
+    level: &VerifiedLevel,
+    ready: bool,
+) -> Response<Full<Bytes>> {
     let items: Vec<CheckItem> = CheckKind::ALL
         .into_iter()
         .filter(|k| level.checks.contains(k))
@@ -651,6 +741,7 @@ fn render_questions(session_id: String, level: &VerifiedLevel) -> Response<Full<
     render_template(QuestionsPage {
         session_id,
         checks_json,
+        ready,
     })
 }
 
@@ -820,14 +911,37 @@ fn static_asset(bytes: &'static [u8], content_type: &'static str) -> Response<Fu
         .expect("valid asset")
 }
 
-async fn read_body(req: Request<Incoming>) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
-    let limited = Limited::new(req.into_body(), MAX_BODY_BYTES);
-    match limited.collect().await {
-        Ok(collected) => Ok(Zeroizing::new(collected.to_bytes().to_vec())),
-        Err(_) => Err(error_reply(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload_too_large",
-        )),
+async fn read_body(body: Incoming) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
+    let mut limited = Limited::new(body, MAX_BODY_BYTES);
+    let mut buf = Zeroizing::new(Vec::new());
+    let fut = async {
+        while let Some(frame_res) = limited.frame().await {
+            let frame = match frame_res {
+                Ok(frame) => frame,
+                Err(err) if err.is::<LengthLimitError>() => {
+                    return Err(error_reply(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "payload_too_large",
+                    ));
+                }
+                Err(_) => return Err(error_reply(StatusCode::BAD_REQUEST, "invalid_request")),
+            };
+            if let Some(data) = frame.data_ref() {
+                if buf.len() + data.len() > MAX_BODY_BYTES {
+                    return Err(error_reply(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "payload_too_large",
+                    ));
+                }
+                buf.extend_from_slice(data);
+            }
+        }
+        Ok(())
+    };
+    match tokio::time::timeout(BODY_READ_TIMEOUT, fut).await {
+        Ok(Ok(())) => Ok(buf),
+        Ok(Err(resp)) => Err(resp),
+        Err(_) => Err(error_reply(StatusCode::REQUEST_TIMEOUT, "request_timeout")),
     }
 }
 
@@ -933,7 +1047,7 @@ fn error_reply(status: StatusCode, code: &'static str) -> Response<Full<Bytes>> 
         .expect("valid response")
 }
 
-fn with_security_headers(mut response: Response<Full<Bytes>>) -> Response<Full<Bytes>> {
+fn with_security_headers(mut response: Response<Full<Bytes>>, hsts: bool) -> Response<Full<Bytes>> {
     let headers = response.headers_mut();
     headers
         .entry(header::CACHE_CONTROL)
@@ -954,6 +1068,12 @@ fn with_security_headers(mut response: Response<Full<Bytes>>) -> Response<Full<B
         header::CONTENT_SECURITY_POLICY,
         header::HeaderValue::from_static(HTML_CSP),
     );
+    if hsts {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            header::HeaderValue::from_static(HSTS),
+        );
+    }
     response
 }
 
@@ -1036,6 +1156,7 @@ mod tests {
                 label: "국세 체납",
             }])
             .unwrap(),
+            ready: false,
         }
         .render()
         .unwrap();
@@ -1202,15 +1323,27 @@ mod tests {
 
     #[test]
     fn with_security_headers_sets_csp_on_json_and_static_responses() {
-        let json_resp = with_security_headers(json_static(StatusCode::OK, r#"{"status":"ok"}"#));
+        let json_resp =
+            with_security_headers(json_static(StatusCode::OK, r#"{"status":"ok"}"#), false);
         assert_eq!(
             json_resp.headers().get(header::CONTENT_SECURITY_POLICY),
             Some(&header::HeaderValue::from_static(HTML_CSP))
         );
-        let asset_resp = with_security_headers(static_asset(b"body{}", "text/css; charset=utf-8"));
+        assert!(
+            json_resp
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .is_none()
+        );
+        let asset_resp =
+            with_security_headers(static_asset(b"body{}", "text/css; charset=utf-8"), true);
         assert_eq!(
             asset_resp.headers().get(header::CONTENT_SECURITY_POLICY),
             Some(&header::HeaderValue::from_static(HTML_CSP))
+        );
+        assert_eq!(
+            asset_resp.headers().get(header::STRICT_TRANSPORT_SECURITY),
+            Some(&header::HeaderValue::from_static(HSTS))
         );
     }
 
@@ -1361,6 +1494,7 @@ mod tests {
                 partner: Partner::A,
                 level: VerifiedLevel::all_checks(),
                 room_expires_at: UnixSeconds(now.0 + 3600),
+                room_anchor_at: None,
             })
             .unwrap();
         state.web_sessions.insert(
@@ -1372,6 +1506,7 @@ mod tests {
                 failed_checks: Vec::new(),
                 expires_at,
             },
+            now,
         );
         let identity = Identity {
             name: "테스트 national-tax".to_owned(),
@@ -1405,7 +1540,7 @@ mod tests {
         assert!(preview.requires_disclosure);
         state
             .web_sessions
-            .set_failed_checks(&sid, preview.private_result.failed_checks);
+            .set_failed_checks(&sid, &preview.private_result.failed_checks);
         state
             .sessions
             .set_disclosure(&sid, DisclosureChoice::Hold)
@@ -1425,5 +1560,280 @@ mod tests {
         }
         let notice_resp = handle_page(&state, &format!("{sid_hex}/notice"));
         assert_eq!(notice_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn ready_to_mint_preview_endpoint_and_questions_reload_recover_cleanly() {
+        use enclave::{BirthDate, Carrier, EnclaveKeys, Provider};
+        use engine::{AllowanceToParents, OtherTransfers, RentByTransfer};
+
+        let table = Arc::new(crate::local::load_table(None).unwrap());
+        let fake = Arc::new(FakeProvider::new());
+        let provider: Arc<dyn Provider> = fake.clone();
+        let state = Arc::new(EnclaveState {
+            keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+            table: Arc::clone(&table),
+            sessions: Arc::new(SessionStore::new(
+                provider,
+                table,
+                SessionStore::DEFAULT_LIMITS,
+            )),
+            web_sessions: Arc::new(WebSessions::new()),
+            report_ttl_secs: 3600,
+            dev_fake: Some(fake.clone()),
+            app_origin: Some("https://verify.co".to_owned()),
+        });
+        let now = UnixSeconds::now();
+        let (sid, expires_at) = state
+            .sessions
+            .create(SessionSpec {
+                room_id: RoomId::generate(),
+                partner: Partner::A,
+                level: VerifiedLevel::all_checks(),
+                room_expires_at: UnixSeconds(now.0 + 3600),
+                room_anchor_at: None,
+            })
+            .unwrap();
+        let tok = "0123456789abcdef".repeat(4);
+        let return_url = format!("https://verify.co/r/{tok}/return");
+        state.web_sessions.insert(
+            sid.clone(),
+            WebMeta {
+                return_url: Some(return_url.clone()),
+                approvals_per_person: 2,
+                handle: None,
+                failed_checks: Vec::new(),
+                expires_at: UnixSeconds(expires_at.0 + WEB_META_GRACE_SECS),
+            },
+            now,
+        );
+        let identity = Identity {
+            name: "테스트 steady".to_owned(),
+            birth_date: BirthDate {
+                year: 1994,
+                month: 4,
+                day: 17,
+            },
+            phone: "01012345678".to_owned(),
+            carrier: Carrier::Kt,
+        };
+        let handle = state
+            .sessions
+            .start_auth(&sid, Secret::new(identity), AuthMethod::Kakao)
+            .await
+            .unwrap();
+        assert!(fake.approve(&handle));
+        state
+            .sessions
+            .set_answers(
+                &sid,
+                Answers {
+                    allowance_to_parents: AllowanceToParents::None,
+                    rent_by_transfer: RentByTransfer::None,
+                    other_transfers: OtherTransfers::None,
+                },
+                NetAssets::new(150_000_000).unwrap(),
+            )
+            .unwrap();
+        let expected = state.sessions.finish(&sid).await.unwrap();
+        assert!(!expected.requires_disclosure);
+
+        let sid_hex = sid.to_hex();
+        let reloaded = handle_page(&state, &format!("{sid_hex}/questions"));
+        assert_eq!(reloaded.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            reloaded
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("data-ready=\"true\""));
+
+        let replayed = state.sessions.preview(&sid).unwrap();
+        assert_eq!(replayed, expected);
+
+        state.sessions.evict_expired();
+        assert_eq!(
+            state.web_sessions.get_return_url(&sid).as_deref(),
+            Some(return_url.as_str())
+        );
+        assert_eq!(
+            state.web_sessions.take_return_url(&sid).as_deref(),
+            Some(return_url.as_str())
+        );
+        assert_eq!(state.web_sessions.get_return_url(&sid), None);
+    }
+
+    #[tokio::test]
+    async fn http_auth_typo_keeps_session_and_preview_endpoint_returns_finish_preview() {
+        use std::io::{Read, Write};
+
+        use enclave::{EnclaveKeys, Provider};
+        use hyper::server::conn::http1;
+        use hyper::service::service_fn;
+        use hyper_util::rt::TokioIo;
+        use tokio::net::TcpListener;
+
+        async fn http_req(
+            addr: std::net::SocketAddr,
+            method: &str,
+            path: &str,
+            body: Option<&str>,
+        ) -> (u16, String, String) {
+            let method = method.to_owned();
+            let path = path.to_owned();
+            let body = body.map(str::to_owned);
+            tokio::task::spawn_blocking(move || {
+                let mut stream = std::net::TcpStream::connect(addr).unwrap();
+                let req = match body {
+                    Some(b) => format!(
+                        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
+                        b.len()
+                    ),
+                    None => format!(
+                        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+                    ),
+                };
+                stream.write_all(req.as_bytes()).unwrap();
+                let mut raw = String::new();
+                stream.read_to_string(&mut raw).unwrap();
+                let (head, resp_body) = raw.split_once("\r\n\r\n").unwrap();
+                let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+                (status, head.to_owned(), resp_body.to_owned())
+            })
+            .await
+            .unwrap()
+        }
+
+        let table = Arc::new(crate::local::load_table(None).unwrap());
+        let fake = Arc::new(FakeProvider::new());
+        let provider: Arc<dyn Provider> = fake.clone();
+        let state = Arc::new(EnclaveState {
+            keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+            table: Arc::clone(&table),
+            sessions: Arc::new(SessionStore::new(
+                provider,
+                table,
+                SessionStore::DEFAULT_LIMITS,
+            )),
+            web_sessions: Arc::new(WebSessions::new()),
+            report_ttl_secs: 3600,
+            dev_fake: Some(fake.clone()),
+            app_origin: Some("https://verify.co".to_owned()),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move {
+                    let svc = service_fn(move |req| route(Arc::clone(&state), req));
+                    let _ = http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), svc)
+                        .await;
+                });
+            }
+        });
+
+        let tok = "0123456789abcdef".repeat(4);
+        let now = UnixSeconds::now();
+        let create_body = serde_json::json!({
+            "room_id": RoomId::generate(),
+            "partner": Partner::A,
+            "level": VerifiedLevel::all_checks(),
+            "room_expires_at": UnixSeconds(now.0 + 3600),
+            "return_url": format!("https://verify.co/r/{tok}/return"),
+        })
+        .to_string();
+        let (status, head, resp_body) =
+            http_req(addr, "POST", "/v1/sessions", Some(&create_body)).await;
+        assert_eq!(status, 201);
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("strict-transport-security: max-age=31536000; includesubdomains")
+        );
+        let created: serde_json::Value = serde_json::from_str(&resp_body).unwrap();
+        let sid = created["session_id"].as_str().unwrap().to_owned();
+
+        let bad_auth = serde_json::json!({
+            "identity": {
+                "name": "테스트 typo",
+                "birth_date": { "year": 1994, "month": 4, "day": 17 },
+                "phone": "01012345678",
+                "carrier": "kt"
+            },
+            "method": "kakao"
+        })
+        .to_string();
+        let (bad_status, _, bad_resp) = http_req(
+            addr,
+            "POST",
+            &format!("/v1/sessions/{sid}/auth"),
+            Some(&bad_auth),
+        )
+        .await;
+        assert_eq!(bad_status, 404);
+        let bad_json: serde_json::Value = serde_json::from_str(&bad_resp).unwrap();
+        assert_eq!(bad_json["error"], "not_found");
+        assert!(bad_json.get("return_url").is_none());
+
+        let good_auth = serde_json::json!({
+            "identity": {
+                "name": "테스트 steady",
+                "birth_date": { "year": 1994, "month": 4, "day": 17 },
+                "phone": "01012345678",
+                "carrier": "kt"
+            },
+            "method": "kakao"
+        })
+        .to_string();
+        let (ok_status, _, ok_resp) = http_req(
+            addr,
+            "POST",
+            &format!("/v1/sessions/{sid}/auth"),
+            Some(&good_auth),
+        )
+        .await;
+        assert_eq!(ok_status, 200);
+        let handle = enclave::Handle::parse(
+            serde_json::from_str::<serde_json::Value>(&ok_resp).unwrap()["handle"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(fake.approve(&handle));
+
+        let ans_body = serde_json::json!({
+            "allowance_to_parents": "none",
+            "rent_by_transfer": "none",
+            "other_transfers": "none",
+            "net_assets": 150_000_000_i64
+        })
+        .to_string();
+        let (ans_status, _, _) = http_req(
+            addr,
+            "POST",
+            &format!("/v1/sessions/{sid}/answers"),
+            Some(&ans_body),
+        )
+        .await;
+        assert_eq!(ans_status, 200);
+
+        let (fin_status, _, fin_resp) =
+            http_req(addr, "POST", &format!("/v1/sessions/{sid}/finish"), None).await;
+        assert_eq!(fin_status, 200);
+
+        let (prev_status, _, prev_resp) =
+            http_req(addr, "GET", &format!("/v1/sessions/{sid}/preview"), None).await;
+        assert_eq!(prev_status, 200);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&prev_resp).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&fin_resp).unwrap()
+        );
+        srv.abort();
     }
 }

@@ -484,6 +484,7 @@ async fn mint_bench_token(
             partner: partner.to_enclave(),
             level,
             room_expires_at: UnixSeconds(now.0 + ROOM_TTL_SECS),
+            room_anchor_at: None,
         })
         .await?;
     let sid = opened.session_id.to_hex();

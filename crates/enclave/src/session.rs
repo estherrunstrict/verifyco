@@ -15,7 +15,7 @@ use crate::provider::{AuthMethod, CivilDate, Handle, Provider, ProviderError, Sc
 use crate::secret::{Identity, Secret};
 use crate::token::{
     CoarseError, CoarseInput, DisclosureChoice, Partner, PartnerHeader, PartnerToken, RoomId,
-    TOKEN_VERSION, TokenError, UnixSeconds, VerifiedLevel,
+    TOKEN_VERSION, TokenError, UnixSeconds, VerifiedLevel, scrub_coarse_input,
 };
 
 pub const DEFAULT_SESSION_TTL_SECS: i64 = 10 * 60;
@@ -87,6 +87,8 @@ pub struct SessionSpec {
     pub partner: Partner,
     pub level: VerifiedLevel,
     pub room_expires_at: UnixSeconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_anchor_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -409,13 +411,13 @@ impl SessionStore {
         method: AuthMethod,
     ) -> Result<Handle, SessionError> {
         let now_before = self.clock.now();
-        let expires_at = {
+        let (expires_at, room_anchor_at) = {
             let mut map = self.lock();
             let entry = map.get_live_mut(id, now_before)?;
             match entry.state {
                 SessionState::Open => {
                     entry.state = SessionState::Authing;
-                    entry.expires_at
+                    (entry.expires_at, entry.spec.room_anchor_at)
                 }
                 _ => return Err(SessionError::AlreadyStarted),
             }
@@ -429,6 +431,25 @@ impl SessionStore {
             }
             Err(err) => {
                 drop(identity);
+                let now_err = self.clock.now();
+                let expired = {
+                    let mut map = self.lock();
+                    match map.get_live_mut(id, now_err) {
+                        Ok(entry) if matches!(entry.state, SessionState::Authing) => {
+                            entry.state = SessionState::Open;
+                            cleanup.disarm();
+                            false
+                        }
+                        Err(SessionError::Expired) => {
+                            cleanup.disarm();
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if expired {
+                    return Err(SessionError::Expired);
+                }
                 return Err(SessionError::Provider(err));
             }
         };
@@ -440,7 +461,9 @@ impl SessionStore {
         }
         let remaining = Duration::from_secs(remaining_secs as u64);
         let handle = pending.handle().clone();
-        let tax_years = TaxYears::last_three(CivilDate::from_unix_korea(now_after.0));
+        let tax_years = TaxYears::last_three(CivilDate::from_unix_korea(
+            room_anchor_at.unwrap_or(now_after).0,
+        ));
         let (tx, rx) = oneshot::channel();
         let provider = Arc::clone(&self.provider);
         let task = AbortOnDrop(tokio::spawn(async move {
@@ -622,7 +645,7 @@ impl SessionStore {
         let flagged = !private_result.failed_checks.is_empty();
         let years_used = coarse.years_used();
         let packed = ZeroizedCoarseInput::pack(&coarse).map_err(SessionError::Token)?;
-        drop(coarse);
+        scrub_coarse_input(coarse);
 
         let res = {
             let mut map = self.lock();
@@ -654,6 +677,39 @@ impl SessionStore {
             private_result,
             requires_disclosure: flagged,
             years_used,
+        })
+    }
+
+    pub fn preview(&self, id: &SessionId) -> Result<FinishPreview, SessionError> {
+        let now = self.clock.now();
+        let (packed, expected_checks, flagged) = {
+            let mut map = self.lock();
+            let entry = map.get_live_mut(id, now)?;
+            match &entry.state {
+                SessionState::ReadyToMint { input, flagged, .. } => (
+                    ZeroizedCoarseInput {
+                        bytes: Zeroizing::new(input.bytes.as_slice().to_vec()),
+                        years_used: input.years_used,
+                    },
+                    entry.spec.level.checks.clone(),
+                    *flagged,
+                ),
+                SessionState::AwaitingDisclosure { .. } => {
+                    return Err(SessionError::DisclosureRequired);
+                }
+                _ => return Err(SessionError::InvalidState),
+            }
+        };
+        let coarse = packed
+            .unpack(&expected_checks)
+            .map_err(SessionError::Token)?;
+        let private_result = verified_private_result(coarse.as_verified(), &self.table)
+            .map_err(|_| SessionError::MissingSegment)?;
+        scrub_coarse_input(coarse);
+        Ok(FinishPreview {
+            private_result,
+            requires_disclosure: flagged,
+            years_used: packed.years_used,
         })
     }
 
@@ -744,6 +800,7 @@ impl SessionStore {
         };
         let token =
             PartnerToken::seal(keys, &header, &coarse, disclosure).map_err(SessionError::Token)?;
+        scrub_coarse_input(coarse);
         drop(input);
         Ok((token, header))
     }

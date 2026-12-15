@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::keys::KeyRing;
 use crate::token::{
     DisclosureChoice, Partner, PartnerToken, ReportOutcome, ReportPayload, ReportToken,
-    TOKEN_VERSION, TokenError, UnixSeconds,
+    TOKEN_VERSION, TokenError, UnixSeconds, scrub_coarse_input,
 };
 
 pub const DEFAULT_REPORT_TTL_SECS: i64 = 24 * 60 * 60;
@@ -186,6 +186,8 @@ pub fn combine(
         issued_at: now,
         expires_at,
     };
+    scrub_coarse_input(a.input);
+    scrub_coarse_input(b.input);
     let report_token = ReportToken::sign(ring.active(), &payload)?;
 
     Ok(CombineOutput {

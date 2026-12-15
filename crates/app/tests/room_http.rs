@@ -916,3 +916,28 @@ async fn no_mark_outlives_an_expired_room() {
     .unwrap();
     assert_eq!(marks, 0);
 }
+
+#[tokio::test]
+async fn verified_room_create_requires_enclave_and_self_typed_report_api_serves_opened_report() {
+    let s = serve().await;
+    let no_enclave = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await;
+    assert_eq!(
+        (no_enclave.status, no_enclave.json()),
+        (503, json!({ "error": "enclave_unavailable" }))
+    );
+
+    let room = s.create().await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    let early = s.get(&format!("/api/r/{}/report", room.a)).await;
+    assert_eq!(
+        (early.status, early.json()),
+        (409, json!({ "error": "not_opened" }))
+    );
+    assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
+    let opened = s.get(&format!("/api/r/{}/report", room.a)).await;
+    assert_eq!(opened.status, 200);
+    assert_eq!(opened.json()["status"], json!("OPENED"));
+    assert_eq!(opened.json()["report"]["tier"], json!("STABLE"));
+}

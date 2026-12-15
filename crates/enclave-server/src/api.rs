@@ -29,6 +29,7 @@ struct WebMeta {
     return_url: Option<String>,
     approvals_per_person: u8,
     handle: Option<String>,
+    failed_checks: Vec<CheckKind>,
     expires_at: UnixSeconds,
 }
 
@@ -56,6 +57,13 @@ impl WebSessions {
         let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(meta) = guard.get_mut(id) {
             meta.handle = Some(handle);
+        }
+    }
+
+    fn set_failed_checks(&self, id: &SessionId, failed_checks: Vec<CheckKind>) {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(meta) = guard.get_mut(id) {
+            meta.failed_checks = failed_checks;
         }
     }
 
@@ -99,6 +107,13 @@ struct ApprovePage {
 struct QuestionsPage {
     session_id: String,
     checks_json: String,
+}
+
+#[derive(Template)]
+#[template(path = "notice.html")]
+struct NoticePage {
+    session_id: String,
+    failed_checks: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -350,6 +365,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                         return_url: req.return_url,
                         approvals_per_person,
                         handle: None,
+                        failed_checks: Vec::new(),
                         expires_at,
                     },
                 );
@@ -448,7 +464,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             "finish" => {
                 drop(body);
                 match state.sessions.finish(&sid).await {
-                    Ok(preview) => json_reply(StatusCode::OK, &preview),
+                    Ok(preview) => {
+                        if preview.requires_disclosure {
+                            state.web_sessions.set_failed_checks(
+                                &sid,
+                                preview.private_result.failed_checks.clone(),
+                            );
+                        }
+                        json_reply(StatusCode::OK, &preview)
+                    }
                     Err(err) => {
                         let return_url = is_terminal_error(err)
                             .then(|| state.web_sessions.take_return_url(&sid))
@@ -528,16 +552,16 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
                 redirect(&format!("/s/{sid_hex}/approve"))
             }
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
         },
         Some("approve") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
                 let approvals_per_person = meta
@@ -572,10 +596,33 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                     }
                 }
             }
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level),
+        },
+        Some("notice") => match snapshot.phase {
+            SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                redirect(&format!("/s/{sid_hex}/approve"))
+            }
+            SessionPhase::Collecting { approved: true } | SessionPhase::Finishing => {
+                redirect(&format!("/s/{sid_hex}/questions"))
+            }
+            SessionPhase::AwaitingDisclosure | SessionPhase::ReadyToMint => {
+                let failed_checks: Vec<&'static str> = meta
+                    .as_ref()
+                    .map(|m| m.failed_checks.iter().copied().map(check_label).collect())
+                    .unwrap_or_default();
+                if failed_checks.is_empty() {
+                    redirect(&format!("/s/{sid_hex}/questions"))
+                } else {
+                    render_template(NoticePage {
+                        session_id: sid_hex,
+                        failed_checks,
+                    })
+                }
+            }
         },
         Some(_) => session_ended_page(StatusCode::NOT_FOUND),
     }
@@ -930,6 +977,7 @@ mod tests {
                 "국세",
                 "지방세",
                 "건강보험료",
+                "체납",
             ] {
                 assert!(
                     !text.contains(banned),
@@ -939,7 +987,7 @@ mod tests {
             }
             seen += 1;
         }
-        assert_eq!(seen, 3);
+        assert_eq!(seen, 4);
     }
 
     #[test]
@@ -972,7 +1020,7 @@ mod tests {
         .render()
         .unwrap();
         let q_html = QuestionsPage {
-            session_id: sid,
+            session_id: sid.clone(),
             checks_json: serde_json::to_string(&vec![CheckItem {
                 code: "national_tax",
                 label: "국세 체납",
@@ -981,14 +1029,27 @@ mod tests {
         }
         .render()
         .unwrap();
+        let notice_html = NoticePage {
+            session_id: sid,
+            failed_checks: vec![check_label(CheckKind::LocalTax)],
+        }
+        .render()
+        .unwrap();
 
-        for html in [&id_html, &approve_html, &q_html] {
+        for html in [&id_html, &approve_html, &q_html, &notice_html] {
             assert!(!html.contains("http://") && !html.contains("https://"));
         }
         assert!(approve_html.contains("휴대폰에서 인증을 승인해 주세요"));
         assert!(approve_html.contains("총 3번 승인해 주세요"));
         assert!(q_html.contains("카드와 현금영수증 지출은 이미 불러왔어요"));
         assert!(q_html.contains("직접 입력"));
+        assert!(notice_html.contains("지방세 체납"));
+        assert!(notice_html.contains("대기 중"));
+        assert!(notice_html.contains("직접 이야기한 뒤 다시 진행하기"));
+        assert!(notice_html.contains("지금 상태 그대로 공개하고 진행하기"));
+        for absent in ["국세", "건강보험료", "연체", "카드론"] {
+            assert!(!notice_html.contains(absent));
+        }
     }
 
     #[test]

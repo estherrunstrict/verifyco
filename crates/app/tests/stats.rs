@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 use verify::cli::seed::{
     SeedRoom, VerifiedSeedKind, VerifiedSeedRoom, insert_seed, insert_verified_seed,
 };
@@ -137,9 +138,38 @@ async fn an_empty_database_prints_zeros(pool: PgPool) {
 #[sqlx::test(migrator = "verify::MIGRATOR")]
 async fn a_future_since_sees_nothing(pool: PgPool) {
     let now = OffsetDateTime::now_utc();
-    insert_seed(&pool, &[opened(now - Duration::hours(10), 2)])
+    let free_ids = insert_seed(&pool, &[opened(now - Duration::hours(10), 2)])
         .await
         .unwrap();
+    sqlx::query("INSERT INTO interest (room_id) VALUES ($1)")
+        .bind(free_ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    insert_verified_seed(
+        &pool,
+        &[
+            VerifiedSeedRoom {
+                created: now - Duration::hours(40),
+                kind: VerifiedSeedKind::HeldDisclosed {
+                    second_after: Duration::hours(2),
+                    disclose_after_hold: Duration::hours(1),
+                    refresh_after_open: Some(Duration::hours(25)),
+                },
+            },
+            VerifiedSeedRoom {
+                created: now - Duration::days(10),
+                kind: VerifiedSeedKind::WaitingForB {
+                    b_fail: Some("timeout"),
+                    expired: true,
+                },
+            },
+        ],
+        TEST_PRICE_WON,
+        VERIFIED_CHECKS,
+    )
+    .await
+    .unwrap();
     let since = now + Duration::days(365);
     let f = load(&pool, Some(since), None, now).await.unwrap();
     assert_eq!(f, Funnel::default());
@@ -198,8 +228,9 @@ async fn upgrade_rate_and_per_level_accept_rates(pool: PgPool) {
     let f = load(&pool, None, None, now).await.unwrap();
     assert_eq!(f.free.created, 3);
     assert_eq!(f.free.opened, 1);
-    assert_eq!(f.verified.created, 3);
+    assert_eq!(f.verified.created, 2);
     assert_eq!(f.verified.opened, 1);
+    assert_eq!(f.verified.settled(), 2);
     assert_eq!(f.phase1.paid_verified, 2);
     assert_eq!(f.phase1.refunded, 1);
     assert_eq!(f.interest, 1);
@@ -210,7 +241,7 @@ async fn upgrade_rate_and_per_level_accept_rates(pool: PgPool) {
         "{out}"
     );
     assert!(
-        out.contains("accept_rate_verified 0.33  1 of 3 settled verified rooms"),
+        out.contains("accept_rate_verified 0.50  1 of 2 settled verified rooms"),
         "{out}"
     );
     assert!(
@@ -218,6 +249,89 @@ async fn upgrade_rate_and_per_level_accept_rates(pool: PgPool) {
         "{out}"
     );
     assert!(out.contains("refunded 1"), "{out}");
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn rejected_late_and_duplicate_payments_do_not_inflate_paid_or_refunded(pool: PgPool) {
+    let base = datetime!(2001-06-15 00:00 UTC);
+    let now = datetime!(2001-07-05 00:00 UTC);
+
+    let unpaid_ids = insert_verified_seed(
+        &pool,
+        &[VerifiedSeedRoom {
+            created: base + Duration::hours(1),
+            kind: VerifiedSeedKind::Unpaid { expired: true },
+        }],
+        TEST_PRICE_WON,
+        VERIFIED_CHECKS,
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payments (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at, refunded_at)
+         VALUES ($1, $2, 'fake', $3, $4, 'REFUNDED', $5, $5, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(unpaid_ids[0])
+    .bind(format!("late-rejected-{}", unpaid_ids[0]))
+    .bind(TEST_PRICE_WON)
+    .bind(base + Duration::days(8))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let after_late = load(&pool, None, None, now).await.unwrap();
+    assert_eq!(after_late.phase1.paid_verified, 0);
+    assert_eq!(after_late.phase1.refunded, 0);
+    assert_eq!(after_late.verified.created, 0);
+    assert_eq!(after_late.verified.settled(), 0);
+    let after_late_out = after_late.render(None);
+    assert!(
+        after_late_out.contains("accept_rate_verified 0.00  0 of 0 settled verified rooms"),
+        "{after_late_out}"
+    );
+    assert!(after_late_out.contains("refunded 0"), "{after_late_out}");
+
+    let opened_ids = insert_verified_seed(
+        &pool,
+        &[VerifiedSeedRoom {
+            created: base + Duration::hours(2),
+            kind: VerifiedSeedKind::Opened {
+                second_after: Duration::hours(3),
+                a_cancel_retries: 0,
+                refresh_after_open: None,
+            },
+        }],
+        TEST_PRICE_WON,
+        VERIFIED_CHECKS,
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payments (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at, refunded_at)
+         VALUES ($1, $2, 'fake', $3, $4, 'REFUNDED', $5, $5, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(opened_ids[0])
+    .bind(format!("dup-rejected-{}", opened_ids[0]))
+    .bind(TEST_PRICE_WON)
+    .bind(base + Duration::hours(3))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let after_dup = load(&pool, None, None, now).await.unwrap();
+    assert_eq!(after_dup.phase1.paid_verified, 1);
+    assert_eq!(after_dup.phase1.refunded, 0);
+    assert_eq!(after_dup.verified.created, 1);
+    assert_eq!(after_dup.verified.opened, 1);
+    assert_eq!(after_dup.verified.settled(), 1);
+    let after_dup_out = after_dup.render(None);
+    assert!(
+        after_dup_out.contains("accept_rate_verified 1.00  1 of 1 settled verified rooms"),
+        "{after_dup_out}"
+    );
+    assert!(after_dup_out.contains("refunded 0"), "{after_dup_out}");
 }
 
 #[sqlx::test(migrator = "verify::MIGRATOR")]

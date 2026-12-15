@@ -178,31 +178,37 @@ impl Funnel {
         for room in rooms {
             f.created += 1;
             f.interest += u64::from(room.interest);
-            let level = match room.base_level {
-                BaseLevel::SelfTyped => &mut f.free,
-                BaseLevel::Verified => &mut f.verified,
-            };
-            level.created += 1;
-            match classify(&room, now) {
+            let outcome = classify(&room, now);
+            match outcome {
                 Outcome::Opened(gap) => {
                     f.opened += 1;
-                    level.opened += 1;
                     gaps.push(gap);
                     f.same_client += u64::from(room.same_client == Some(true));
                     f.same_client_unknown += u64::from(room.same_client.is_none());
                 }
                 Outcome::Late => {
                     f.late += 1;
-                    level.late += 1;
                 }
                 Outcome::Expired => {
                     f.expired += 1;
-                    level.expired += 1;
                 }
                 Outcome::Pending { left } => {
                     f.pending_count += 1;
-                    level.pending += 1;
                     f.pending.push((room.room_id, left));
+                }
+            }
+            let level = match room.base_level {
+                BaseLevel::SelfTyped => Some(&mut f.free),
+                BaseLevel::Verified if room.paid => Some(&mut f.verified),
+                BaseLevel::Verified => None,
+            };
+            if let Some(level) = level {
+                level.created += 1;
+                match outcome {
+                    Outcome::Opened(_) => level.opened += 1,
+                    Outcome::Late => level.late += 1,
+                    Outcome::Expired => level.expired += 1,
+                    Outcome::Pending { .. } => level.pending += 1,
                 }
             }
             if room.base_level == BaseLevel::Verified {
@@ -506,15 +512,15 @@ pub async fn load(
              count(*) FILTER (WHERE is_free AND is_late)::bigint AS free_late,
              count(*) FILTER (WHERE is_free AND is_expired)::bigint AS free_expired,
              count(*) FILTER (WHERE is_free AND is_pending)::bigint AS free_pending,
-             count(*) FILTER (WHERE is_verified)::bigint AS verified_created,
-             count(*) FILTER (WHERE is_verified AND is_opened)::bigint AS verified_opened_within_ttl,
-             count(*) FILTER (WHERE is_verified AND is_late)::bigint AS verified_late,
-             count(*) FILTER (WHERE is_verified AND is_expired)::bigint AS verified_expired,
-             count(*) FILTER (WHERE is_verified AND is_pending)::bigint AS verified_pending
+             count(*) FILTER (WHERE is_verified_paid)::bigint AS verified_created,
+             count(*) FILTER (WHERE is_verified_paid AND is_opened)::bigint AS verified_opened_within_ttl,
+             count(*) FILTER (WHERE is_verified_paid AND is_late)::bigint AS verified_late,
+             count(*) FILTER (WHERE is_verified_paid AND is_expired)::bigint AS verified_expired,
+             count(*) FILTER (WHERE is_verified_paid AND is_pending)::bigint AS verified_pending
          FROM (
              SELECT
                  (r.base_level = 'SELF_TYPED') AS is_free,
-                 (r.base_level = 'VERIFIED') AS is_verified,
+                 (r.base_level = 'VERIFIED' AND (pe.room_id IS NOT NULL OR p_conf.room_id IS NOT NULL)) AS is_verified_paid,
                  s.same_client,
                  (i.room_id IS NOT NULL) AS has_interest,
                  (s.created_at IS NOT NULL AND (s.created_at - r.created_at) < interval '7 days') AS is_opened,
@@ -524,6 +530,8 @@ pub async fn load(
              FROM rooms r
              LEFT JOIN room_events s ON s.room_id = r.id AND s.event = 'SECOND_SUBMITTED'
              LEFT JOIN room_events x ON x.room_id = r.id AND x.event = 'TTL_EXPIRED'
+             LEFT JOIN room_events pe ON pe.room_id = r.id AND pe.event = 'PAYMENT_CONFIRMED'
+             LEFT JOIN payments p_conf ON p_conf.room_id = r.id AND p_conf.status = 'CONFIRMED'
              LEFT JOIN interest i ON i.room_id = r.id
              WHERE r.created_at >= coalesce($1, '-infinity'::timestamptz)
                AND r.created_at < coalesce($2, 'infinity'::timestamptz)
@@ -574,15 +582,15 @@ pub async fn load(
 
     let pay_fut = sqlx::query_as::<_, PaymentCountsRow>(
         "SELECT
-             count(*) FILTER (WHERE pe.room_id IS NOT NULL OR p_paid.room_id IS NOT NULL)::bigint AS paid_verified,
-             count(*) FILTER (WHERE re.room_id IS NOT NULL OR p_ref.room_id IS NOT NULL)::bigint AS refunded
+             count(*) FILTER (WHERE pe.room_id IS NOT NULL OR p_conf.room_id IS NOT NULL)::bigint AS paid_verified,
+             count(*) FILTER (
+                 WHERE re.room_id IS NOT NULL
+                    OR (pe.room_id IS NOT NULL AND p_ref.room_id IS NOT NULL AND p_conf.room_id IS NULL)
+             )::bigint AS refunded
          FROM rooms r
          LEFT JOIN room_events pe ON pe.room_id = r.id AND pe.event = 'PAYMENT_CONFIRMED'
          LEFT JOIN room_events re ON re.room_id = r.id AND re.event = 'REFUNDED'
-         LEFT JOIN (
-             SELECT DISTINCT room_id FROM payments
-             WHERE status IN ('CONFIRMED', 'REFUND_DUE', 'REFUNDED', 'REFUND_FAILED')
-         ) p_paid ON p_paid.room_id = r.id
+         LEFT JOIN payments p_conf ON p_conf.room_id = r.id AND p_conf.status = 'CONFIRMED'
          LEFT JOIN (
              SELECT DISTINCT room_id FROM payments
              WHERE status = 'REFUNDED'
@@ -614,35 +622,24 @@ pub async fn load(
     .bind(until)
     .fetch_one(pool);
 
-    let auth_a_started_fut = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*)::bigint
-         FROM rooms r
-         WHERE r.base_level = 'VERIFIED'
-           AND r.created_at >= coalesce($1, '-infinity'::timestamptz)
-           AND r.created_at < coalesce($2, 'infinity'::timestamptz)
-           AND EXISTS (
-               SELECT 1 FROM room_events e
-               WHERE e.room_id = r.id AND e.event = 'AUTH_STARTED' AND e.partner = 'a'
-           )",
-    )
-    .bind(since)
-    .bind(until)
-    .fetch_one(pool);
-
-    let auth_a_completed_fut = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*)::bigint
-         FROM rooms r
-         WHERE r.base_level = 'VERIFIED'
-           AND r.created_at >= coalesce($1, '-infinity'::timestamptz)
-           AND r.created_at < coalesce($2, 'infinity'::timestamptz)
-           AND EXISTS (
-               SELECT 1 FROM room_events e
-               WHERE e.room_id = r.id AND e.event = 'AUTH_STARTED' AND e.partner = 'a'
-           )
-           AND EXISTS (
-               SELECT 1 FROM room_events f
-               WHERE f.room_id = r.id AND f.event = 'FIRST_SUBMITTED'
-           )",
+    let auth_a_fut = sqlx::query_as::<_, AuthPairRow>(
+        "SELECT
+             count(*)::bigint AS started,
+             count(*) FILTER (WHERE f.room_id IS NOT NULL)::bigint AS completed
+         FROM (
+             SELECT DISTINCT e.room_id
+             FROM room_events e
+             JOIN rooms r ON r.id = e.room_id
+             WHERE r.base_level = 'VERIFIED'
+               AND r.created_at >= coalesce($1, '-infinity'::timestamptz)
+               AND r.created_at < coalesce($2, 'infinity'::timestamptz)
+               AND e.event = 'AUTH_STARTED'
+               AND e.partner = 'a'
+         ) a
+         LEFT JOIN (
+             SELECT DISTINCT room_id FROM room_events
+             WHERE event = 'FIRST_SUBMITTED'
+         ) f ON f.room_id = a.room_id",
     )
     .bind(since)
     .bind(until)
@@ -715,8 +712,7 @@ pub async fn load(
         pending_rows,
         pay,
         event_counts,
-        auth_a_started,
-        auth_a_completed,
+        auth_a,
         auth_b,
         verified_opened,
         reopened_24h,
@@ -726,8 +722,7 @@ pub async fn load(
         pending_fut,
         pay_fut,
         event_counts_fut,
-        auth_a_started_fut,
-        auth_a_completed_fut,
+        auth_a_fut,
         auth_b_fut,
         verified_opened_fut,
         reopened_24h_fut
@@ -766,8 +761,8 @@ pub async fn load(
         phase1: VerifiedStats {
             paid_verified: pay.paid_verified as u64,
             refunded: pay.refunded as u64,
-            auth_started: (auth_a_started + auth_b.started) as u64,
-            auth_completed: (auth_a_completed + auth_b.completed) as u64,
+            auth_started: (auth_a.started + auth_b.started) as u64,
+            auth_completed: (auth_a.completed + auth_b.completed) as u64,
             auth_failed: AuthFailCounts {
                 cancelled: event_counts.cancelled as u64,
                 timeout: event_counts.timeout as u64,
@@ -930,6 +925,11 @@ mod tests {
         let mut r2 = verified_paid(Some(4.0));
         r2.held = true;
         r2.disclosed = true;
+        let unpaid_expired = Timeline {
+            base_level: BaseLevel::Verified,
+            first_submitted: false,
+            ..room(200, None, true)
+        };
         let f = Funnel::summarize(
             [
                 room(100, Some(1.0), false),
@@ -937,6 +937,7 @@ mod tests {
                 room(100, None, true),
                 r1,
                 r2,
+                unpaid_expired,
             ],
             NOW,
         );

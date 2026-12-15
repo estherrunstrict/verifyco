@@ -17,6 +17,9 @@ use uuid::Uuid;
 use crate::cli::engine::DEFAULT_TABLE;
 use crate::config::{AppEnv, Config, EnclaveConfig};
 use crate::enclave::{EnclaveClient, HttpEnclave, parse_rejection, send_request};
+use crate::payments;
+use crate::payments::confirm::{ConfirmInput, confirm_payment};
+use crate::payments::refund::{RefundPolicy, sweep_due};
 use crate::rooms::state::BaseLevel;
 use crate::rooms::{
     CheckContext, Compute, ComputeError, DispatchCompute, EngineCompute, Outcome, ParticipantToken,
@@ -210,12 +213,23 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
             println!("key {}", invite.key.to_hex());
             println!("token_a {}", invite.token_a.to_hex());
             println!("token_b {}", invite.token_b.to_hex());
-            if level.base == BaseLevel::SelfTyped {
-                println!(
-                    "invite /r/{}#{}",
-                    invite.token_b.to_hex(),
-                    invite.key.to_hex()
-                );
+            match level.base {
+                BaseLevel::SelfTyped => {
+                    println!(
+                        "invite /r/{}#{}",
+                        invite.token_b.to_hex(),
+                        invite.key.to_hex()
+                    );
+                }
+                BaseLevel::Verified => {
+                    let prefix = config.public_origin.as_deref().unwrap_or("");
+                    println!(
+                        "checkout {prefix}/r/{}/checkout#{}.{}",
+                        invite.token_a.to_hex(),
+                        invite.key.to_hex(),
+                        invite.token_b.to_hex()
+                    );
+                }
             }
         }
         RoomCommand::Submit {
@@ -289,8 +303,15 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
             println!("{} -> {}", outcome.from, outcome.to);
         }
         RoomCommand::Expire => {
-            let expired = store.expire_due(OffsetDateTime::now_utc()).await?;
+            let now = OffsetDateTime::now_utc();
+            let expired = store.expire_due(now).await?;
+            let gateway = payments::build_gateway(&config.payment, store.pool());
+            let policy = RefundPolicy::with_backoff(config.refund_backoff());
+            let refunds = sweep_due(store.pool(), gateway.as_ref(), &policy, now).await?;
             println!("expired {expired}");
+            if refunds.refunded > 0 || refunds.failed > 0 {
+                println!("refunded {} failed {}", refunds.refunded, refunds.failed);
+            }
         }
         RoomCommand::Show { room_id } => {
             let view = store
@@ -299,6 +320,9 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
                 .ok_or_else(|| format!("no room {room_id}"))?;
             println!("status {}", view.status);
             println!("level {}", view.level);
+            if let Some(paid_at) = view.paid_at {
+                println!("paid_at {paid_at}");
+            }
             let sealed = if view.sealed_by.is_empty() {
                 "none".to_owned()
             } else {
@@ -320,7 +344,7 @@ pub async fn run(config: &Config, args: RoomArgs) -> Result<(), Box<dyn std::err
                 );
             }
         }
-        RoomCommand::Seed(args) => crate::cli::seed::seed(store.pool(), &args).await?,
+        RoomCommand::Seed(args) => crate::cli::seed::seed(store.pool(), config, &args).await?,
     }
     Ok(())
 }
@@ -394,11 +418,23 @@ async fn bench_self_typed(config: &Config, rooms: usize) -> Result<(), Box<dyn s
             "other_transfers": "none",
         }))
     };
+    let gateway = payments::build_gateway(&config.payment, store.pool());
     let mut ids = Vec::with_capacity(rooms);
     let mut timings = Vec::with_capacity(rooms);
     for i in 0..rooms {
         let invite = store.create(&level).await?;
         ids.push(invite.room_id.0);
+        confirm_payment(
+            store.pool(),
+            gateway.as_ref(),
+            config.verified_price_won,
+            ConfirmInput {
+                room_id: invite.room_id,
+                payment_key: format!("bench-room-{}", invite.room_id.0),
+                amount_won: config.verified_price_won,
+            },
+        )
+        .await?;
         let sub_a = Submission::self_typed(
             level.clone(),
             input(150_000_000 + i as i64 * 100_000, "female", 1994)?,
@@ -569,11 +605,23 @@ async fn bench_verified(config: &Config, rooms: usize) -> Result<(), Box<dyn std
         .to_enclave()
         .ok_or("verified level could not convert to enclave level")?;
 
+    let gateway = payments::build_gateway(&config.payment, store.pool());
     let mut ids = Vec::with_capacity(rooms);
     let mut timings = Vec::with_capacity(rooms);
     for i in 0..rooms {
         let invite = store.create(&level).await?;
         ids.push(invite.room_id.0);
+        confirm_payment(
+            store.pool(),
+            gateway.as_ref(),
+            config.verified_price_won,
+            ConfirmInput {
+                room_id: invite.room_id,
+                payment_key: format!("bench-room-{}", invite.room_id.0),
+                amount_won: config.verified_price_won,
+            },
+        )
+        .await?;
         let token_a = mint_bench_token(
             &enclave,
             invite.room_id,

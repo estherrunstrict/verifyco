@@ -784,3 +784,116 @@ fn inverted_timestamps_and_unverified_modules_are_refused() {
     });
     assert!(serde_json::from_value::<VerifiedLevel>(with_module).is_err());
 }
+
+#[test]
+fn combine_reports_in_token_disclosed_only_when_held() {
+    let keys = EnclaveKeys::ephemeral();
+    let ring = KeyRing::single(keys);
+    let table = table();
+    let room_id = RoomId::generate();
+    let level = VerifiedLevel::all_checks();
+
+    let a_arrears = Arrears {
+        national_tax: Check::Found,
+        ..ALL_CLEAR
+    };
+    let b_arrears = Arrears {
+        health_insurance: Check::Found,
+        ..ALL_CLEAR
+    };
+    let a_input = verified_input(
+        vec![(2025, 48_000_000, 18_000_000)],
+        120_000_000,
+        Sex::Male,
+        1992,
+        a_arrears,
+    );
+    let b_input = verified_input(
+        vec![(2025, 42_000_000, 16_000_000)],
+        100_000_000,
+        Sex::Female,
+        1994,
+        b_arrears,
+    );
+
+    let tok_a_disclose = mint_token(
+        ring.active(),
+        room_id,
+        Partner::A,
+        level.clone(),
+        a_input.clone(),
+        DisclosureChoice::Disclose,
+    );
+    let tok_b_hold = mint_token(
+        ring.active(),
+        room_id,
+        Partner::B,
+        level.clone(),
+        b_input.clone(),
+        DisclosureChoice::Hold,
+    );
+    let out_a = combine(
+        &ring,
+        &table,
+        &tok_a_disclose,
+        &tok_b_hold,
+        Disclosures::NONE,
+        DEFAULT_REPORT_TTL_SECS,
+        now(),
+    )
+    .unwrap();
+    assert!(out_a.held);
+    assert_eq!(out_a.flagged, vec![Partner::A, Partner::B]);
+    assert_eq!(out_a.disclosed, vec![Partner::A]);
+    let report_env = decode_outer_json(out_a.report_token.as_str());
+    let payload_bytes = URL_SAFE_NO_PAD
+        .decode(report_env["p"].as_str().unwrap())
+        .unwrap();
+    let payload_str = std::str::from_utf8(&payload_bytes).unwrap();
+    assert!(!payload_str.contains("disclosed"));
+
+    let tok_a_hold = mint_token(
+        ring.active(),
+        room_id,
+        Partner::A,
+        level.clone(),
+        a_input,
+        DisclosureChoice::Hold,
+    );
+    let tok_b_disclose = mint_token(
+        ring.active(),
+        room_id,
+        Partner::B,
+        level,
+        b_input,
+        DisclosureChoice::Disclose,
+    );
+    let out_b = combine(
+        &ring,
+        &table,
+        &tok_a_hold,
+        &tok_b_disclose,
+        Disclosures::NONE,
+        DEFAULT_REPORT_TTL_SECS,
+        now(),
+    )
+    .unwrap();
+    assert!(out_b.held);
+    assert_eq!(out_b.flagged, vec![Partner::A, Partner::B]);
+    assert_eq!(out_b.disclosed, vec![Partner::B]);
+
+    let out_open = combine(
+        &ring,
+        &table,
+        &tok_a_disclose,
+        &tok_b_disclose,
+        Disclosures::NONE,
+        DEFAULT_REPORT_TTL_SECS,
+        now(),
+    )
+    .unwrap();
+    assert!(!out_open.held);
+    assert!(out_open.disclosed.is_empty());
+    let open_json = serde_json::to_value(&out_open).unwrap();
+    assert!(open_json.get("disclosed").is_none());
+}

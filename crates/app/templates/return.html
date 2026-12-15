@@ -53,6 +53,9 @@
 {% if can_retry %}
 <button type="button" class="btn" data-go="/r/{{ token }}/consent">다시 시도하기</button>
 {% endif %}
+{% if is_reverify %}
+<button type="button" class="btn{% if can_retry %} btn-secondary{% endif %}" data-go="/r/{{ token }}">안내 화면으로 돌아가기</button>
+{% endif %}
 {% else %}
 <button type="button" class="btn btn-secondary" data-go="/r/{{ token }}/consent" data-return-retry hidden>다시 시도하기</button>
 {% endif %}

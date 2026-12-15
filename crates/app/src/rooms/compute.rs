@@ -171,6 +171,7 @@ pub enum Outcome {
     Open(Computed),
     Held {
         flagged: BTreeSet<Partner>,
+        disclosed: Vec<Partner>,
         private_a: PrivateResult,
         private_b: PrivateResult,
     },
@@ -375,9 +376,25 @@ impl Compute for EnclaveCompute {
                         "enclave returned open report token for held combine",
                     ));
                 }
-                let flagged = out.flagged.into_iter().map(Partner::from_enclave).collect();
+                let flagged: BTreeSet<Partner> =
+                    out.flagged.into_iter().map(Partner::from_enclave).collect();
+                let disclosed: Vec<Partner> = out
+                    .disclosed
+                    .into_iter()
+                    .map(Partner::from_enclave)
+                    .collect();
+                let disclosed_set: BTreeSet<Partner> = disclosed.iter().copied().collect();
+                if flagged.is_empty()
+                    || !disclosed_set.is_subset(&flagged)
+                    || disclosed_set.len() >= flagged.len()
+                {
+                    return Err(ComputeError::Other(
+                        "enclave returned inconsistent held flags",
+                    ));
+                }
                 Ok(Outcome::Held {
                     flagged,
+                    disclosed,
                     private_a: out.private_a,
                     private_b: out.private_b,
                 })

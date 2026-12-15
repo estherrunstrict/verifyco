@@ -2136,3 +2136,231 @@ async fn expired_verified_report_token_shows_reopen_and_refreshes(pool: PgPool) 
     assert!(active.body.contains("data-three-year-card"));
     assert!(!active.body.contains("data-report-expired"));
 }
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn both_flagged_in_token_disclose_propagates_to_hold_state_and_neutral_hold(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks.clone(), 9_900, 2).await;
+    let years = vec![
+        engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+        engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+        engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+    ];
+    let a_arrears = engine::Arrears {
+        national_tax: engine::Check::Found,
+        local_tax: engine::Check::Clear,
+        health_insurance: engine::Check::Clear,
+    };
+    let b_arrears = engine::Arrears {
+        national_tax: engine::Check::Clear,
+        local_tax: engine::Check::Clear,
+        health_insurance: engine::Check::Found,
+    };
+
+    let room = create_paid_verified_room(&s, 9_900, "pk-p7-in-token-a").await;
+    let tok_a = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::A,
+        checks.clone(),
+        years.clone(),
+        a_arrears,
+        enclave::DisclosureChoice::Disclose,
+    );
+    let tok_b = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::B,
+        checks.clone(),
+        years.clone(),
+        b_arrears,
+        enclave::DisclosureChoice::Hold,
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    let second = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (
+            second.status,
+            second.json()["from"].as_str(),
+            second.json()["to"].as_str()
+        ),
+        (200, Some("WAITING_FOR_PARTNER"), Some("HELD"))
+    );
+
+    let hold_state: Option<String> =
+        sqlx::query_scalar("SELECT hold_state FROM rooms WHERE id = $1")
+            .bind(room.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(hold_state.as_deref(), Some("DISCLOSED_A"));
+    assert_eq!(s.get(&format!("/r/{}", room.a)).await.page(), "hold");
+    assert_eq!(s.get(&format!("/r/{}", room.b)).await.page(), "notice");
+
+    let disc_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/disclose", room.b),
+            Some(&json!({ "key": room.key })),
+        )
+        .await;
+    assert_eq!(
+        (disc_b.status, disc_b.json()["to"].as_str()),
+        (200, Some("OPENED"))
+    );
+    let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
+    let rep_b = s.get(&format!("/r/{}/report", room.b)).await;
+    assert_eq!((rep_a.page(), rep_b.page()), ("report", "report"));
+    assert!(rep_a.body.contains("국세 체납"));
+    assert!(rep_a.body.contains("건강보험료 체납"));
+    assert!(rep_a.body.contains("지방세 체납 없음"));
+
+    let rev_room = create_paid_verified_room(&s, 9_900, "pk-p7-in-token-reverify").await;
+    let tok_a_hold = enclave.mint_custom_token(
+        rev_room.id,
+        enclave::Partner::A,
+        checks.clone(),
+        years.clone(),
+        a_arrears,
+        enclave::DisclosureChoice::Hold,
+    );
+    let tok_b_hold = enclave.mint_custom_token(
+        rev_room.id,
+        enclave::Partner::B,
+        checks.clone(),
+        years.clone(),
+        b_arrears,
+        enclave::DisclosureChoice::Hold,
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", rev_room.a),
+            Some(&json!({ "key": rev_room.key, "partner_token": tok_a_hold.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", rev_room.b),
+            Some(&json!({ "key": rev_room.key, "partner_token": tok_b_hold.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("HELD")
+    );
+    assert_eq!(s.get(&format!("/r/{}", rev_room.a)).await.page(), "notice");
+    assert_eq!(s.get(&format!("/r/{}", rev_room.b)).await.page(), "notice");
+
+    let tok_a_reverify_disclose = enclave.mint_custom_token(
+        rev_room.id,
+        enclave::Partner::A,
+        checks,
+        years,
+        a_arrears,
+        enclave::DisclosureChoice::Disclose,
+    );
+    let rev_a = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/reverify", rev_room.a),
+            Some(
+                &json!({ "key": rev_room.key, "partner_token": tok_a_reverify_disclose.as_str() }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (rev_a.status, rev_a.json()["to"].as_str()),
+        (200, Some("HELD"))
+    );
+    let rev_hold: Option<String> = sqlx::query_scalar("SELECT hold_state FROM rooms WHERE id = $1")
+        .bind(rev_room.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rev_hold.as_deref(), Some("DISCLOSED_A"));
+    assert_eq!(s.get(&format!("/r/{}", rev_room.a)).await.page(), "hold");
+    assert_eq!(s.get(&format!("/r/{}", rev_room.b)).await.page(), "notice");
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn reverify_error_return_at_attempt_limit_links_back_to_notice(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks.clone(), 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-p7-ret-limit").await;
+
+    let years = vec![
+        engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+        engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+        engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+    ];
+    let tok_a = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::A,
+        checks.clone(),
+        years,
+        engine::Arrears {
+            national_tax: engine::Check::Found,
+            local_tax: engine::Check::Clear,
+            health_insurance: engine::Check::Clear,
+        },
+        enclave::DisclosureChoice::Hold,
+    );
+    let tok_b = enclave.mint_partner_token(room.id, enclave::Partner::B, checks);
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b.as_str() }))
+        )
+        .await
+        .json()["to"],
+        json!("HELD")
+    );
+
+    for _ in 0..3 {
+        sqlx::query(
+            "INSERT INTO room_events (room_id, event, from_status, to_status, partner)
+             VALUES ($1, 'AUTH_STARTED', 'HELD', 'HELD', 'a')",
+        )
+        .bind(room.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let ret = s.get(&format!("/r/{}/return?e=cancelled", room.a)).await;
+    assert_eq!((ret.status, ret.page()), (200, "return"));
+    assert!(ret.body.contains(r#"data-return-reverify="true""#));
+    assert!(!ret.body.contains("다시 시도하기"));
+    assert!(ret.body.contains(&format!(r#"data-go="/r/{}""#, room.a)));
+    assert!(ret.body.contains("안내 화면으로 돌아가기"));
+}

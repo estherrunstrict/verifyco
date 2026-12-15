@@ -19,12 +19,10 @@ pub fn router(pool: PgPool) -> Router {
         .with_state(pool)
 }
 
-/// The health check and the room pages, as `verify serve` runs them without an enclave.
 pub fn app(pool: PgPool, table: PercentileTable) -> Router {
     app_with_enclave(pool, table, None, CheckKind::ALL.into_iter().collect())
 }
 
-/// The full app with optional attested enclave and configured Clean Pass checks.
 pub fn app_with_enclave(
     pool: PgPool,
     table: PercentileTable,

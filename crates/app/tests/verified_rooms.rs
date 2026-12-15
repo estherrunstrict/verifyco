@@ -1,7 +1,3 @@
-//! Verified couple rooms, Clean Pass holds, disclosures, re-verification, signed report tokens,
-//! refresh limits, tamper rejection, concurrency, timeouts, expiry, and retention sweeps on real
-//! Postgres. Needs DATABASE_URL.
-
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -416,7 +412,6 @@ async fn partner_b_cannot_submit_before_a_and_opening_deletes_both_sealed_tokens
     );
     assert_eq!(sealed_count(&pool, invite.room_id).await, 1);
 
-    // No raw token string or persona identity/amounts in Postgres.
     let waiting_dump = dump_room_text(&pool, invite.room_id).await;
     assert!(!waiting_dump.contains(token_a.as_str()));
     assert!(!waiting_dump.contains("steady"));
@@ -438,7 +433,6 @@ async fn partner_b_cannot_submit_before_a_and_opening_deletes_both_sealed_tokens
     );
     assert_eq!(sealed_count(&pool, invite.room_id).await, 0);
 
-    // Verified rooms store report_token ONLY (never plaintext shared_report) and sealed_private ONLY.
     let (has_shared, has_token, hold_state): (bool, bool, Option<String>) = sqlx::query_as(
         "SELECT shared_report IS NOT NULL, report_token IS NOT NULL, hold_state
          FROM rooms WHERE id = $1",
@@ -539,7 +533,6 @@ async fn hold_keeps_both_tokens_and_expiry_deletes_tokens_and_notices(pool: PgPo
         ]
     );
 
-    // No readable check name anywhere in participants!
     let participants_text: Vec<String> =
         sqlx::query_scalar("SELECT p::text FROM participants p WHERE room_id = $1")
             .bind(invite.room_id.0)
@@ -554,7 +547,6 @@ async fn hold_keeps_both_tokens_and_expiry_deletes_tokens_and_notices(pool: PgPo
         );
     }
 
-    // Move created_at back 7 days and expire.
     sqlx::query("UPDATE rooms SET created_at = created_at - interval '7 days' WHERE id = $1")
         .bind(invite.room_id.0)
         .execute(&pool)
@@ -616,7 +608,6 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         .await
         .unwrap();
 
-    // Token minted for another room.
     let wrong_room_b = enclave
         .mint_token(
             other_room.room_id,
@@ -642,7 +633,6 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         "{err:?}"
     );
 
-    // Token minted for partner A submitted by partner B.
     let wrong_partner = enclave
         .mint_token(
             invite.room_id,
@@ -668,7 +658,6 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         "{err:?}"
     );
 
-    // Token with different checks subset (decision 6).
     let subset_checks = enclave
         .mint_token(
             invite.room_id,
@@ -697,7 +686,6 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         "{err:?}"
     );
 
-    // Expired partner token.
     let expired_b = enclave
         .mint_token(
             invite.room_id,
@@ -723,7 +711,6 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         "{err:?}"
     );
 
-    // Room is still untouched in WAITING_FOR_PARTNER with 1 sealed input.
     let view = store.show(invite.room_id).await.unwrap().unwrap();
     assert_eq!(view.status, RoomStatus::WaitingForPartner);
     assert_eq!(view.sealed_by, BTreeSet::from([Partner::A]));
@@ -885,7 +872,6 @@ async fn combine_timeout_rolls_back_so_partner_can_retry(pool: PgPool) {
         ["ROOM_CREATED", "FIRST_SUBMITTED"]
     );
 
-    // Retry with adequate timeout opens the room cleanly.
     let retry_store = slow_store.with_combine_timeout(Duration::from_secs(2));
     let opened = retry_store
         .submit(
@@ -906,7 +892,6 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
     let enclave = Arc::new(InProcessEnclave::new(3600));
     let store = make_store(pool.clone(), enclave.clone());
 
-    // Case 1: Both flagged with Hold -> A discloses (stays HELD), duplicate A is no-op, B discloses -> OPENED.
     let invite = store
         .create(&VerificationLevel::verified_all_checks())
         .await
@@ -963,7 +948,6 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
             .to,
         RoomStatus::Held
     );
-    // Idempotent repeat disclose by A changes nothing.
     let calls_before_repeat = enclave.combine_calls.load(Ordering::SeqCst);
     assert_eq!(
         store
@@ -997,7 +981,6 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
         vec![CheckKind::NationalTax, CheckKind::LocalTax]
     );
 
-    // Case 2: Both flagged, A chose in-token Disclose, B chose Hold -> B's app disclose opens immediately.
     let invite2 = store
         .create(&VerificationLevel::verified_all_checks())
         .await
@@ -1055,8 +1038,6 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
         RoomStatus::Opened
     );
 
-    // Case 3: Both flagged -> A discloses (DISCLOSED_A) -> A reverifies clean (must clear A's
-    // disclosure bit so enclave does not return NotFlagged) -> room becomes FLAGGED_B -> B reverifies clean -> OPENED.
     let invite3 = store
         .create(&VerificationLevel::verified_all_checks())
         .await
@@ -1130,7 +1111,6 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
             .to,
         RoomStatus::Held
     );
-    // A is now Clear so A cannot disclose anymore.
     assert!(matches!(
         store
             .disclose(invite3.room_id, Partner::A, &invite3.token_a, &invite3.key)
@@ -1179,7 +1159,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     let enclave = Arc::new(InProcessEnclave::new(3600));
     let s = spawn_http(pool.clone(), enclave.clone()).await;
 
-    // Create a verified room via HTTP.
     let created = s
         .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
         .await;
@@ -1190,7 +1169,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     let tok_b_hex = v["token_b"].as_str().unwrap().to_owned();
     let key = v["key"].as_str().unwrap().to_owned();
 
-    // Invite page for partner A is gated until A submits in a verified room (decision 6).
     let early_invite = s.send("GET", &format!("/r/{tok_a_hex}/invite"), None).await;
     assert_eq!(early_invite.status, 303);
     assert_eq!(
@@ -1198,7 +1176,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         Some(format!("/r/{tok_a_hex}").as_str())
     );
 
-    // Self-typed body to a verified room -> 409 level_mismatch, room unchanged.
     let wrong_body = s
         .send(
             "POST",
@@ -1215,7 +1192,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         (409, json!({ "error": "level_mismatch" }))
     );
 
-    // Unknown field (e.g. identity) is rejected at boundary.
     let unknown_field = s
         .send(
             "POST",
@@ -1229,7 +1205,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         .await;
     assert_eq!(unknown_field.status, 400);
 
-    // Token submitted to a self-typed room -> 409 level_mismatch, room unchanged.
     let self_room = s.send("POST", "/api/rooms", None).await.json();
     let self_a = self_room["token_a"].as_str().unwrap();
     let self_key = self_room["key"].as_str().unwrap();
@@ -1255,7 +1230,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         (409, json!({ "error": "level_mismatch" }))
     );
 
-    // A submits -> WaitingForPartner, and NOW A's invite page appears.
     let sub_a = s
         .send(
             "POST",
@@ -1273,7 +1247,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     let ready_invite = s.send("GET", &format!("/r/{tok_a_hex}/invite"), None).await;
     assert_eq!(ready_invite.status, 200);
 
-    // B submits local-tax -> HELD.
     let pt_b = enclave
         .mint_token(
             room_id,
@@ -1296,7 +1269,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         (200, json!({ "from": "WAITING_FOR_PARTNER", "to": "HELD" }))
     );
 
-    // Neutral status and report for A while HELD: zero check names, zero partner letters.
     let status_a = s
         .send("GET", &format!("/api/r/{tok_a_hex}/status"), None)
         .await;
@@ -1313,7 +1285,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         );
     }
 
-    // B's private API with room key names 지방세; A's private API has empty failed_checks.
     let priv_b = s
         .send(
             "POST",
@@ -1338,7 +1309,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     assert_eq!(priv_a.json()["flagged"], json!(false));
     assert_eq!(priv_a.json()["failed_checks"], json!([]));
 
-    // A discloses -> refused (409 not_allowed); B discloses -> opens with 지방세 line.
     let disc_a = s
         .send(
             "POST",
@@ -1372,7 +1342,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     assert_eq!(rj["disclosed_checks"], json!(["local_tax"]));
     assert_eq!(rj["disclosed_check_labels"], json!(["지방세 체납"]));
 
-    // Fresh held room: B re-verifies via HTTP /reverify with steady -> opens all clear.
     let created2 = s
         .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
         .await
@@ -1448,7 +1417,6 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
 
 #[sqlx::test(migrator = "verify::MIGRATOR")]
 async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPool) {
-    // 1-second report TTL to exercise expiry + refresh cleanly.
     let enclave = Arc::new(InProcessEnclave::new(1));
     let s = spawn_http(pool.clone(), enclave.clone()).await;
 
@@ -1494,7 +1462,6 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
     )
     .await;
 
-    // Wait for 1s TTL to expire -> 410 token_expired.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     let expired = s.send("GET", &format!("/api/r/{a}/report"), None).await;
     assert_eq!(
@@ -1502,7 +1469,6 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
         (410, json!({ "error": "token_expired" }))
     );
 
-    // Refresh succeeds up to 10 times; 11th returns 429 refresh_limit_reached.
     for i in 1..=10 {
         let refreshed = s
             .send("POST", &format!("/api/r/{a}/report/refresh"), None)
@@ -1526,7 +1492,6 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
     .unwrap();
     assert_eq!(refresh_rows, 10);
 
-    // Tamper 1 byte of rooms.report_token -> never served and logs `report token invalid room=<id>`.
     let orig_token: String = sqlx::query_scalar("SELECT report_token FROM rooms WHERE id = $1")
         .bind(room_id.0)
         .fetch_one(&pool)
@@ -1554,7 +1519,6 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
     assert!(!log_text.contains("150000000"));
     assert!(!log_text.contains(&tampered));
 
-    // Restore original token, move opened_at back 7 days, run retention sweep -> cleared!
     sqlx::query(
         "UPDATE rooms SET report_token = $2, opened_at = opened_at - interval '7 days' WHERE id = $1",
     )
@@ -1593,7 +1557,6 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
         (after_private.status, after_private.json()),
         (410, json!({ "error": "retention_expired" }))
     );
-    // Room stays OPENED with zero stored reports or private results.
     let view = store.show(room_id).await.unwrap().unwrap();
     assert_eq!(view.status, RoomStatus::Opened);
     assert_eq!(view.results_stored, 0);
@@ -1684,7 +1647,6 @@ async fn migration_0003_preserves_phase0_self_typed_rows(pool: PgPool) {
     sqlx::raw_sql(M1).execute(&pool).await.unwrap();
     sqlx::raw_sql(M2).execute(&pool).await.unwrap();
 
-    // Seed an existing Phase 0 OPENED room and WAITING_FOR_PARTNER room before running 0003.
     let opened_id = Uuid::new_v4();
     let waiting_id = Uuid::new_v4();
     let expired_id = Uuid::new_v4();
@@ -1740,4 +1702,318 @@ async fn migration_0003_preserves_phase0_self_typed_rows(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(sealed_partner, "a");
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn expired_cross_room_report_token_is_rejected_before_expiry_or_refresh(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(1));
+    let store = make_store(pool.clone(), enclave.clone());
+    let level = VerificationLevel::verified_all_checks();
+
+    let open_room = async || {
+        let inv = store.create(&level).await.unwrap();
+        let pa = enclave
+            .mint_token(
+                inv.room_id,
+                Partner::A,
+                VerifiedLevel::all_checks(),
+                "steady",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        let pb = enclave
+            .mint_token(
+                inv.room_id,
+                Partner::B,
+                VerifiedLevel::all_checks(),
+                "rising",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        store
+            .submit(
+                inv.room_id,
+                Partner::A,
+                &inv.token_a,
+                &inv.key,
+                &Submission::verified(pa),
+            )
+            .await
+            .unwrap();
+        store
+            .submit(
+                inv.room_id,
+                Partner::B,
+                &inv.token_b,
+                &inv.key,
+                &Submission::verified(pb),
+            )
+            .await
+            .unwrap();
+        inv.room_id
+    };
+
+    let r1 = open_room().await;
+    let r2 = open_room().await;
+    let token_r1: String = sqlx::query_scalar("SELECT report_token FROM rooms WHERE id = $1")
+        .bind(r1.0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE rooms SET report_token = $2 WHERE id = $1")
+        .bind(r2.0)
+        .bind(&token_r1)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(matches!(
+        store.read_report(r2, OffsetDateTime::now_utc()).await,
+        Err(RoomError::InvalidReportToken)
+    ));
+    assert!(matches!(
+        store.refresh_report(r2, OffsetDateTime::now_utc()).await,
+        Err(RoomError::InvalidReportToken)
+    ));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn disclose_and_reverify_on_already_expired_room_return_410_expired(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(3600));
+    let s = spawn_http(pool.clone(), enclave.clone()).await;
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await
+        .json();
+    let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+    let a = created["token_a"].as_str().unwrap().to_owned();
+    let b = created["token_b"].as_str().unwrap().to_owned();
+    let k = created["key"].as_str().unwrap().to_owned();
+
+    let pt_a = enclave
+        .mint_token(
+            room_id,
+            Partner::A,
+            VerifiedLevel::all_checks(),
+            "steady",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    let pt_b = enclave
+        .mint_token(
+            room_id,
+            Partner::B,
+            VerifiedLevel::all_checks(),
+            "local-tax",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    s.send(
+        "POST",
+        &format!("/api/r/{a}/submit"),
+        Some(&json!({ "key": k, "partner_token": pt_a.as_str() })),
+    )
+    .await;
+    s.send(
+        "POST",
+        &format!("/api/r/{b}/submit"),
+        Some(&json!({ "key": k, "partner_token": pt_b.as_str() })),
+    )
+    .await;
+
+    sqlx::query("UPDATE rooms SET created_at = created_at - interval '8 days' WHERE id = $1")
+        .bind(room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let store = make_store(pool.clone(), enclave.clone());
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    let disc = s
+        .send(
+            "POST",
+            &format!("/api/r/{b}/disclose"),
+            Some(&json!({ "key": k })),
+        )
+        .await;
+    assert_eq!(
+        (disc.status, disc.json()),
+        (410, json!({ "error": "expired" }))
+    );
+
+    let fresh_b = enclave
+        .mint_token(
+            room_id,
+            Partner::B,
+            VerifiedLevel::all_checks(),
+            "steady",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    let rev = s
+        .send(
+            "POST",
+            &format!("/api/r/{b}/reverify"),
+            Some(&json!({ "key": k, "partner_token": fresh_b.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (rev.status, rev.json()),
+        (410, json!({ "error": "expired" }))
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn sweep_retention_clears_orphaned_participant_private_results(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(3600));
+    let store = make_store(pool.clone(), enclave.clone());
+    let invite = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let pa = enclave
+        .mint_token(
+            invite.room_id,
+            Partner::A,
+            VerifiedLevel::all_checks(),
+            "steady",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    let pb = enclave
+        .mint_token(
+            invite.room_id,
+            Partner::B,
+            VerifiedLevel::all_checks(),
+            "rising",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    store
+        .submit(
+            invite.room_id,
+            Partner::A,
+            &invite.token_a,
+            &invite.key,
+            &Submission::verified(pa),
+        )
+        .await
+        .unwrap();
+    store
+        .submit(
+            invite.room_id,
+            Partner::B,
+            &invite.token_b,
+            &invite.key,
+            &Submission::verified(pb),
+        )
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "UPDATE rooms SET report_token = NULL, opened_at = opened_at - interval '8 days' WHERE id = $1",
+    )
+    .bind(invite.room_id.0)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let swept = store
+        .sweep_retention(OffsetDateTime::now_utc(), time::Duration::days(7))
+        .await
+        .unwrap();
+    assert_eq!(swept, 1);
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM participants WHERE room_id = $1 AND sealed_private IS NOT NULL",
+    )
+    .bind(invite.room_id.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_first_submits_do_not_overwrite_accepted_partner_token(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(3600));
+    let s = spawn_http(pool.clone(), enclave.clone()).await;
+
+    for _ in 0..5 {
+        let created = s
+            .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+            .await
+            .json();
+        let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+        let a = created["token_a"].as_str().unwrap().to_owned();
+        let b = created["token_b"].as_str().unwrap().to_owned();
+        let k = created["key"].as_str().unwrap().to_owned();
+
+        let flagged_a = enclave
+            .mint_token(
+                room_id,
+                Partner::A,
+                VerifiedLevel::all_checks(),
+                "local-tax",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        let clean_a = enclave
+            .mint_token(
+                room_id,
+                Partner::A,
+                VerifiedLevel::all_checks(),
+                "steady",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        let clean_b = enclave
+            .mint_token(
+                room_id,
+                Partner::B,
+                VerifiedLevel::all_checks(),
+                "rising",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+
+        let path_a = format!("/api/r/{a}/submit");
+        let body_flagged = json!({ "key": k, "partner_token": flagged_a.as_str() });
+        let body_clean = json!({ "key": k, "partner_token": clean_a.as_str() });
+        let (r_flagged, r_clean) = tokio::join!(
+            s.send("POST", &path_a, Some(&body_flagged)),
+            s.send("POST", &path_a, Some(&body_clean)),
+        );
+        let (flagged_won, clean_won) = (r_flagged.status == 200, r_clean.status == 200);
+        assert_ne!(flagged_won, clean_won);
+        let loser = if flagged_won { &r_clean } else { &r_flagged };
+        assert_eq!(
+            (loser.status, loser.json()),
+            (409, json!({ "error": "already_submitted" }))
+        );
+
+        let after_b = s
+            .send(
+                "POST",
+                &format!("/api/r/{b}/submit"),
+                Some(&json!({ "key": k, "partner_token": clean_b.as_str() })),
+            )
+            .await;
+        assert_eq!(after_b.status, 200);
+        let expected_to = if flagged_won { "HELD" } else { "OPENED" };
+        assert_eq!(after_b.json()["to"], json!(expected_to));
+    }
 }

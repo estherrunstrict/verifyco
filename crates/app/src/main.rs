@@ -151,7 +151,6 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-/// How often `serve` expires overdue rooms and sweeps opened rooms past `RESULT_RETENTION_DAYS`.
 const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
 
 async fn sweep(store: RoomStore, retention: time::Duration) {

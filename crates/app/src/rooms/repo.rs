@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use enclave::{ReportOutcome, ReportPayload, ReportToken, TokenError, UnixSeconds};
+use enclave::{ReportOutcome, ReportPayload, ReportToken, UnixSeconds};
 use engine::{CheckKind, PrivateResult, SharedReport};
 use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -70,7 +70,6 @@ pub struct VerifiedReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReportRead {
     Waiting,
-    /// Neutral hold: carries no partner letter and no check name.
     Held,
     SelfTyped(SharedReport),
     Verified(VerifiedReport),
@@ -140,6 +139,13 @@ struct Submitter<'a> {
     partner: Partner,
     key: &'a RoomKey,
     submission: &'a Submission,
+}
+
+#[derive(Clone, Copy)]
+struct RoomRef<'a> {
+    id: RoomId,
+    room: &'a Room,
+    now: OffsetDateTime,
 }
 
 #[derive(Clone)]
@@ -266,8 +272,16 @@ impl RoomStore {
         let (room, created_at, key_check) = lock_room(&mut tx, room_id).await?;
         seal::verify_key_check(key, &key_check_data(room_id), &key_check)?;
         if is_expirable(room.status()) && is_overdue(created_at, now) {
-            self.apply_direct(&mut tx, room_id, &room, &RoomEvent::TtlExpired, None, now)
-                .await?;
+            self.apply_direct(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &RoomEvent::TtlExpired,
+            )
+            .await?;
             tx.commit().await?;
             return Err(RoomError::Expired);
         }
@@ -297,7 +311,17 @@ impl RoomStore {
             submission,
         };
         let outcome = self
-            .run_event(&mut tx, room_id, &room, &event, Some(submitter), key, now)
+            .run_event(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &event,
+                Some(submitter),
+                key,
+            )
             .await?;
         tx.commit().await?;
         Ok(outcome)
@@ -318,15 +342,36 @@ impl RoomStore {
         let (room, created_at, key_check) = lock_room(&mut tx, room_id).await?;
         seal::verify_key_check(key, &key_check_data(room_id), &key_check)?;
         if is_expirable(room.status()) && is_overdue(created_at, now) {
-            self.apply_direct(&mut tx, room_id, &room, &RoomEvent::TtlExpired, None, now)
-                .await?;
+            self.apply_direct(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &RoomEvent::TtlExpired,
+            )
+            .await?;
             tx.commit().await?;
             return Err(RoomError::Expired);
+        }
+        if room.status() == RoomStatus::Expired {
+            return Err(RoomError::Closed(RoomStatus::Expired));
         }
 
         let event = RoomEvent::Disclosed { by: partner };
         let outcome = self
-            .run_event(&mut tx, room_id, &room, &event, None, key, now)
+            .run_event(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &event,
+                None,
+                key,
+            )
             .await?;
         tx.commit().await?;
         Ok(outcome)
@@ -348,10 +393,21 @@ impl RoomStore {
         let (room, created_at, key_check) = lock_room(&mut tx, room_id).await?;
         seal::verify_key_check(key, &key_check_data(room_id), &key_check)?;
         if is_expirable(room.status()) && is_overdue(created_at, now) {
-            self.apply_direct(&mut tx, room_id, &room, &RoomEvent::TtlExpired, None, now)
-                .await?;
+            self.apply_direct(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &RoomEvent::TtlExpired,
+            )
+            .await?;
             tx.commit().await?;
             return Err(RoomError::Expired);
+        }
+        if room.status() == RoomStatus::Expired {
+            return Err(RoomError::Closed(RoomStatus::Expired));
         }
         let submission = Submission::Verified(partner_token.clone());
         if room.level.base != BaseLevel::Verified {
@@ -377,7 +433,17 @@ impl RoomStore {
             submission: &submission,
         };
         let outcome = self
-            .run_event(&mut tx, room_id, &room, &event, Some(submitter), key, now)
+            .run_event(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &event,
+                Some(submitter),
+                key,
+            )
             .await?;
         tx.commit().await?;
         Ok(outcome)
@@ -499,16 +565,13 @@ impl RoomStore {
                         .verifying_key()
                         .ok_or(ComputeError::EnclaveUnavailable)?;
                     let token = ReportToken::from_wire(raw);
-                    match token.verify(pinned, UnixSeconds(now.unix_timestamp())) {
-                        Ok(payload) => Ok(ReportRead::Verified(verified_from_payload(
-                            room_id, &level, token, payload,
-                        )?)),
-                        Err(TokenError::Expired) => Ok(ReportRead::TokenExpired),
-                        Err(_) => {
-                            tracing::error!("report token invalid room={}", room_id.0);
-                            Err(RoomError::InvalidReportToken)
-                        }
+                    let payload = verify_stored_report_payload(room_id, &level, &token, pinned)?;
+                    if UnixSeconds(now.unix_timestamp()) >= payload.expires_at {
+                        return Ok(ReportRead::TokenExpired);
                     }
+                    Ok(ReportRead::Verified(verified_from_payload(
+                        room_id, &level, token, payload,
+                    )?))
                 }
             },
         }
@@ -535,16 +598,7 @@ impl RoomStore {
             .verifying_key()
             .ok_or(ComputeError::EnclaveUnavailable)?;
         let stored = ReportToken::from_wire(raw);
-        match stored.verify(pinned, UnixSeconds(now.unix_timestamp())) {
-            Ok(payload) => {
-                validate_report_payload(room_id, &room.level, &payload)?;
-            }
-            Err(TokenError::Expired) => {}
-            Err(_) => {
-                tracing::error!("report token invalid room={}", room_id.0);
-                return Err(RoomError::InvalidReportToken);
-            }
-        }
+        let _ = verify_stored_report_payload(room_id, &room.level, &stored, pinned)?;
 
         let recent: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM room_events
@@ -605,8 +659,16 @@ impl RoomStore {
         for id in &due {
             let room_id = RoomId(*id);
             let (room, _, _) = lock_room(&mut tx, room_id).await?;
-            self.apply_direct(&mut tx, room_id, &room, &RoomEvent::TtlExpired, None, now)
-                .await?;
+            self.apply_direct(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &RoomEvent::TtlExpired,
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(due.len() as u64)
@@ -623,8 +685,16 @@ impl RoomStore {
         if !is_expirable(room.status()) || !is_overdue(created_at, now) {
             return Ok(false);
         }
-        self.apply_direct(&mut tx, room_id, &room, &RoomEvent::TtlExpired, None, now)
-            .await?;
+        self.apply_direct(
+            &mut tx,
+            RoomRef {
+                id: room_id,
+                room: &room,
+                now,
+            },
+            &RoomEvent::TtlExpired,
+        )
+        .await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -638,11 +708,19 @@ impl RoomStore {
     ) -> Result<u64, RoomError> {
         let mut tx = self.pool.begin().await?;
         let due: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM rooms
-             WHERE status = 'OPENED'
-               AND (shared_report IS NOT NULL OR report_token IS NOT NULL)
-               AND coalesce(opened_at, updated_at) <= $1
-             ORDER BY coalesce(opened_at, updated_at)
+            "SELECT r.id FROM rooms r
+             WHERE r.status = 'OPENED'
+               AND coalesce(r.opened_at, r.updated_at) <= $1
+               AND (
+                   r.shared_report IS NOT NULL
+                   OR r.report_token IS NOT NULL
+                   OR EXISTS (
+                       SELECT 1 FROM participants p
+                       WHERE p.room_id = r.id
+                         AND (p.private_result IS NOT NULL OR p.sealed_private IS NOT NULL)
+                   )
+               )
+             ORDER BY coalesce(r.opened_at, r.updated_at)
              FOR UPDATE SKIP LOCKED",
         )
         .bind(now - retention)
@@ -739,40 +817,33 @@ impl RoomStore {
     async fn apply_direct(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        room_id: RoomId,
-        room: &Room,
+        target: RoomRef<'_>,
         event: &RoomEvent,
-        submitter: Option<Submitter<'_>>,
-        now: OffsetDateTime,
     ) -> Result<SubmitOutcome, RoomError> {
-        let Transition::Direct { next, effects } = transition(room, event)? else {
+        let Transition::Direct { next, effects } = transition(target.room, event)? else {
             return Err(RoomError::Unreadable(
                 "direct transition unexpectedly required combine".into(),
             ));
         };
-        self.apply_effects_and_update(
-            tx, room_id, room, &next, &effects, submitter, None, None, now,
-        )
-        .await
+        self.apply_effects_and_update(tx, target, &next, &effects, None, None)
+            .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn run_event(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        room_id: RoomId,
-        room: &Room,
+        target: RoomRef<'_>,
         event: &RoomEvent,
         submitter: Option<Submitter<'_>>,
         key: &RoomKey,
-        now: OffsetDateTime,
     ) -> Result<SubmitOutcome, RoomError> {
+        let RoomRef {
+            id: room_id, room, ..
+        } = target;
         match transition(room, event)? {
             Transition::Direct { next, effects } => {
-                self.apply_effects_and_update(
-                    tx, room_id, room, &next, &effects, submitter, None, None, now,
-                )
-                .await
+                self.apply_effects_and_update(tx, target, &next, &effects, submitter, None)
+                    .await
             }
             Transition::NeedsCombine(pending) => {
                 if pending.seals_input_before_combine() {
@@ -840,33 +911,31 @@ impl RoomStore {
                 let (next, effects) = pending.resolve(decision)?;
                 self.apply_effects_and_update(
                     tx,
-                    room_id,
-                    room,
+                    target,
                     &next,
                     &effects,
                     submitter,
                     Some((&outcome, key)),
-                    None,
-                    now,
                 )
                 .await
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn apply_effects_and_update(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        room_id: RoomId,
-        room: &Room,
+        target: RoomRef<'_>,
         next: &RoomPhase,
         effects: &[Effect],
         submitter: Option<Submitter<'_>>,
         combine_result: Option<(&Outcome, &RoomKey)>,
-        _unused: Option<()>,
-        now: OffsetDateTime,
     ) -> Result<SubmitOutcome, RoomError> {
+        let RoomRef {
+            id: room_id,
+            room,
+            now,
+        } = target;
         let missing = || RoomError::Unreadable("a room effect ran without required data".into());
         let mut shared_report: Option<SharedReport> = None;
         let mut report_token: Option<String> = None;
@@ -1038,6 +1107,20 @@ struct ReportReadRow {
     shared_report: Option<sqlx::types::Json<SharedReport>>,
     report_token: Option<String>,
     created_at: OffsetDateTime,
+}
+
+fn verify_stored_report_payload(
+    room_id: RoomId,
+    level: &VerificationLevel,
+    token: &ReportToken,
+    pinned: &enclave::PinnedKey,
+) -> Result<ReportPayload, RoomError> {
+    let payload = token.verify(pinned, UnixSeconds(i64::MIN)).map_err(|_| {
+        tracing::error!("report token invalid room={}", room_id.0);
+        RoomError::InvalidReportToken
+    })?;
+    validate_report_payload(room_id, level, &payload)?;
+    Ok(payload)
 }
 
 fn validate_report_payload(

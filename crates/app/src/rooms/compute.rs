@@ -1,6 +1,3 @@
-//! The seam between rooms and computation backends (`EngineCompute` for self-typed rooms,
-//! `EnclaveCompute` for verified rooms, `DispatchCompute` to compose both).
-
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::Path;
@@ -18,13 +15,10 @@ use super::repo::RoomId;
 use super::state::{BaseLevel, Partner, VerificationLevel};
 use crate::enclave::{CombineInput, EnclaveClient, EnclaveError};
 
-/// The largest self-typed input a submit accepts, in bytes of JSON.
 pub const MAX_INPUT_BYTES: usize = 16 * 1024;
 
-/// The largest signed `PartnerToken` a submit or re-verify accepts, in bytes.
 pub const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
-/// Maximum wall-clock time a combine or refresh may hold a room's row lock.
 pub const COMBINE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One partner's self-typed input behind a `Debug` that prints no field.
@@ -74,7 +68,6 @@ impl fmt::Debug for PartnerInput {
     }
 }
 
-/// One partner's submission to a room: either a self-typed input or a signed `PartnerToken`.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Submission {
     SelfTyped {
@@ -146,7 +139,6 @@ impl fmt::Debug for Submission {
     }
 }
 
-/// Room context against which `Compute::check` validates an incoming submission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CheckContext {
     pub room_id: RoomId,
@@ -154,8 +146,6 @@ pub struct CheckContext {
     pub now: OffsetDateTime,
 }
 
-/// What a room stores when it opens. Separated by level so verified rooms never hold plaintext
-/// `SharedReport` and self-typed rooms never hold a `ReportToken` (decision 3).
 #[derive(Clone, PartialEq, Eq)]
 pub enum Computed {
     SelfTyped {
@@ -261,7 +251,6 @@ pub trait Compute: Send + Sync {
     }
 }
 
-/// The pure engine over one percentile table for Phase 0 self-typed rooms.
 pub struct EngineCompute {
     table: PercentileTable,
 }
@@ -314,7 +303,6 @@ impl Compute for EngineCompute {
     }
 }
 
-/// Verified-room compute backed by an attested `EnclaveClient`.
 pub struct EnclaveCompute {
     enclave: Arc<dyn EnclaveClient>,
 }
@@ -420,7 +408,6 @@ impl Compute for EnclaveCompute {
     }
 }
 
-/// Routes `SelfTyped` submissions to `engine` and `Verified` submissions to `enclave`.
 pub struct DispatchCompute {
     engine: Arc<dyn Compute>,
     enclave: Option<EnclaveCompute>,

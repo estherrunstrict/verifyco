@@ -33,7 +33,6 @@ use crate::rooms::{
     VerificationLevel, VerifiedReport, check_kind_label,
 };
 
-/// A submit body holds the key and either one self-typed input or one signed partner token.
 const SUBMIT_BODY_LIMIT: usize = MAX_INPUT_BYTES + 4 * 1024;
 const KEY_BODY_LIMIT: usize = 2 * 1024;
 const CREATE_BODY_LIMIT: usize = 2 * 1024;
@@ -111,8 +110,6 @@ pub fn wrap(app: Router) -> Router {
         .layer(middleware::map_response(security_headers))
 }
 
-/// One line per request. Names the route pattern, never the path, so no participant token
-/// reaches the log, and never reads a body, so no room key does.
 async fn log_request(request: Request, next: middleware::Next) -> Response {
     let method = request.method().clone();
     let route = request
@@ -466,8 +463,6 @@ fn input(token: &ParticipantToken, seat: &ParticipantSeat) -> Response {
     )
 }
 
-/// The invite screen. Only partner A has one. In a verified room, it appears only after A submits
-/// (brief decision 6 and Flow).
 async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
@@ -575,8 +570,6 @@ struct CreateBody {
     level: Option<String>,
 }
 
-/// Creates a room. Empty body creates a Phase 0 `SELF_TYPED` room; `{ "level": "VERIFIED" }`
-/// creates a verified room with Clean Pass checks fixed from `VERIFIED_CHECKS`.
 async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
     let base = if body.is_empty() {
         BaseLevel::SelfTyped
@@ -621,7 +614,6 @@ async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
     }
 }
 
-/// What the waiting page polls. Names the neutral stage only.
 async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (_, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
@@ -696,6 +688,11 @@ async fn submit(
             Submission::self_typed(level, input)
         }
         (None, Some(raw_token)) => {
+            if let Some(raw_level) = body.level.as_deref()
+                && parse_level(raw_level).is_none_or(|l| l.base != BaseLevel::Verified)
+            {
+                return api_error(StatusCode::CONFLICT, "level_mismatch");
+            }
             if raw_token.is_empty() || raw_token.len() > MAX_TOKEN_BYTES {
                 return api_error(StatusCode::BAD_REQUEST, "invalid_token");
             }
@@ -803,7 +800,6 @@ async fn reverify(
     }
 }
 
-/// Decrypts ONLY this partner's `participants.sealed_private` under the room key in the POST body.
 async fn private_api(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
@@ -852,8 +848,6 @@ async fn private_api(
     }
 }
 
-/// Serves the report JSON after verifying the stored `ReportToken` signature for verified rooms.
-/// Returns a neutral `{ "status": "HELD" }` with no check name or partner letter while held.
 async fn report_api(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (_, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
@@ -949,6 +943,10 @@ fn room_error_response(err: RoomError) -> Response {
         RoomError::Rejected(TransitionError::LevelMismatch { .. }) => {
             (StatusCode::CONFLICT, "level_mismatch")
         }
+        RoomError::Rejected(TransitionError::NotAllowed {
+            from: RoomStatus::WaitingForPartner,
+            event: crate::rooms::state::EventKind::FirstSubmitted,
+        }) => (StatusCode::CONFLICT, "already_submitted"),
         RoomError::Rejected(TransitionError::NotAllowed { .. }) => {
             (StatusCode::CONFLICT, "not_allowed")
         }

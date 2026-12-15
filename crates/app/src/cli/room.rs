@@ -1,13 +1,11 @@
-//! `verify room ...`: drive self-typed and verified rooms from the shell.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
 use enclave::{
-    AttestationPolicy, BoxFuture, DisclosureChoice, Disclosures, FinishPreview, PartnerHeader,
-    PartnerToken, SessionSpec, UnixSeconds, VerifiedLevel,
+    AttestationPolicy, BoxFuture, DisclosureChoice, Disclosures, FinishPreview, PartnerToken,
+    SessionSpec, UnixSeconds, VerifiedLevel,
 };
 use hyper::{Method, StatusCode};
 use serde::Deserialize;
@@ -339,8 +337,6 @@ fn read_input(path: &Path, partner: Partner) -> Result<PartnerInput, Box<dyn std
     Ok(PartnerInput::from_json(value)?)
 }
 
-/// Reads a `PartnerToken` from either a literal token string, a raw token file, or a JSON file
-/// produced by `verify enclave demo --tokens-only` (`token_a` / `token_b`).
 fn read_partner_token(
     arg: &str,
     partner: Partner,
@@ -447,8 +443,6 @@ struct AuthWire {
 #[derive(Deserialize)]
 struct TokenWire {
     partner_token: PartnerToken,
-    #[allow(dead_code)]
-    header: PartnerHeader,
 }
 
 async fn mint_bench_token(

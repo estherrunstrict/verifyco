@@ -1,6 +1,3 @@
--- Verified rooms, Clean Pass holds, signed report tokens, sealed private notices, and retention.
--- Keeps all existing Phase 0 self-typed rows valid.
-
 ALTER TABLE rooms
     DROP CONSTRAINT rooms_status_check,
     DROP CONSTRAINT rooms_check,
@@ -54,6 +51,9 @@ ALTER TABLE participants
         CHECK (sealed_private IS NULL OR octet_length(sealed_private) >= 28),
     ADD CONSTRAINT participants_private_exclusive_check
         CHECK (private_result IS NULL OR sealed_private IS NULL);
+
+CREATE INDEX participants_private_present ON participants (room_id)
+    WHERE private_result IS NOT NULL OR sealed_private IS NOT NULL;
 
 ALTER TABLE sealed_inputs
     DROP CONSTRAINT sealed_inputs_pkey,

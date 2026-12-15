@@ -288,8 +288,6 @@ impl FromStr for HoldState {
     }
 }
 
-/// Algebraic room state. Makes illegal combinations of status, sealed tokens, and hold flags
-/// unrepresentable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomPhase {
     Created,
@@ -355,7 +353,6 @@ impl RoomPhase {
     }
 }
 
-/// Pure room state loaded under row lock. Holds no input, no token, and no check outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Room {
     pub level: VerificationLevel,
@@ -614,8 +611,7 @@ pub fn transition(room: &Room, event: &RoomEvent) -> Result<Transition, Transiti
             })
         }
         (RoomPhase::WaitingForPartner { sealed_by }, RoomEvent::FirstSubmitted { by, .. })
-            if *sealed_by == *by
-                && (room.level.base == BaseLevel::SelfTyped || *by == Partner::A) =>
+            if *sealed_by == *by && room.level.base == BaseLevel::SelfTyped =>
         {
             Ok(Transition::Direct {
                 next: RoomPhase::WaitingForPartner { sealed_by: *by },
@@ -926,12 +922,6 @@ mod tests {
                         RoomPhase::WaitingForPartner {
                             sealed_by: Partner::A,
                         },
-                        RoomEvent::FirstSubmitted { by: Partner::A, .. },
-                    ) => true,
-                    (
-                        RoomPhase::WaitingForPartner {
-                            sealed_by: Partner::A,
-                        },
                         RoomEvent::SecondSubmitted { by: Partner::B, .. },
                     ) => true,
                     (RoomPhase::Held(hold), RoomEvent::Disclosed { by }) => hold.is_flagged(*by),
@@ -963,11 +953,7 @@ mod tests {
                 }
             }
         }
-        // Created: First(A) + Ttl (2)
-        // Waiting(A): First(A) + Second(B) + Ttl (3)
-        // Held(5): FLAGGED_A (2+1), FLAGGED_B (2+1), FLAGGED_BOTH (4+1), DISCLOSED_A (4+1), DISCLOSED_B (4+1) = 21
-        // Opened: ReportRefreshed (1)
-        assert_eq!(allowed, 2 + 3 + 21 + 1);
+        assert_eq!(allowed, 2 + 2 + 21 + 1);
     }
 
     #[test]
@@ -1029,7 +1015,6 @@ mod tests {
             }
         );
 
-        // Re-verify by already-disclosed A clears A's disclosure bit so enclave does not error.
         let Transition::NeedsCombine(reverify_a) = transition(
             &disclosed_a,
             &RoomEvent::Reverified {
@@ -1049,7 +1034,6 @@ mod tests {
             .unwrap();
         assert_eq!(after_clear_a, RoomPhase::Held(HoldState::FLAGGED_B));
 
-        // Re-verify by flagged B while A is disclosed preserves A's disclosure bit.
         let Transition::NeedsCombine(reverify_b) = transition(
             &disclosed_a,
             &RoomEvent::Reverified {

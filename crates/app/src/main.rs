@@ -12,6 +12,7 @@ use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use verify::cli::bench::BenchTarget;
 use verify::config::Config;
+use verify::enclave::{EnclaveClient, HttpEnclave};
 use verify::rooms::{EngineCompute, RoomStore};
 
 #[derive(Parser)]
@@ -38,6 +39,8 @@ enum Command {
     Table(verify::cli::table::TableArgs),
     /// Print the invite funnel: rooms created, opened within 7 days, the accept rate, and more.
     Stats(verify::cli::stats::StatsArgs),
+    /// Drive, verify tokens against, and benchmark the enclave stand-in.
+    Enclave(verify::cli::enclave::EnclaveArgs),
     /// Time a code path.
     Bench {
         #[command(subcommand)]
@@ -48,10 +51,19 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    match &cli.command {
-        Command::Engine(args) => return verify::cli::engine::run(args),
-        Command::Table(args) => return verify::cli::table::run(args),
-        Command::Bench { target } if !target.needs_database() => {
+    match cli.command {
+        Command::Engine(ref args) => return verify::cli::engine::run(args),
+        Command::Table(ref args) => return verify::cli::table::run(args),
+        Command::Enclave(args) => {
+            return match verify::cli::enclave::run(args).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("verify: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Command::Bench { ref target } if !target.needs_database() => {
             return verify::cli::bench::run(target);
         }
         Command::Serve { .. }
@@ -75,7 +87,7 @@ async fn main() -> ExitCode {
         Command::Bench {
             target: BenchTarget::Room { rooms },
         } => verify::cli::room::bench(&config, rooms).await,
-        Command::Engine(_) | Command::Table(_) | Command::Bench { .. } => {
+        Command::Engine(_) | Command::Table(_) | Command::Enclave(_) | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }
     };
@@ -115,6 +127,10 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         .try_init();
     let pool = pool(config)?;
     let table = serve_table()?;
+    if let Some(enclave_cfg) = &config.enclave {
+        let enclave = HttpEnclave::connect(enclave_cfg, config.env).await?;
+        tracing::info!(key_id = %enclave.verifying_key().key_id(), "enclave attested");
+    }
     let store = RoomStore::new(pool.clone(), Arc::new(EngineCompute::new(table.clone())));
     tokio::spawn(sweep(store));
     let app = verify::http::app(pool, table);

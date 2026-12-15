@@ -136,6 +136,8 @@ impl Config {
         let result_retention_days =
             parse_retention_days(lookup("RESULT_RETENTION_DAYS").as_deref())?;
         let verified_price_won = parse_price_won(lookup("VERIFIED_PRICE_WON").as_deref())?;
+        let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
+        let trusted_proxies = parse_trusted_proxies(env, lookup("TRUSTED_PROXIES").as_deref())?;
         let payment = parse_payment_setup(
             env,
             lookup("PAYMENT_GATEWAY").as_deref(),
@@ -151,8 +153,6 @@ impl Config {
             DEFAULT_REFUND_BACKOFF_MS,
             "REFUND_BACKOFF_MS",
         )?;
-        let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
-        let trusted_proxies = parse_trusted_proxies(env, lookup("TRUSTED_PROXIES").as_deref())?;
         let enclave_daily_cap = parse_u64(
             lookup("ENCLAVE_DAILY_CAP").as_deref(),
             DEFAULT_ENCLAVE_DAILY_CAP,
@@ -412,8 +412,27 @@ mod tests {
 
     #[test]
     fn fake_gateway_is_refused_in_production_and_price_is_validated() {
+        let missing_origin = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PAYMENT_GATEWAY", "fake"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+        ]))
+        .unwrap_err();
+        assert_eq!(missing_origin, ConfigError::Missing("PUBLIC_ORIGIN"));
+
+        let missing_proxies = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PUBLIC_ORIGIN", "https://verify.co"),
+            ("PAYMENT_GATEWAY", "fake"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+        ]))
+        .unwrap_err();
+        assert_eq!(missing_proxies, ConfigError::Missing("TRUSTED_PROXIES"));
+
         let err = Config::from_lookup(map_lookup(&[
             ("VERIFY_ENV", "production"),
+            ("PUBLIC_ORIGIN", "https://verify.co"),
+            ("TRUSTED_PROXIES", "127.0.0.1/32"),
             ("PAYMENT_GATEWAY", "fake"),
             ("DATABASE_URL", "postgres://localhost/verify"),
         ]))

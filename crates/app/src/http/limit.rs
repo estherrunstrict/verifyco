@@ -15,6 +15,7 @@ pub const ENCLAVE_SESSION_LIMIT_PER_IP: usize = 30;
 pub const ENCLAVE_SESSION_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 
 const PRUNE_START: usize = 4_096;
+const MAX_ENTRIES: usize = 65_536;
 
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
@@ -79,17 +80,25 @@ impl DailyCapStatus {
 struct WindowMap {
     max: usize,
     window: Duration,
+    max_entries: usize,
     entries: HashMap<IpAddr, VecDeque<Instant>>,
     next_prune_at: usize,
+    full_until: Option<Instant>,
 }
 
 impl WindowMap {
     fn new(max: usize, window: Duration) -> Self {
+        Self::with_max_entries(max, window, MAX_ENTRIES)
+    }
+
+    fn with_max_entries(max: usize, window: Duration, max_entries: usize) -> Self {
         Self {
             max,
             window,
+            max_entries,
             entries: HashMap::new(),
-            next_prune_at: PRUNE_START,
+            next_prune_at: PRUNE_START.min(max_entries),
+            full_until: None,
         }
     }
 
@@ -118,30 +127,39 @@ impl WindowMap {
     }
 
     fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u64> {
-        if self.entries.len() >= self.next_prune_at {
+        if let Some(queue) = self.entries.get_mut(&ip) {
+            return record_in_queue(queue, self.max, self.window, now);
+        }
+        if self.entries.len() >= self.max_entries {
+            if let Some(until) = self.full_until
+                && now < until
+            {
+                let left = until.saturating_duration_since(now).min(self.window);
+                return Err(ceil_secs(left));
+            }
+            self.prune(now);
+            if self.entries.len() >= self.max_entries {
+                let left = self
+                    .full_until
+                    .map(|until| until.saturating_duration_since(now).min(self.window))
+                    .unwrap_or(self.window);
+                return Err(ceil_secs(left));
+            }
+        } else if self.entries.len() >= self.next_prune_at {
             self.prune(now);
         }
-        let queue = self.entries.entry(ip).or_default();
-        while let Some(&front) = queue.front() {
-            if now.saturating_duration_since(front) >= self.window {
-                queue.pop_front();
-            } else {
-                break;
-            }
+        if self.max == 0 {
+            return Err(ceil_secs(self.window));
         }
-        if queue.len() >= self.max {
-            let oldest = queue.front().copied().unwrap_or(now);
-            let left = self
-                .window
-                .saturating_sub(now.saturating_duration_since(oldest));
-            return Err(ceil_secs(left));
-        }
+        let mut queue = VecDeque::with_capacity(1);
         queue.push_back(now);
+        self.entries.insert(ip, queue);
         Ok(())
     }
 
     fn prune(&mut self, now: Instant) {
         let window = self.window;
+        let mut earliest_back: Option<Instant> = None;
         self.entries.retain(|_, queue| {
             while let Some(&front) = queue.front() {
                 if now.saturating_duration_since(front) >= window {
@@ -150,10 +168,53 @@ impl WindowMap {
                     break;
                 }
             }
-            !queue.is_empty()
+            if let Some(&back) = queue.back() {
+                earliest_back = Some(match earliest_back {
+                    Some(prev) => prev.min(back),
+                    None => back,
+                });
+                true
+            } else {
+                false
+            }
         });
-        self.next_prune_at = (self.entries.len().saturating_mul(2)).max(PRUNE_START);
+        if self.entries.len() < PRUNE_START && self.entries.capacity() > PRUNE_START * 4 {
+            self.entries.shrink_to(PRUNE_START);
+        }
+        let prune_floor = PRUNE_START.min(self.max_entries);
+        self.next_prune_at = self
+            .entries
+            .len()
+            .saturating_mul(2)
+            .clamp(prune_floor, self.max_entries);
+        self.full_until = if self.entries.len() >= self.max_entries {
+            earliest_back.and_then(|ts| ts.checked_add(window))
+        } else {
+            None
+        };
     }
+}
+
+fn record_in_queue(
+    queue: &mut VecDeque<Instant>,
+    max: usize,
+    window: Duration,
+    now: Instant,
+) -> Result<(), u64> {
+    while let Some(&front) = queue.front() {
+        if now.saturating_duration_since(front) >= window {
+            queue.pop_front();
+        } else {
+            break;
+        }
+    }
+    if queue.len() >= max {
+        let oldest = queue.front().copied().unwrap_or(now);
+        let left = window.saturating_sub(now.saturating_duration_since(oldest));
+        return Err(ceil_secs(left));
+    }
+    queue.push_back(now);
+    Ok(())
 }
 
 struct DailyCounter {
@@ -421,5 +482,83 @@ pub fn render_limited_page(kind: LimitKind, retry_after_secs: Option<u64>) -> Re
 fn attach_retry_after(response: &mut Response, secs: u64) {
     if let Ok(value) = HeaderValue::from_str(&secs.max(1).to_string()) {
         response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    fn ip(n: u32) -> IpAddr {
+        IpAddr::V4(Ipv4Addr::from(0x0a00_0000 | n))
+    }
+
+    #[test]
+    fn window_map_caps_entries_and_keeps_enforcing_existing_ips() {
+        let window = Duration::from_secs(60);
+        let mut map = WindowMap::with_max_entries(2, window, 3);
+        let start = Instant::now();
+
+        assert_eq!(map.check(ip(1), start), Ok(()));
+        assert_eq!(map.check(ip(2), start + Duration::from_secs(10)), Ok(()));
+        assert_eq!(map.check(ip(3), start + Duration::from_secs(20)), Ok(()));
+        assert_eq!(map.entries.len(), 3);
+
+        let rejected = map
+            .check(ip(4), start + Duration::from_secs(25))
+            .unwrap_err();
+        assert_eq!(rejected, 35);
+        assert_eq!(map.entries.len(), 3);
+
+        let second_rejected = map
+            .check(ip(5), start + Duration::from_secs(30))
+            .unwrap_err();
+        assert_eq!(second_rejected, 30);
+        assert_eq!(map.entries.len(), 3);
+
+        assert_eq!(map.check(ip(1), start + Duration::from_secs(30)), Ok(()));
+        let tracked_hit = map
+            .check(ip(1), start + Duration::from_secs(31))
+            .unwrap_err();
+        assert_eq!(tracked_hit, 29);
+        assert_eq!(map.entries.len(), 3);
+    }
+
+    #[test]
+    fn window_map_prunes_expired_entries_and_admits_new_ips() {
+        let window = Duration::from_secs(60);
+        let mut map = WindowMap::with_max_entries(2, window, 2);
+        let start = Instant::now();
+
+        assert_eq!(map.check(ip(1), start), Ok(()));
+        assert_eq!(map.check(ip(2), start + Duration::from_secs(10)), Ok(()));
+        assert!(map.check(ip(3), start + Duration::from_secs(20)).is_err());
+
+        assert_eq!(map.check(ip(3), start + Duration::from_secs(60)), Ok(()));
+        assert_eq!(map.entries.len(), 2);
+        assert!(map.check(ip(4), start + Duration::from_secs(65)).is_err());
+
+        assert_eq!(map.check(ip(4), start + Duration::from_secs(70)), Ok(()));
+        assert_eq!(map.entries.len(), 2);
+    }
+
+    #[test]
+    fn window_map_shrinks_capacity_after_spike_expires() {
+        let window = Duration::from_secs(60);
+        let mut map = WindowMap::with_max_entries(1, window, MAX_ENTRIES);
+        let start = Instant::now();
+
+        for i in 0..(PRUNE_START * 5) {
+            assert_eq!(map.check(ip(i as u32), start), Ok(()));
+        }
+        assert!(map.entries.capacity() > PRUNE_START * 4);
+
+        let after_expiry = start + window;
+        assert_eq!(map.check(ip(999_999), after_expiry), Ok(()));
+        map.prune(after_expiry + window);
+        assert_eq!(map.entries.len(), 0);
+        assert!(map.entries.capacity() <= PRUNE_START * 4);
     }
 }

@@ -61,19 +61,16 @@ impl Cidr {
                 if prefix > 32 {
                     return Err(InvalidCidr);
                 }
-                let mask = if prefix == 0 {
-                    0u32
-                } else {
-                    u32::MAX << (32 - prefix)
-                };
-                Ok(Self::V4 {
-                    network: u32::from(v4) & mask,
-                    mask,
-                })
+                Ok(Self::ipv4(v4, prefix))
             }
             IpAddr::V6(v6) => {
                 if prefix > 128 {
                     return Err(InvalidCidr);
+                }
+                if prefix >= 96
+                    && let Some(v4) = v6.to_ipv4_mapped()
+                {
+                    return Ok(Self::ipv4(v4, prefix - 96));
                 }
                 let mask = if prefix == 0 {
                     0u128
@@ -85,6 +82,18 @@ impl Cidr {
                     mask,
                 })
             }
+        }
+    }
+
+    fn ipv4(v4: Ipv4Addr, prefix: u8) -> Self {
+        let mask = if prefix == 0 {
+            0u32
+        } else {
+            u32::MAX << (32 - prefix)
+        };
+        Self::V4 {
+            network: u32::from(v4) & mask,
+            mask,
         }
     }
 
@@ -216,10 +225,10 @@ pub fn client_ip(
     let forwarded = headers
         .get_all("x-forwarded-for")
         .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .map(str::trim)
+        .flat_map(|v| v.as_bytes().split(|&b| b == b','))
+        .map(<[u8]>::trim_ascii)
         .rfind(|s| !s.is_empty())
+        .and_then(|s| std::str::from_utf8(s).ok())
         .and_then(|s| s.parse::<IpAddr>().ok())
         .map(canonical_ip);
     Some(forwarded.unwrap_or(peer))
@@ -502,6 +511,60 @@ mod tests {
             Some(local)
         );
         assert_eq!(client_ip(Some(local), &bad_tail, &trusted), Some(local));
+    }
+
+    #[test]
+    fn client_ip_handles_obs_text_in_forwarded_headers_without_falling_back_to_spoofed_hop() {
+        let trusted = TrustedProxies::parse("127.0.0.1/32").unwrap();
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+
+        let mut single = HeaderMap::new();
+        single.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\x80, 203.0.113.9").unwrap(),
+        );
+        assert_eq!(
+            client_ip(Some(peer), &single, &trusted),
+            Some("203.0.113.9".parse().unwrap())
+        );
+
+        let mut two_valid_tail = HeaderMap::new();
+        two_valid_tail.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"198.51.100.1").unwrap(),
+        );
+        two_valid_tail.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"\x80, 203.0.113.9").unwrap(),
+        );
+        assert_eq!(
+            client_ip(Some(peer), &two_valid_tail, &trusted),
+            Some("203.0.113.9".parse().unwrap())
+        );
+
+        let mut two_obs_tail = HeaderMap::new();
+        two_obs_tail.append(
+            "x-forwarded-for",
+            HeaderValue::from_bytes(b"198.51.100.1").unwrap(),
+        );
+        two_obs_tail.append("x-forwarded-for", HeaderValue::from_bytes(b"\x80").unwrap());
+        assert_eq!(client_ip(Some(peer), &two_obs_tail, &trusted), Some(peer));
+    }
+
+    #[test]
+    fn cidr_canonicalizes_ipv4_mapped_ipv6_ranges() {
+        let cidr = Cidr::parse("::ffff:127.0.0.1/128").unwrap();
+        let v4: IpAddr = "127.0.0.1".parse().unwrap();
+        let v4_mapped: IpAddr = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001));
+        let other_v4: IpAddr = "127.0.0.2".parse().unwrap();
+
+        assert!(cidr.contains(v4));
+        assert!(cidr.contains(v4_mapped));
+        assert!(!cidr.contains(other_v4));
+
+        let slash_24 = Cidr::parse("::ffff:10.0.0.0/104").unwrap();
+        assert!(slash_24.contains("10.20.30.40".parse().unwrap()));
+        assert!(!slash_24.contains("11.0.0.1".parse().unwrap()));
     }
 
     #[test]

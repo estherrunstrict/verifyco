@@ -734,9 +734,51 @@ async fn limit_hit_log_contains_route_and_no_ip_address(pool: PgPool) {
 #[test]
 fn production_mode_refuses_fake_gateway_and_empty_trusted_proxies() {
     let bin = env!("CARGO_BIN_EXE_verify");
+
+    let missing_origin = Command::new(bin)
+        .args(["serve", "--port", "0"])
+        .env_remove("ENCLAVE_ATTESTATION")
+        .env_remove("PUBLIC_ORIGIN")
+        .env_remove("TRUSTED_PROXIES")
+        .env("VERIFY_ENV", "production")
+        .env("DATABASE_URL", "postgres://localhost/verify")
+        .output()
+        .unwrap();
+    assert!(
+        !missing_origin.status.success(),
+        "must refuse missing PUBLIC_ORIGIN in prod"
+    );
+    let stderr = String::from_utf8_lossy(&missing_origin.stderr);
+    assert!(
+        stderr.contains("PUBLIC_ORIGIN"),
+        "stderr must name PUBLIC_ORIGIN, got: {stderr}"
+    );
+
+    let missing_proxies = Command::new(bin)
+        .args(["serve", "--port", "0"])
+        .env_remove("ENCLAVE_ATTESTATION")
+        .env_remove("TRUSTED_PROXIES")
+        .env("VERIFY_ENV", "production")
+        .env("PUBLIC_ORIGIN", "https://verify.co")
+        .env("DATABASE_URL", "postgres://localhost/verify")
+        .output()
+        .unwrap();
+    assert!(
+        !missing_proxies.status.success(),
+        "must refuse empty TRUSTED_PROXIES in prod"
+    );
+    let stderr = String::from_utf8_lossy(&missing_proxies.stderr);
+    assert!(
+        stderr.contains("TRUSTED_PROXIES"),
+        "stderr must name TRUSTED_PROXIES, got: {stderr}"
+    );
+
     let output = Command::new(bin)
         .args(["serve", "--port", "0"])
+        .env_remove("ENCLAVE_ATTESTATION")
         .env("VERIFY_ENV", "production")
+        .env("PUBLIC_ORIGIN", "https://verify.co")
+        .env("TRUSTED_PROXIES", "127.0.0.1/32")
         .env("PAYMENT_GATEWAY", "fake")
         .env("DATABASE_URL", "postgres://localhost/verify")
         .output()

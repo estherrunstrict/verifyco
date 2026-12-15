@@ -1,19 +1,39 @@
 #![forbid(unsafe_code)]
-//! The enclave: the provider that fetches a person's records, and the secrets it handles.
+//! The enclave: provider, sessions, sealed partner tokens, signed report tokens, and keys.
 //!
 //! Nothing here writes a file, logs, or serializes a secret or a scrape (decision 3). Every
-//! secret and scrape buffer is zeroed on drop.
+//! secret, key, and scrape buffer is zeroed on drop.
 
+pub mod combine;
+pub mod keys;
 pub mod provider;
 pub mod secret;
+pub mod session;
+pub mod token;
 
+pub use combine::{
+    CombineError, CombineOutput, DEFAULT_REPORT_TTL_SECS, Disclosures, combine, refresh,
+};
+pub use engine::{Arrears, Check, CheckKind, InputError, VerifiedInput, YearFigures, Years};
+pub use keys::{
+    AttestationDocument, AttestationError, AttestationNonce, AttestationPolicy, EnclaveKeys,
+    KeyError, KeyId, KeyRing, PinnedKey, PinnedPcrs, verify_attestation,
+};
 pub use provider::fake::{DEFAULT_TIMEOUT, FakeProvider, PERSONAS};
 pub use provider::scrape::{
-    Answers, Arrears, Check, ConvertError, IncomeStatement, NATIONAL_PENSION_EMPLOYEE_BP, Scrape,
-    ScrapedArrears, ScrapedSex, ScrapedYear, VerifiedInput, YearFigures, Years, YearsError,
-    national_pension_employee_bp, to_verified_input,
+    Answers, ConvertError, IncomeStatement, NATIONAL_PENSION_EMPLOYEE_BP, Scrape, ScrapedArrears,
+    ScrapedSex, ScrapedYear, national_pension_employee_bp, to_verified_input,
 };
 pub use provider::{
     AuthMethod, BoxFuture, CivilDate, Handle, Pending, Provider, ProviderError, TaxYears,
 };
 pub use secret::{BirthDate, Carrier, Identity, Secret};
+pub use session::{
+    Clock, DEFAULT_MAX_SESSIONS, DEFAULT_SESSION_TTL_SECS, FinishPreview, SessionError, SessionId,
+    SessionLimits, SessionSpec, SessionStore, SystemClock,
+};
+pub use token::{
+    CoarseError, CoarseInput, DisclosureChoice, OpenedPartnerToken, Partner, PartnerHeader,
+    PartnerToken, ReportOutcome, ReportPayload, ReportToken, RoomId, TOKEN_VERSION, TokenError,
+    UnixSeconds, VerifiedBase, VerifiedLevel, VerifiedModule,
+};

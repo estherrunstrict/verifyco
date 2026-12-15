@@ -8,6 +8,8 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use serde::{Deserialize, Serialize};
+
 use crate::secret::{Identity, Secret};
 pub use scrape::Scrape;
 
@@ -32,7 +34,8 @@ pub trait Provider: Send + Sync {
 }
 
 /// The 간편인증 app the person approves in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AuthMethod {
     Kakao,
     Naver,
@@ -71,6 +74,18 @@ impl fmt::Debug for Handle {
 impl Handle {
     pub(crate) fn new(id: String) -> Self {
         Self(id)
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        if id.is_empty()
+            || id.len() > 128
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return None;
+        }
+        Some(Self(id.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {
@@ -145,6 +160,21 @@ impl CivilDate {
         (1..=days)
             .contains(&day)
             .then_some(Self { year, month, day })
+    }
+
+    /// Calendar day in Korea (UTC+9) for a Unix timestamp in seconds.
+    pub fn from_unix_korea(unix_secs: i64) -> Self {
+        let days = (unix_secs.saturating_add(9 * 3600)).div_euclid(86_400);
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
+        let year = (yoe + era * 400 + i64::from(month <= 2)).clamp(1, i64::from(u16::MAX)) as u16;
+        Self { year, month, day }
     }
 }
 

@@ -7,6 +7,10 @@ use thiserror::Error;
 use crate::rooms::state::parse_check_kind;
 
 pub const DEFAULT_RESULT_RETENTION_DAYS: u32 = 7;
+pub const DEFAULT_VERIFIED_PRICE_WON: i64 = 9_900;
+pub const DEFAULT_FAKE_WEBHOOK_SECRET: &str = "fake-webhook-secret";
+pub const DEFAULT_SWEEP_INTERVAL_SECS: u64 = 5 * 60;
+pub const DEFAULT_REFUND_BACKOFF_MS: u64 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -20,13 +24,31 @@ pub struct EnclaveConfig {
     pub attestation: AttestationPolicy,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub enum PaymentSetup {
+    Fake { webhook_secret: String },
+}
+
+impl std::fmt::Debug for PaymentSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PaymentSetup::Fake { .. } => f.write_str("PaymentSetup::Fake { .. }"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub database_url: String,
     pub env: AppEnv,
     pub enclave: Option<EnclaveConfig>,
+    pub payment: PaymentSetup,
+    pub verified_price_won: i64,
     pub verified_checks: BTreeSet<CheckKind>,
     pub result_retention_days: u32,
+    pub sweep_interval_secs: u64,
+    pub refund_backoff_ms: u64,
+    pub public_origin: Option<String>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -104,18 +126,50 @@ impl Config {
         let verified_checks = parse_verified_checks(lookup("VERIFIED_CHECKS").as_deref())?;
         let result_retention_days =
             parse_retention_days(lookup("RESULT_RETENTION_DAYS").as_deref())?;
+        let verified_price_won = parse_price_won(lookup("VERIFIED_PRICE_WON").as_deref())?;
+        let payment = parse_payment_setup(
+            env,
+            lookup("PAYMENT_GATEWAY").as_deref(),
+            lookup("PAYMENT_WEBHOOK_SECRET").as_deref(),
+        )?;
+        let sweep_interval_secs = parse_positive_u64(
+            lookup("SWEEP_INTERVAL_SECS").as_deref(),
+            DEFAULT_SWEEP_INTERVAL_SECS,
+            "SWEEP_INTERVAL_SECS",
+        )?;
+        let refund_backoff_ms = parse_u64(
+            lookup("REFUND_BACKOFF_MS").as_deref(),
+            DEFAULT_REFUND_BACKOFF_MS,
+            "REFUND_BACKOFF_MS",
+        )?;
+        let public_origin = lookup("PUBLIC_ORIGIN")
+            .map(|v| v.trim().trim_end_matches('/').to_owned())
+            .filter(|v| !v.is_empty());
 
         Ok(Self {
             database_url,
             env,
             enclave,
+            payment,
+            verified_price_won,
             verified_checks,
             result_retention_days,
+            sweep_interval_secs,
+            refund_backoff_ms,
+            public_origin,
         })
     }
 
     pub fn result_retention(&self) -> time::Duration {
         time::Duration::days(i64::from(self.result_retention_days))
+    }
+
+    pub fn sweep_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.sweep_interval_secs)
+    }
+
+    pub fn refund_backoff(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.refund_backoff_ms)
     }
 }
 
@@ -152,6 +206,69 @@ fn parse_retention_days(raw: Option<&str>) -> Result<u32, ConfigError> {
         });
     }
     Ok(days)
+}
+
+fn parse_price_won(raw: Option<&str>) -> Result<i64, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(DEFAULT_VERIFIED_PRICE_WON);
+    };
+    let price: i64 = raw.parse().map_err(|_| ConfigError::Invalid {
+        var: "VERIFIED_PRICE_WON",
+    })?;
+    if price <= 0 {
+        return Err(ConfigError::Invalid {
+            var: "VERIFIED_PRICE_WON",
+        });
+    }
+    Ok(price)
+}
+
+fn parse_payment_setup(
+    env: AppEnv,
+    gateway: Option<&str>,
+    webhook_secret: Option<&str>,
+) -> Result<PaymentSetup, ConfigError> {
+    let mode = gateway.map(str::trim).filter(|s| !s.is_empty());
+    match mode {
+        None | Some("fake") => {
+            if env == AppEnv::Production {
+                return Err(ConfigError::ForbiddenInProduction {
+                    var: "PAYMENT_GATEWAY",
+                    value: "fake",
+                });
+            }
+            let secret = webhook_secret
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(DEFAULT_FAKE_WEBHOOK_SECRET)
+                .to_owned();
+            Ok(PaymentSetup::Fake {
+                webhook_secret: secret,
+            })
+        }
+        Some(_) => Err(ConfigError::Invalid {
+            var: "PAYMENT_GATEWAY",
+        }),
+    }
+}
+
+fn parse_positive_u64(
+    raw: Option<&str>,
+    default: u64,
+    var: &'static str,
+) -> Result<u64, ConfigError> {
+    let value = parse_u64(raw, default, var)?;
+    if value == 0 {
+        return Err(ConfigError::Invalid { var });
+    }
+    Ok(value)
+}
+
+fn parse_u64(raw: Option<&str>, default: u64, var: &'static str) -> Result<u64, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(default);
+    };
+    raw.parse().map_err(|_| ConfigError::Invalid { var })
 }
 
 #[cfg(test)]
@@ -194,6 +311,57 @@ mod tests {
             CheckKind::ALL.into_iter().collect::<BTreeSet<_>>()
         );
         assert_eq!(config.result_retention_days, 7);
+        assert_eq!(config.verified_price_won, DEFAULT_VERIFIED_PRICE_WON);
+        assert_eq!(
+            config.payment,
+            PaymentSetup::Fake {
+                webhook_secret: DEFAULT_FAKE_WEBHOOK_SECRET.into(),
+            }
+        );
+    }
+
+    #[test]
+    fn fake_gateway_is_refused_in_production_and_price_is_validated() {
+        let err = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PAYMENT_GATEWAY", "fake"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+        ]))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::ForbiddenInProduction {
+                var: "PAYMENT_GATEWAY",
+                value: "fake",
+            }
+        );
+
+        let err = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("VERIFIED_PRICE_WON", "0"),
+        ]))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::Invalid {
+                var: "VERIFIED_PRICE_WON"
+            }
+        );
+
+        let cfg = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("VERIFIED_PRICE_WON", "19900"),
+            ("PAYMENT_WEBHOOK_SECRET", "top-secret"),
+        ]))
+        .unwrap();
+        assert_eq!(cfg.verified_price_won, 19_900);
+        assert_eq!(
+            cfg.payment,
+            PaymentSetup::Fake {
+                webhook_secret: "top-secret".into(),
+            }
+        );
+        assert!(!format!("{:?}", cfg.payment).contains("top-secret"));
     }
 
     #[test]

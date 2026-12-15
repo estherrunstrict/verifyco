@@ -66,7 +66,7 @@ main > form, main > .content { flex: 1; }
 .lead { margin: 0; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 .lead-15 { font-size: 15px; }
 .sub { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
-.note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .help { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .center { text-align: center; }

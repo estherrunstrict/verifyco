@@ -65,7 +65,7 @@
       const normalized = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
       history.replaceState(null, "", location.pathname + location.search + normalized);
     }
-    if (curPage !== "checkout" && curPage !== "consent" && curPage !== "return") {
+    if (curPage !== "checkout") {
       clearSavedFragment();
     }
   }
@@ -170,6 +170,7 @@
         location.assign(data.redirect_url);
         return;
       }
+      clearSavedFragment();
       if (errorText) {
         errorText.textContent = data.error === "auth_limit_reached"
           ? "간편인증 시도 횟수를 모두 사용했어요."
@@ -179,6 +180,7 @@
       }
       if (errorBox) errorBox.hidden = false;
     } catch {
+      clearSavedFragment();
       if (errorText) errorText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
       if (errorBox) errorBox.hidden = false;
     }
@@ -207,6 +209,7 @@
 
     const partnerToken = parseReturnToken(location.hash);
     const saved = readSavedFragment();
+    clearSavedFragment();
 
     if (!saved || !saved.key) {
       history.replaceState(null, "", location.pathname);
@@ -235,7 +238,6 @@
       });
       if (res.ok) {
         const out = await res.json();
-        clearSavedFragment();
         history.replaceState(null, "", location.pathname);
         if (out.to === "WAITING_FOR_PARTNER") {
           location.replace("/r/" + token() + "/invite" + restoredHash);
@@ -254,7 +256,6 @@
         return;
       }
       if (error === "already_submitted" || error === "closed" || error === "expired") {
-        clearSavedFragment();
         location.replace("/r/" + token() + restoredHash);
         return;
       }

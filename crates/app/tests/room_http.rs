@@ -14,6 +14,7 @@ use engine::PercentileTable;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
@@ -21,6 +22,7 @@ use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
 use verify::http::AppServices;
 use verify::payments::fake::FakeGateway;
 use verify::payments::gateway::PaymentGateway;
+use verify::rooms::{AuthFailReason, EngineCompute, Partner, RoomId, RoomStore};
 
 /// Every log line any test in this binary writes, at every level.
 static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -157,10 +159,21 @@ impl Server {
         body: Option<&Value>,
         headers: &str,
     ) -> Reply {
+        self.send_with_host(method, path, body, "x", headers).await
+    }
+
+    async fn send_with_host(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        host: &str,
+        headers: &str,
+    ) -> Reply {
         let body = body.map(|b| b.to_string()).unwrap_or_default();
         let mut stream = TcpStream::connect(self.addr).await.unwrap();
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -1090,6 +1103,17 @@ async fn serve_verified(
     price_won: i64,
     approvals: u8,
 ) -> Server {
+    serve_verified_with_origin(pool, enclave, checks, price_won, approvals, true).await
+}
+
+async fn serve_verified_with_origin(
+    pool: PgPool,
+    enclave: Arc<StubEnclave>,
+    checks: BTreeSet<CheckKind>,
+    price_won: i64,
+    approvals: u8,
+    pin_public_origin: bool,
+) -> Server {
     capture_logs();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1100,7 +1124,7 @@ async fn serve_verified(
         AppServices {
             enclave: Some(enclave),
             enclave_origin: Some("http://127.0.0.1:4999".into()),
-            public_origin: Some(format!("http://{addr}")),
+            public_origin: pin_public_origin.then(|| format!("http://{addr}")),
             verified_checks: checks,
             gateway,
             verified_price_won: price_won,
@@ -1318,6 +1342,215 @@ async fn consent_renders_dynamic_checks_and_approval_count(pool: PgPool) {
     assert!(consent.body.contains("국세·건강보험료 체납 여부"));
     assert!(!consent.body.contains("지방세"));
     assert!(consent.body.contains("총 1번 승인해요"));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn auth_start_rejects_untrusted_host_when_public_origin_unset(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s =
+        serve_verified_with_origin(pool.clone(), enclave.clone(), checks, 9_900, 2, false).await;
+
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await
+        .json();
+    let room_id = Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap();
+    let tok_a = created["token_a"].as_str().unwrap().to_owned();
+    assert_eq!(
+        s.send(
+            "POST",
+            "/api/pay/confirm",
+            Some(&json!({ "room_id": room_id.to_string(), "payment_key": "pk-host", "amount_won": 9_900 }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    for bad_host in [
+        "evil.example",
+        "evil.example:3000",
+        "localhost.evil.example",
+    ] {
+        let reply = s
+            .send_with_host(
+                "POST",
+                &format!("/api/r/{tok_a}/auth/start"),
+                Some(&json!({ "consented": true })),
+                bad_host,
+                "",
+            )
+            .await;
+        assert_eq!(
+            (reply.status, reply.json()),
+            (400, json!({ "error": "invalid_host" })),
+            "host {bad_host} must be rejected"
+        );
+    }
+    assert_eq!(*enclave.last_return_url.lock().unwrap(), None);
+    let started: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM room_events WHERE room_id = $1 AND event = 'AUTH_STARTED'",
+    )
+    .bind(room_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(started, 0);
+
+    let ok_v4 = s
+        .send_with_host(
+            "POST",
+            &format!("/api/r/{tok_a}/auth/start"),
+            Some(&json!({ "consented": true })),
+            "127.0.0.1:3000",
+            "",
+        )
+        .await;
+    assert_eq!(ok_v4.status, 200);
+    assert_eq!(
+        enclave.last_return_url.lock().unwrap().as_deref(),
+        Some(format!("http://127.0.0.1:3000/r/{tok_a}/return").as_str())
+    );
+
+    let ok_v6 = s
+        .send_with_host(
+            "POST",
+            &format!("/api/r/{tok_a}/auth/start"),
+            Some(&json!({ "consented": true })),
+            "[::1]:3000",
+            "",
+        )
+        .await;
+    assert_eq!(ok_v6.status, 200);
+    assert_eq!(
+        enclave.last_return_url.lock().unwrap().as_deref(),
+        Some(format!("http://[::1]:3000/r/{tok_a}/return").as_str())
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn return_error_after_submit_redirects_and_records_no_auth_failed(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks.clone(), 9_900, 2).await;
+
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await
+        .json();
+    let room_id = Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap();
+    let tok_a = created["token_a"].as_str().unwrap().to_owned();
+    let tok_b = created["token_b"].as_str().unwrap().to_owned();
+    let key = created["key"].as_str().unwrap().to_owned();
+
+    assert_eq!(
+        s.send(
+            "POST",
+            "/api/pay/confirm",
+            Some(&json!({ "room_id": room_id.to_string(), "payment_key": "pk-b2", "amount_won": 9_900 }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{tok_a}/auth/start"),
+            Some(&json!({ "consented": true }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let early_b = s.get(&format!("/r/{tok_b}/return?e=cancelled")).await;
+    assert_eq!(early_b.status, 303);
+    assert_eq!(
+        early_b.header("location"),
+        Some(format!("/r/{tok_b}").as_str())
+    );
+
+    let token_a = enclave.mint_partner_token(room_id, enclave::Partner::A, checks.clone());
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{tok_a}/submit"),
+            Some(&json!({ "key": key, "partner_token": token_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let after_a = s.get(&format!("/r/{tok_a}/return?e=cancelled")).await;
+    assert_eq!(after_a.status, 303);
+    assert_eq!(
+        after_a.header("location"),
+        Some(format!("/r/{tok_a}").as_str())
+    );
+
+    let store = RoomStore::new(pool.clone(), Arc::new(EngineCompute::new(table())));
+    let attempts = store
+        .record_auth_failed(
+            RoomId(room_id),
+            Partner::A,
+            AuthFailReason::Cancelled,
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(attempts, 1);
+
+    let failed_a: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM room_events
+         WHERE room_id = $1 AND event = 'AUTH_FAILED' AND partner = 'a'",
+    )
+    .bind(room_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed_a, 0);
+
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{tok_b}/auth/start"),
+            Some(&json!({ "consented": true }))
+        )
+        .await
+        .status,
+        200
+    );
+    let token_b = enclave.mint_partner_token(room_id, enclave::Partner::B, checks);
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{tok_b}/submit"),
+            Some(&json!({ "key": key, "partner_token": token_b.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let after_b = s.get(&format!("/r/{tok_b}/return?e=cancelled")).await;
+    assert_eq!(after_b.status, 303);
+    assert_eq!(
+        after_b.header("location"),
+        Some(format!("/r/{tok_b}").as_str())
+    );
+
+    let failed_total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM room_events WHERE room_id = $1 AND event = 'AUTH_FAILED'",
+    )
+    .bind(room_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed_total, 0);
 }
 
 #[test]

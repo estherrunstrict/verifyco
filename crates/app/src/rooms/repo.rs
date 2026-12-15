@@ -78,6 +78,7 @@ pub struct SubmitOutcome {
 pub struct ParticipantSeat {
     pub room_id: RoomId,
     pub partner: Partner,
+    pub flagged: bool,
     pub view: RoomView,
 }
 
@@ -277,22 +278,29 @@ impl RoomStore {
         &self,
         token: &ParticipantToken,
     ) -> Result<Option<ParticipantSeat>, RoomError> {
-        let row: Option<(Uuid, String)> =
-            sqlx::query_as("SELECT room_id, partner FROM participants WHERE token_hash = $1")
-                .bind(token.hash().as_bytes())
-                .fetch_optional(&self.pool)
-                .await?;
-        let Some((room_id, partner)) = row else {
+        let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT p.room_id, p.partner, r.hold_state
+             FROM participants p
+             JOIN rooms r ON r.id = p.room_id
+             WHERE p.token_hash = $1",
+        )
+        .bind(token.hash().as_bytes())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((room_id, partner, raw_hold)) = row else {
             return Ok(None);
         };
         let room_id = RoomId(room_id);
         let partner: Partner = decode(&partner)?;
+        let hold_state: Option<HoldState> = raw_hold.as_deref().map(decode).transpose()?;
+        let flagged = hold_state.is_some_and(|h| h.is_flagged(partner));
         let Some(view) = self.show(room_id).await? else {
             return Ok(None);
         };
         Ok(Some(ParticipantSeat {
             room_id,
             partner,
+            flagged,
             view,
         }))
     }
@@ -899,15 +907,7 @@ impl RoomStore {
             tx.commit().await?;
             return Err(RoomError::Expired);
         }
-        let eligible = match &room.phase {
-            RoomPhase::Created => partner == Partner::A,
-            RoomPhase::WaitingForPartner { sealed_by } => {
-                *sealed_by == Partner::A && partner == Partner::B
-            }
-            RoomPhase::Held(hold) => hold.is_flagged(partner),
-            _ => false,
-        };
-        if !eligible {
+        if !can_partner_auth(&room.phase, partner) {
             return Err(RoomError::Closed(room.status()));
         }
         let started: i64 = sqlx::query_scalar(
@@ -946,7 +946,7 @@ impl RoomStore {
         now: OffsetDateTime,
     ) -> Result<i64, RoomError> {
         let mut tx = self.pool.begin().await?;
-        let (room, _, _) = lock_room(&mut tx, room_id).await?;
+        let (room, ttl_anchor, _) = lock_room(&mut tx, room_id).await?;
         let started: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM room_events
              WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2",
@@ -955,6 +955,12 @@ impl RoomStore {
         .bind(partner.as_str())
         .fetch_one(&mut *tx)
         .await?;
+        if room.level.base != BaseLevel::Verified
+            || (is_expirable(room.status()) && is_overdue(ttl_anchor, now))
+            || !can_partner_auth(&room.phase, partner)
+        {
+            return Ok(started);
+        }
         let failed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM room_events
              WHERE room_id = $1 AND event = 'AUTH_FAILED' AND partner = $2",
@@ -1628,6 +1634,17 @@ async fn record_event(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+fn can_partner_auth(phase: &RoomPhase, partner: Partner) -> bool {
+    match phase {
+        RoomPhase::Created => partner == Partner::A,
+        RoomPhase::WaitingForPartner { sealed_by } => {
+            *sealed_by == Partner::A && partner == Partner::B
+        }
+        RoomPhase::Held(hold) => hold.is_flagged(partner),
+        _ => false,
+    }
 }
 
 fn decode<T: std::str::FromStr<Err = String>>(raw: &str) -> Result<T, RoomError> {

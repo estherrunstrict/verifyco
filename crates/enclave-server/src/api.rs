@@ -77,6 +77,7 @@ pub struct EnclaveState {
     pub web_sessions: Arc<WebSessions>,
     pub report_ttl_secs: i64,
     pub dev_fake: Option<Arc<FakeProvider>>,
+    pub app_origin: Option<String>,
 }
 
 #[derive(Template)]
@@ -271,7 +272,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 },
             ),
             Err(err) => {
-                let return_url = state.web_sessions.take_return_url(&sid);
+                let return_url = is_terminal_error(err)
+                    .then(|| state.web_sessions.take_return_url(&sid))
+                    .flatten();
                 json_reply(
                     StatusCode::OK,
                     &StatusResponse {
@@ -324,7 +327,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
         if let Some(ref url) = req.return_url
-            && !validate_return_url(url)
+            && !validate_return_url(url, state.app_origin.as_deref(), state.dev_fake.is_some())
         {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         }
@@ -559,7 +562,10 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                     Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level),
                     Ok(AuthPoll::Pending) => redirect(&format!("/s/{sid_hex}/approve")),
                     Err(err) => {
-                        if let Some(url) = state.web_sessions.take_return_url(&sid) {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.take_return_url(&sid))
+                            .flatten();
+                        if let Some(url) = return_url {
                             return redirect(&format!("{url}?e={}", session_error_reason(err)));
                         }
                         session_ended_page(StatusCode::GONE)
@@ -607,23 +613,82 @@ fn check_label(kind: CheckKind) -> &'static str {
     }
 }
 
-fn validate_return_url(raw: &str) -> bool {
-    let rest = if let Some(r) = raw.strip_prefix("http://") {
-        r
-    } else if let Some(r) = raw.strip_prefix("https://") {
-        r
+pub(crate) fn normalize_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty()
+        || trimmed.bytes().any(|b| {
+            b.is_ascii_control()
+                || matches!(
+                    b,
+                    b' ' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>' | b'\\' | b'@'
+                )
+        })
+    {
+        return None;
+    }
+    let (scheme, authority) = if let Some(r) = trimmed.strip_prefix("http://") {
+        ("http", r)
     } else {
-        return false;
+        ("https", trimmed.strip_prefix("https://")?)
     };
+    if authority.is_empty() || authority.contains('/') {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
+}
+
+fn is_loopback_authority(authority: &str) -> bool {
+    let (host, port) = if let Some(rest) = authority.strip_prefix("[::1]") {
+        match rest {
+            "" => ("[::1]", None),
+            r => match r.strip_prefix(':') {
+                Some(p) => ("[::1]", Some(p)),
+                None => return false,
+            },
+        }
+    } else if let Some((h, p)) = authority.split_once(':') {
+        (h, Some(p))
+    } else {
+        (authority, None)
+    };
+    let loopback_host =
+        host == "127.0.0.1" || host == "[::1]" || host.eq_ignore_ascii_case("localhost");
+    let valid_port = match port {
+        None => true,
+        Some(p) => {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n > 0)
+        }
+    };
+    loopback_host && valid_port
+}
+
+fn validate_return_url(raw: &str, allowed_origin: Option<&str>, dev_mode: bool) -> bool {
     if raw.bytes().any(|b| {
         b.is_ascii_control() || matches!(b, b' ' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>' | b'\\')
     }) {
         return false;
     }
+    let (scheme, rest) = if let Some(r) = raw.strip_prefix("http://") {
+        ("http", r)
+    } else if let Some(r) = raw.strip_prefix("https://") {
+        ("https", r)
+    } else {
+        return false;
+    };
     let Some((authority, path)) = rest.split_once('/') else {
         return false;
     };
     if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let origin_ok = match allowed_origin {
+        Some(expected) => format!("{scheme}://{authority}") == expected,
+        None if dev_mode => scheme == "http" && is_loopback_authority(authority),
+        None => false,
+    };
+    if !origin_ok {
         return false;
     }
     let Some(mid) = path
@@ -677,7 +742,6 @@ fn html_response(status: StatusCode, html: String) -> Response<Full<Bytes>> {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .header(header::CONTENT_SECURITY_POLICY, HTML_CSP)
         .body(Full::new(Bytes::from(html)))
         .expect("valid html response")
 }
@@ -829,6 +893,10 @@ fn with_security_headers(mut response: Response<Full<Bytes>>) -> Response<Full<B
         header::X_FRAME_OPTIONS,
         header::HeaderValue::from_static("DENY"),
     );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        header::HeaderValue::from_static(HTML_CSP),
+    );
     response
 }
 
@@ -953,24 +1021,243 @@ mod tests {
     }
 
     #[test]
-    fn return_url_validation_allows_only_room_return_paths() {
+    fn return_url_validation_pins_origin_and_restricts_dev_mode_to_loopback() {
         let tok = "0123456789abcdef".repeat(4);
-        assert!(validate_return_url(&format!(
-            "http://127.0.0.1:3000/r/{tok}/return"
+
+        assert!(validate_return_url(
+            &format!("http://127.0.0.1:3000/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(validate_return_url(
+            &format!("http://localhost:3000/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(validate_return_url(
+            &format!("http://[::1]:3000/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(validate_return_url(
+            &format!("http://127.0.0.1/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("https://evil.example/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("http://evil.example/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("http://localhost.evil.example/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("https://127.0.0.1:3000/r/{tok}/return"),
+            None,
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("http://127.0.0.1:0/r/{tok}/return"),
+            None,
+            true
+        ));
+
+        assert!(!validate_return_url(
+            &format!("http://127.0.0.1:3000/r/{tok}/return"),
+            None,
+            false
+        ));
+        assert!(!validate_return_url(
+            &format!("https://verify.co/r/{tok}/return"),
+            None,
+            false
+        ));
+
+        assert!(validate_return_url(
+            &format!("https://verify.co/r/{tok}/return"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(validate_return_url(
+            &format!("https://verify.co/r/{tok}/return"),
+            Some("https://verify.co"),
+            false
+        ));
+        assert!(!validate_return_url(
+            &format!("https://evil.example/r/{tok}/return"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("http://127.0.0.1:3000/r/{tok}/return"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("http://verify.co/r/{tok}/return"),
+            Some("https://verify.co"),
+            false
+        ));
+
+        assert!(!validate_return_url(
+            &format!("javascript://verify.co/r/{tok}/return"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("https://verify.co/r/{tok}/return?x=1"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(!validate_return_url(
+            &format!("https://verify.co/r/{tok}/return#frag"),
+            Some("https://verify.co"),
+            true
+        ));
+        assert!(!validate_return_url(
+            "https://verify.co/r/short/return",
+            Some("https://verify.co"),
+            true
+        ));
+    }
+
+    #[test]
+    fn with_security_headers_sets_csp_on_json_and_static_responses() {
+        let json_resp = with_security_headers(json_static(StatusCode::OK, r#"{"status":"ok"}"#));
+        assert_eq!(
+            json_resp.headers().get(header::CONTENT_SECURITY_POLICY),
+            Some(&header::HeaderValue::from_static(HTML_CSP))
+        );
+        let asset_resp = with_security_headers(static_asset(b"body{}", "text/css; charset=utf-8"));
+        assert_eq!(
+            asset_resp.headers().get(header::CONTENT_SECURITY_POLICY),
+            Some(&header::HeaderValue::from_static(HTML_CSP))
+        );
+    }
+
+    #[test]
+    fn non_terminal_error_keeps_web_session_return_url() {
+        assert!(!is_terminal_error(SessionError::AuthNotStarted));
+        assert!(is_terminal_error(SessionError::Expired));
+        assert!(is_terminal_error(SessionError::Provider(
+            ProviderError::Cancelled
         )));
-        assert!(validate_return_url(&format!(
-            "https://verify.co/r/{tok}/return"
-        )));
-        assert!(!validate_return_url(&format!(
-            "javascript://verify.co/r/{tok}/return"
-        )));
-        assert!(!validate_return_url(&format!(
-            "https://verify.co/r/{tok}/return?x=1"
-        )));
-        assert!(!validate_return_url(&format!(
-            "https://verify.co/r/{tok}/return#frag"
-        )));
-        assert!(!validate_return_url("https://verify.co/r/short/return"));
-        assert!(!validate_return_url("https://evil.example/other"));
+    }
+
+    #[tokio::test]
+    async fn create_session_enforces_return_url_origin_and_sets_csp() {
+        use std::io::{Read, Write};
+
+        use enclave::{EnclaveKeys, Provider};
+        use hyper::server::conn::http1;
+        use hyper::service::service_fn;
+        use hyper_util::rt::TokioIo;
+        use tokio::net::TcpListener;
+
+        async fn start_server(
+            app_origin: Option<String>,
+            dev_mode: bool,
+        ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+            let table = Arc::new(crate::local::load_table(None).unwrap());
+            let fake = Arc::new(FakeProvider::new());
+            let provider: Arc<dyn Provider> = fake.clone();
+            let state = Arc::new(EnclaveState {
+                keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+                table: Arc::clone(&table),
+                sessions: Arc::new(SessionStore::new(
+                    provider,
+                    table,
+                    SessionStore::DEFAULT_LIMITS,
+                )),
+                web_sessions: Arc::new(WebSessions::new()),
+                report_ttl_secs: 3600,
+                dev_fake: dev_mode.then_some(fake),
+                app_origin,
+            });
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let handle = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let state = Arc::clone(&state);
+                    tokio::spawn(async move {
+                        let svc = service_fn(move |req| route(Arc::clone(&state), req));
+                        let _ = http1::Builder::new()
+                            .serve_connection(TokioIo::new(stream), svc)
+                            .await;
+                    });
+                }
+            });
+            (addr, handle)
+        }
+
+        async fn post_session(addr: std::net::SocketAddr, return_url: &str) -> (u16, String) {
+            let now = UnixSeconds::now();
+            let body = serde_json::json!({
+                "room_id": RoomId::generate(),
+                "partner": Partner::A,
+                "level": VerifiedLevel::all_checks(),
+                "room_expires_at": UnixSeconds(now.0 + 3600),
+                "return_url": return_url,
+            })
+            .to_string();
+            tokio::task::spawn_blocking(move || {
+                let mut stream = std::net::TcpStream::connect(addr).unwrap();
+                let req = format!(
+                    "POST /v1/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(req.as_bytes()).unwrap();
+                let mut raw = String::new();
+                stream.read_to_string(&mut raw).unwrap();
+                let (head, _) = raw.split_once("\r\n\r\n").unwrap();
+                let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+                (status, head.to_owned())
+            })
+            .await
+            .unwrap()
+        }
+
+        let tok = "0123456789abcdef".repeat(4);
+
+        let (dev_addr, dev_srv) = start_server(None, true).await;
+        let (evil_status, evil_head) =
+            post_session(dev_addr, &format!("https://evil.example/r/{tok}/return")).await;
+        assert_eq!(evil_status, 400);
+        assert!(
+            evil_head
+                .to_ascii_lowercase()
+                .contains("content-security-policy:")
+        );
+        let (loopback_status, _) =
+            post_session(dev_addr, &format!("http://127.0.0.1:3000/r/{tok}/return")).await;
+        assert_eq!(loopback_status, 201);
+        dev_srv.abort();
+
+        let (pinned_addr, pinned_srv) =
+            start_server(Some("https://verify.co".to_owned()), true).await;
+        let (ok_status, _) =
+            post_session(pinned_addr, &format!("https://verify.co/r/{tok}/return")).await;
+        assert_eq!(ok_status, 201);
+        let (wrong_status, _) = post_session(
+            pinned_addr,
+            &format!("http://127.0.0.1:3000/r/{tok}/return"),
+        )
+        .await;
+        assert_eq!(wrong_status, 400);
+        pinned_srv.abort();
+
+        let (prod_addr, prod_srv) = start_server(None, false).await;
+        let (denied_status, _) =
+            post_session(prod_addr, &format!("http://127.0.0.1:3000/r/{tok}/return")).await;
+        assert_eq!(denied_status, 400);
+        prod_srv.abort();
     }
 }

@@ -499,8 +499,11 @@ impl SessionStore {
         let outcome = {
             let entry = map.get_live_mut(id, now)?;
             match &mut entry.state {
-                SessionState::Open | SessionState::Authing => {
+                SessionState::Open => {
                     return Err(SessionError::AuthNotStarted);
+                }
+                SessionState::Authing => {
+                    return Ok(AuthPoll::Pending);
                 }
                 SessionState::Finishing
                 | SessionState::AwaitingDisclosure { .. }

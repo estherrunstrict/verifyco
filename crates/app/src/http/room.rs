@@ -613,6 +613,7 @@ async fn consent_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> 
         Stage::Expired => rooms.ended(&seat).await,
         Stage::Join { other_done } if other_done => render_consent(&rooms, &token, &seat).await,
         Stage::Join { .. } => to_room(&token).into_response(),
+        Stage::Held if !seat.flagged => to_room(&token).into_response(),
         Stage::Input | Stage::Held => render_consent(&rooms, &token, &seat).await,
         Stage::Waiting | Stage::Opened => to_room(&token).into_response(),
     }
@@ -665,8 +666,11 @@ async fn return_page(
             Partner::B => return failure_page(Failure::NotFound),
         },
         Stage::Expired => return rooms.ended(&seat).await,
-        Stage::Opened => return to_room(&token).into_response(),
-        Stage::Join { .. } | Stage::Input | Stage::Waiting | Stage::Held => {}
+        Stage::Waiting | Stage::Opened | Stage::Join { other_done: false } => {
+            return to_room(&token).into_response();
+        }
+        Stage::Held if !seat.flagged => return to_room(&token).into_response(),
+        Stage::Join { other_done: true } | Stage::Input | Stage::Held => {}
     }
 
     if let Some(raw_err) = query.e.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -948,6 +952,33 @@ struct AuthStartBody {
     consented: bool,
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let (name, port) = if let Some(rest) = host.strip_prefix("[::1]") {
+        match rest {
+            "" => ("[::1]", None),
+            r => match r.strip_prefix(':') {
+                Some(p) => ("[::1]", Some(p)),
+                None => return false,
+            },
+        }
+    } else if let Some((h, p)) = host.split_once(':') {
+        (h, Some(p))
+    } else {
+        (host, None)
+    };
+    let loopback_name =
+        name == "127.0.0.1" || name == "[::1]" || name.eq_ignore_ascii_case("localhost");
+    let valid_port = match port {
+        None => true,
+        Some(p) => {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n > 0)
+        }
+    };
+    loopback_name && valid_port
+}
+
 fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
     if let Some(origin) = rooms.public_origin.as_deref() {
         return Some(origin.trim_end_matches('/').to_owned());
@@ -956,13 +987,8 @@ fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
-        .filter(|h| {
-            !h.is_empty()
-                && !h.bytes().any(|b| {
-                    b.is_ascii_control() || matches!(b, b' ' | b'/' | b'?' | b'#' | b'@' | b'\\')
-                })
-        })?;
-    Some(format!("http://{host}"))
+        .filter(|h| is_loopback_host(h))?;
+    Some(format!("http://{}", host.to_ascii_lowercase()))
 }
 
 async fn auth_start(
@@ -989,6 +1015,7 @@ async fn auth_start(
         Stage::PendingPayment => return api_error(StatusCode::CONFLICT, "payment_required"),
         Stage::Expired => return api_error(StatusCode::GONE, "expired"),
         Stage::Opened | Stage::Waiting => return api_error(StatusCode::CONFLICT, "closed"),
+        Stage::Held if !seat.flagged => return api_error(StatusCode::CONFLICT, "closed"),
         Stage::Join { other_done: false } => return api_error(StatusCode::CONFLICT, "not_ready"),
         Stage::Join { other_done: true } | Stage::Input | Stage::Held => {}
     }

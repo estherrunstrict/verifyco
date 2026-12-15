@@ -147,9 +147,7 @@ impl Config {
             DEFAULT_REFUND_BACKOFF_MS,
             "REFUND_BACKOFF_MS",
         )?;
-        let public_origin = lookup("PUBLIC_ORIGIN")
-            .map(|v| v.trim().trim_end_matches('/').to_owned())
-            .filter(|v| !v.is_empty());
+        let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
         let enclave_origin = lookup("ENCLAVE_ORIGIN")
             .map(|v| v.trim().trim_end_matches('/').to_owned())
             .filter(|v| !v.is_empty())
@@ -299,6 +297,39 @@ fn parse_u64(raw: Option<&str>, default: u64, var: &'static str) -> Result<u64, 
         return Ok(default);
     };
     raw.parse().map_err(|_| ConfigError::Invalid { var })
+}
+
+fn parse_public_origin(env: AppEnv, raw: Option<&str>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        if env == AppEnv::Production {
+            return Err(ConfigError::Missing("PUBLIC_ORIGIN"));
+        }
+        return Ok(None);
+    };
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.bytes().any(|b| {
+        b.is_ascii_control()
+            || matches!(
+                b,
+                b' ' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>' | b'\\' | b'@'
+            )
+    }) {
+        return Err(ConfigError::Invalid {
+            var: "PUBLIC_ORIGIN",
+        });
+    }
+    let authority = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .ok_or(ConfigError::Invalid {
+            var: "PUBLIC_ORIGIN",
+        })?;
+    if authority.is_empty() || authority.contains('/') {
+        return Err(ConfigError::Invalid {
+            var: "PUBLIC_ORIGIN",
+        });
+    }
+    Ok(Some(trimmed.to_owned()))
 }
 
 #[cfg(test)]
@@ -504,6 +535,31 @@ mod tests {
             ConfigError::Invalid {
                 var: "APPROVALS_PER_PERSON"
             }
+        );
+    }
+
+    #[test]
+    fn public_origin_requires_explicit_origin_in_production_and_validates_syntax() {
+        assert_eq!(
+            parse_public_origin(AppEnv::Production, None),
+            Err(ConfigError::Missing("PUBLIC_ORIGIN"))
+        );
+        assert_eq!(
+            parse_public_origin(AppEnv::Production, Some("https://verify.co/")),
+            Ok(Some("https://verify.co".to_owned()))
+        );
+        assert_eq!(parse_public_origin(AppEnv::Development, None), Ok(None));
+        assert_eq!(
+            parse_public_origin(AppEnv::Development, Some("https://verify.co/path")),
+            Err(ConfigError::Invalid {
+                var: "PUBLIC_ORIGIN"
+            })
+        );
+        assert_eq!(
+            parse_public_origin(AppEnv::Development, Some("javascript://verify.co")),
+            Err(ConfigError::Invalid {
+                var: "PUBLIC_ORIGIN"
+            })
         );
     }
 }

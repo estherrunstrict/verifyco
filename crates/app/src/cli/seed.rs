@@ -219,6 +219,44 @@ pub async fn insert_seed(pool: &PgPool, rooms: &[SeedRoom]) -> Result<Vec<Uuid>,
     Ok(ids)
 }
 
+pub async fn insert_overdue_seed(
+    pool: &PgPool,
+    rooms: &[SeedRoom],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let mut ids = Vec::with_capacity(rooms.len());
+    for batch in rooms.chunks(SEED_BATCH) {
+        let mut tx = pool.begin().await?;
+        let mut room_ids = Vec::with_capacity(batch.len());
+        let mut created = Vec::with_capacity(batch.len());
+        for room in batch {
+            room_ids.push(Uuid::new_v4());
+            created.push(room.created);
+        }
+        sqlx::query(
+            "INSERT INTO rooms (id, status, base_level, key_check, created_at, updated_at)
+             SELECT id, 'CREATED', 'SELF_TYPED', decode(repeat('00', 28), 'hex'),
+                    created_at, created_at
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS t (id, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&created)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO room_events (room_id, event, from_status, to_status, created_at)
+             SELECT id, 'ROOM_CREATED', NULL, 'CREATED', created_at
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS t (id, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&created)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        ids.extend(room_ids);
+    }
+    Ok(ids)
+}
+
 pub async fn insert_paid_seed(
     pool: &PgPool,
     rooms: &[SeedRoom],
@@ -331,6 +369,8 @@ pub async fn seed(
         let level = VerificationLevel::verified(config.verified_checks.iter().copied());
         let checks = level.check_names();
         insert_paid_seed(pool, &rooms, config.verified_price_won, &checks).await?
+    } else if args.overdue {
+        insert_overdue_seed(pool, &rooms).await?
     } else {
         insert_seed(pool, &rooms).await?
     };

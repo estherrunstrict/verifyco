@@ -84,10 +84,6 @@ enum PreCheck {
         status: PaymentStatus,
         reason: RejectReason,
     },
-    RefundNow {
-        payment_id: PaymentId,
-        reason: RejectReason,
-    },
 }
 
 pub async fn confirm_payment(
@@ -102,22 +98,13 @@ pub async fn confirm_payment(
     }
     check_amount(expected_price_won, input.amount_won)?;
 
-    let now = OffsetDateTime::now_utc();
-    let pre = pre_check_confirm(pool, gateway.provider_name(), &input, &payment_key, now).await?;
-    match pre {
+    match pre_check_confirm(pool, &input, &payment_key).await? {
         PreCheck::AlreadyPaid(payment_id) => return Ok(Confirmed::AlreadyPaid { payment_id }),
         PreCheck::AlreadyRejected {
             payment_id,
             status,
             reason,
         } => {
-            return Err(match reason {
-                RejectReason::Duplicate => ConfirmError::DuplicateRefunded { payment_id, status },
-                RejectReason::Expired => ConfirmError::ExpiredRefunded { payment_id, status },
-            });
-        }
-        PreCheck::RefundNow { payment_id, reason } => {
-            let status = try_cancel_immediately(pool, gateway, payment_id, now).await?;
             return Err(match reason {
                 RejectReason::Duplicate => ConfirmError::DuplicateRefunded { payment_id, status },
                 RejectReason::Expired => ConfirmError::ExpiredRefunded { payment_id, status },
@@ -220,10 +207,8 @@ pub async fn confirm_payment(
 
 async fn pre_check_confirm(
     pool: &PgPool,
-    provider: &str,
     input: &ConfirmInput,
     payment_key: &str,
-    now: OffsetDateTime,
 ) -> Result<PreCheck, ConfirmError> {
     let mut tx = pool.begin().await?;
     if let Some((existing_id, existing_room, existing_status)) =
@@ -255,44 +240,18 @@ async fn pre_check_confirm(
         });
     }
 
-    let Some(mut room_row) = lock_room_payment_state(&mut tx, input.room_id).await? else {
+    let base: Option<String> = sqlx::query_scalar("SELECT base_level FROM rooms WHERE id = $1")
+        .bind(input.room_id.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(base) = base else {
         return Err(ConfirmError::RoomNotFound);
     };
-    if room_row.base != BaseLevel::Verified {
+    if base != BaseLevel::Verified.as_str() {
         return Err(ConfirmError::NotPayable);
     }
-    if room_row.status == RoomStatus::PendingPayment && is_overdue(room_row.ttl_anchor, now) {
-        expire_room_in(&mut tx, input.room_id, now).await?;
-        room_row.status = RoomStatus::Expired;
-    }
-
-    let has_confirmed = room_has_confirmed_payment(&mut tx, input.room_id).await?;
-    if room_row.status == RoomStatus::PendingPayment && !has_confirmed {
-        tx.commit().await?;
-        return Ok(PreCheck::Proceed);
-    }
-
-    let reason = if room_row.status == RoomStatus::Expired {
-        RejectReason::Expired
-    } else {
-        RejectReason::Duplicate
-    };
-    let payment_id = PaymentId(Uuid::new_v4());
-    sqlx::query(
-        "INSERT INTO payments
-            (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, 'REFUND_DUE', $6, $6)",
-    )
-    .bind(payment_id.0)
-    .bind(input.room_id.0)
-    .bind(provider)
-    .bind(payment_key)
-    .bind(input.amount_won)
-    .bind(now)
-    .execute(&mut *tx)
-    .await?;
     tx.commit().await?;
-    Ok(PreCheck::RefundNow { payment_id, reason })
+    Ok(PreCheck::Proceed)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

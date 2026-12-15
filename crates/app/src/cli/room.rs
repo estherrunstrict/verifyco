@@ -418,23 +418,11 @@ async fn bench_self_typed(config: &Config, rooms: usize) -> Result<(), Box<dyn s
             "other_transfers": "none",
         }))
     };
-    let gateway = payments::build_gateway(&config.payment, store.pool());
     let mut ids = Vec::with_capacity(rooms);
     let mut timings = Vec::with_capacity(rooms);
     for i in 0..rooms {
         let invite = store.create(&level).await?;
         ids.push(invite.room_id.0);
-        confirm_payment(
-            store.pool(),
-            gateway.as_ref(),
-            config.verified_price_won,
-            ConfirmInput {
-                room_id: invite.room_id,
-                payment_key: format!("bench-room-{}", invite.room_id.0),
-                amount_won: config.verified_price_won,
-            },
-        )
-        .await?;
         let sub_a = Submission::self_typed(
             level.clone(),
             input(150_000_000 + i as i64 * 100_000, "female", 1994)?,

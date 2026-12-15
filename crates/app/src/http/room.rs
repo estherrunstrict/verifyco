@@ -15,8 +15,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use enclave::{PartnerToken, SessionSpec, UnixSeconds};
 use engine::{
-    CheckKind, Citation, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult,
-    SegmentKey, Sex, SharedReport, Tier,
+    CheckKind, Citation, CleanPass, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult,
+    SegmentKey, Sex, SharedReport, ThreeYear, Tier, Trend, Variation,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -307,6 +307,7 @@ struct ConsentPage {
 struct ReturnPage {
     token: String,
     is_error: bool,
+    is_reverify: bool,
     error_title: &'static str,
     error_body: &'static str,
     can_retry: bool,
@@ -337,9 +338,25 @@ struct InvitePage {
 struct WaitingPage {
     token: String,
     partner_a: bool,
+    verified: bool,
     me_done: bool,
     other_done: bool,
     days_left: i64,
+}
+
+#[derive(Template)]
+#[template(path = "hold.html")]
+struct HoldPage {
+    token: String,
+}
+
+#[derive(Template)]
+#[template(path = "notice.html")]
+struct NoticePage {
+    token: String,
+    can_reverify: bool,
+    remaining_attempts: i64,
+    max_attempts: i64,
 }
 
 #[derive(Template)]
@@ -366,6 +383,7 @@ struct CheckDescriptor {
 enum Next {
     Invite,
     Wait,
+    Notice,
     Report,
 }
 
@@ -373,7 +391,33 @@ enum Next {
 #[template(path = "report.html")]
 struct ReportPage {
     token: String,
-    view: ReportView,
+    content: ReportContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ReportContent {
+    Active(Box<ReportView>),
+    TokenExpired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CleanPassView {
+    all_clear: bool,
+    all_clear_line: String,
+    disclosed_items: Vec<&'static str>,
+    clear_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ThreeYearView {
+    partial_years_note: Option<String>,
+    average_savings: String,
+    weak_year_savings: String,
+    savings_rate: String,
+    variation: Option<&'static str>,
+    trend_label: Option<&'static str>,
+    trend_class: Option<&'static str>,
+    negative_savings: bool,
 }
 
 #[derive(Template)]
@@ -386,6 +430,7 @@ struct MissingPage;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ReportView {
+    verified: bool,
     segment: String,
     tier: &'static str,
     tier_range: &'static str,
@@ -393,6 +438,8 @@ struct ReportView {
     savings: String,
     savings_rate: String,
     negative_savings: bool,
+    clean_pass: Option<CleanPassView>,
+    three_year: Option<ThreeYearView>,
     source: SourceView,
     published: bool,
 }
@@ -436,9 +483,75 @@ struct ScaleStep {
     current: bool,
 }
 
-impl ReportView {
-    fn new(report: &SharedReport) -> Self {
+impl CleanPassView {
+    fn new(clean_pass: &CleanPass, disclosed_checks: &[CheckKind]) -> Self {
+        let disclosed_set: BTreeSet<CheckKind> = disclosed_checks.iter().copied().collect();
+        let all_clear = clean_pass.all_clear && disclosed_set.is_empty();
+        let all_clear_line = format_clear_line(&clean_pass.checked);
+        let disclosed_items: Vec<&'static str> = CheckKind::ALL
+            .into_iter()
+            .filter(|k| disclosed_set.contains(k))
+            .map(check_kind_label)
+            .collect();
+        let remaining_clear: Vec<CheckKind> = CheckKind::ALL
+            .into_iter()
+            .filter(|k| clean_pass.checked.contains(k) && !disclosed_set.contains(k))
+            .collect();
+        let clear_summary =
+            (!remaining_clear.is_empty()).then(|| format_clear_line(&remaining_clear));
         Self {
+            all_clear,
+            all_clear_line,
+            disclosed_items,
+            clear_summary,
+        }
+    }
+}
+
+impl ThreeYearView {
+    fn new(ty: &ThreeYear, savings_rate: &PercentBand) -> Self {
+        Self {
+            partial_years_note: (ty.years_used < 3)
+                .then(|| format!("{}년 자료로 계산했어요", ty.years_used)),
+            average_savings: money_band(&ty.average_savings),
+            weak_year_savings: money_band(&ty.weak_year_savings),
+            savings_rate: percent_band(savings_rate),
+            variation: ty.variation.map(variation_label),
+            trend_label: ty.trend.map(trend_label),
+            trend_class: ty.trend.map(trend_class),
+            negative_savings: ty.average_savings.to().is_some_and(|to| to.0 <= 0)
+                || ty.weak_year_savings.to().is_some_and(|to| to.0 <= 0),
+        }
+    }
+}
+
+impl ReportView {
+    fn self_typed(report: &SharedReport) -> Self {
+        Self::build(report, false, None, None)
+    }
+
+    fn verified(verified: &VerifiedReport) -> Self {
+        let clean_pass = verified
+            .report
+            .clean_pass
+            .as_ref()
+            .map(|cp| CleanPassView::new(cp, &verified.disclosed_checks));
+        let three_year = verified
+            .report
+            .three_year
+            .as_ref()
+            .map(|ty| ThreeYearView::new(ty, &verified.report.estimated_savings_rate));
+        Self::build(&verified.report, true, clean_pass, three_year)
+    }
+
+    fn build(
+        report: &SharedReport,
+        verified: bool,
+        clean_pass: Option<CleanPassView>,
+        three_year: Option<ThreeYearView>,
+    ) -> Self {
+        Self {
+            verified,
             segment: segment_label(&report.segment, report.method),
             tier: tier_name(report.tier),
             tier_range: tier_range(report.tier),
@@ -456,6 +569,8 @@ impl ReportView {
                 .estimated_monthly_savings
                 .to()
                 .is_some_and(|to| to.0 <= 0),
+            clean_pass,
+            three_year,
             source: SourceView::new(&report.source, report.citation.as_ref()),
             published: report.method == Method::PublishedScaled,
         }
@@ -523,6 +638,43 @@ fn format_arrears_item(checks: &BTreeSet<CheckKind>) -> Option<String> {
     }
 }
 
+fn format_clear_line(checks: &[CheckKind]) -> String {
+    let names: Vec<&'static str> = CheckKind::ALL
+        .into_iter()
+        .filter(|k| checks.contains(k))
+        .map(check_short_name)
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!("{} 체납 없음", names.join("·"))
+    }
+}
+
+fn variation_label(v: Variation) -> &'static str {
+    match v {
+        Variation::Small => "작아요",
+        Variation::Medium => "보통",
+        Variation::Large => "커요",
+    }
+}
+
+fn trend_label(t: Trend) -> &'static str {
+    match t {
+        Trend::Rising => "늘고 있어요",
+        Trend::Flat => "비슷해요",
+        Trend::Falling => "줄고 있어요",
+    }
+}
+
+fn trend_class(t: Trend) -> &'static str {
+    match t {
+        Trend::Rising => "trend-rising",
+        Trend::Flat => "trend-flat",
+        Trend::Falling => "trend-falling",
+    }
+}
+
 fn checks_json_for(checks: &BTreeSet<CheckKind>) -> String {
     let items: Vec<CheckDescriptor> = CheckKind::ALL
         .into_iter()
@@ -574,7 +726,8 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
         ),
         Stage::Input if verified => render_consent(&rooms, &token, &seat).await,
         Stage::Input => input(&token, &seat),
-        Stage::Waiting | Stage::Held => waiting(&token, &seat, now),
+        Stage::Waiting => waiting(&token, &seat, now),
+        Stage::Held => held(&rooms, &token, &seat).await,
         Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&seat).await,
     }
@@ -660,7 +813,8 @@ async fn return_page(
         return to_room(&token).into_response();
     }
     let now = OffsetDateTime::now_utc();
-    match seat_stage(&seat, now) {
+    let stage = seat_stage(&seat, now);
+    match stage {
         Stage::PendingPayment => match seat.partner {
             Partner::A => return to_checkout(&token).into_response(),
             Partner::B => return failure_page(Failure::NotFound),
@@ -672,6 +826,7 @@ async fn return_page(
         Stage::Held if !seat.flagged => return to_room(&token).into_response(),
         Stage::Join { other_done: true } | Stage::Input | Stage::Held => {}
     }
+    let is_reverify = stage == Stage::Held;
 
     if let Some(raw_err) = query.e.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let reason = AuthFailReason::parse(raw_err).unwrap_or(AuthFailReason::ProviderError);
@@ -706,6 +861,7 @@ async fn return_page(
             ReturnPage {
                 token: token.to_hex(),
                 is_error: true,
+                is_reverify,
                 error_title,
                 error_body,
                 can_retry: attempts < MAX_AUTH_SESSIONS_PER_PARTNER,
@@ -720,6 +876,7 @@ async fn return_page(
         ReturnPage {
             token: token.to_hex(),
             is_error: false,
+            is_reverify,
             error_title: "",
             error_body: "",
             can_retry: false,
@@ -741,6 +898,7 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
     let stage = seat_stage(&seat, OffsetDateTime::now_utc());
     let next = match stage {
         Stage::Opened => Next::Report,
+        Stage::Held if seat.partner_hold == PartnerHold::Flagged => Next::Notice,
         Stage::Held => Next::Wait,
         Stage::Expired => return rooms.ended(&seat).await,
         _ => return to_room(&token).into_response(),
@@ -811,9 +969,8 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
         Stage::PendingPayment => to_room(&token).into_response(),
         Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Join { .. } | Stage::Input | Stage::Waiting | Stage::Held => {
-            waiting(&token, &seat, now)
-        }
+        Stage::Held => held(&rooms, &token, &seat).await,
+        Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&token, &seat, now),
     }
 }
 
@@ -824,12 +981,39 @@ fn waiting(token: &ParticipantToken, seat: &ParticipantSeat, now: OffsetDateTime
         WaitingPage {
             token: token.to_hex(),
             partner_a: seat.partner == Partner::A,
+            verified: seat.view.level.base == BaseLevel::Verified,
             me_done,
             other_done,
             days_left: days_left(seat, now),
         },
         StatusCode::OK,
     )
+}
+
+async fn held(rooms: &Rooms, token: &ParticipantToken, seat: &ParticipantSeat) -> Response {
+    if seat.partner_hold == PartnerHold::Flagged {
+        let attempts = match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
+            Ok(n) => n,
+            Err(err) => return failure_page(err.into()),
+        };
+        let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
+        render(
+            NoticePage {
+                token: token.to_hex(),
+                can_reverify: attempts < MAX_AUTH_SESSIONS_PER_PARTNER,
+                remaining_attempts: remaining,
+                max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
+            },
+            StatusCode::OK,
+        )
+    } else {
+        render(
+            HoldPage {
+                token: token.to_hex(),
+            },
+            StatusCode::OK,
+        )
+    }
 }
 
 async fn report(
@@ -842,21 +1026,27 @@ async fn report(
         Ok(ReportRead::SelfTyped(shared)) => render(
             ReportPage {
                 token: token.to_hex(),
-                view: ReportView::new(&shared),
+                content: ReportContent::Active(Box::new(ReportView::self_typed(&shared))),
             },
             StatusCode::OK,
         ),
         Ok(ReportRead::Verified(verified)) => render(
             ReportPage {
                 token: token.to_hex(),
-                view: ReportView::new(&verified.report),
+                content: ReportContent::Active(Box::new(ReportView::verified(&verified))),
             },
             StatusCode::OK,
         ),
-        Ok(ReportRead::Expired | ReportRead::TokenExpired | ReportRead::Swept) => {
-            render(ExpiredPage, StatusCode::OK)
-        }
-        Ok(ReportRead::Waiting | ReportRead::Held) => waiting(token, seat, now),
+        Ok(ReportRead::TokenExpired) => render(
+            ReportPage {
+                token: token.to_hex(),
+                content: ReportContent::TokenExpired,
+            },
+            StatusCode::GONE,
+        ),
+        Ok(ReportRead::Expired | ReportRead::Swept) => render(ExpiredPage, StatusCode::OK),
+        Ok(ReportRead::Held) => held(rooms, token, seat).await,
+        Ok(ReportRead::Waiting) => waiting(token, seat, now),
         Err(err) => {
             tracing::error!(error = %err, "report page failed");
             failure_page(Failure::Internal)

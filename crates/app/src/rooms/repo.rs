@@ -79,6 +79,7 @@ pub struct ParticipantSeat {
     pub room_id: RoomId,
     pub partner: Partner,
     pub flagged: bool,
+    pub partner_hold: PartnerHold,
     pub view: RoomView,
 }
 
@@ -293,6 +294,7 @@ impl RoomStore {
         let room_id = RoomId(room_id);
         let partner: Partner = decode(&partner)?;
         let hold_state: Option<HoldState> = raw_hold.as_deref().map(decode).transpose()?;
+        let partner_hold = hold_state.map_or(PartnerHold::Clear, |h| h.for_partner(partner));
         let flagged = hold_state.is_some_and(|h| h.is_flagged(partner));
         let Some(view) = self.show(room_id).await? else {
             return Ok(None);
@@ -301,6 +303,7 @@ impl RoomStore {
             room_id,
             partner,
             flagged,
+            partner_hold,
             view,
         }))
     }

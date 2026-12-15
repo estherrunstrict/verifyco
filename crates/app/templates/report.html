@@ -3,7 +3,81 @@
 {% block body %}data-page="report" data-token="{{ token }}"{% endblock %}
 {% block main %}
 <header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">우리 둘의 리포트</span></header>
-<div class="content gap-14" data-report>
+{% match content %}
+{% when ReportContent::TokenExpired %}
+<div class="content gap-18" data-report-expired>
+<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
+<h1 class="h1 h1-md">리포트 열람 시간이 지났어요</h1>
+<p class="lead lead-15">보안을 위해 리포트는 24시간마다 다시 열어야 해요. 아래 버튼을 누르면 바로 다시 볼 수 있어요.</p>
+<div class="alert" role="alert" data-refresh-error hidden><div><p class="alert-title" data-refresh-error-text></p></div></div>
+</div>
+<div class="actions">
+<button type="button" class="btn" data-action="refresh-report">다시 열기</button>
+<a class="btn btn-secondary" href="/">새 방 만들기</a>
+</div>
+{% when ReportContent::Active(view) %}
+<div class="content gap-14" data-report{% if view.verified %} data-verified="true"{% endif %}>
+{% if view.verified %}
+<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-indigo">간편인증 리포트</span>{% if view.published %}<span class="chip chip-gray">추정(공표통계 기반)</span>{% endif %}</div>
+{% if let Some(cp) = view.clean_pass %}
+<section class="card card-sm gap-8" aria-label="클린 패스" data-clean-pass-card>
+<span class="eyebrow">클린 패스</span>
+{% if cp.all_clear %}
+<p class="clean-title">두 분 모두 클린이에요</p>
+<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ cp.all_clear_line }}</span></div>
+{% else %}
+<p class="clean-title">본인이 공개한 항목이 있어요</p>
+<div class="stack-8">
+{% for item in cp.disclosed_items %}
+<div class="clean-disclosed-row"><span class="item">{{ item }}</span><span class="chip chip-amber">본인이 공개했어요</span></div>
+{% endfor %}
+</div>
+{% if let Some(clear_line) = cp.clear_summary %}
+<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ clear_line }}</span></div>
+{% endif %}
+<p class="help">금액과 날짜, 어느 쪽의 항목인지는 표시하지 않아요.</p>
+{% endif %}
+</section>
+{% endif %}
+<section class="card card-dark gap-14 pad-20" aria-label="합친 자산 위치" data-tier-card>
+<span class="eyebrow-dark">{{ view.segment }} 중 합친 순자산 위치</span>
+<div class="stack-4"><span class="tier">{{ view.tier }}</span><span class="tier-range tnum">{{ view.tier_range }}</span></div>
+<div class="scale">{% for step in view.scale %}<div class="scale-step{% if step.current %} is-current{% endif %}"><div class="scale-bar"></div><span class="scale-name">{{ step.name }}</span><span class="scale-range">{{ step.range }}</span></div>{% endfor %}</div>
+<p class="tier-basis">자산은 직접 입력한 금액 기준</p>
+<p class="dark-note">넓은 구간으로만 보여 드려요. 이 결과로는 상대의 정확한 금액을 알 수 없어요.</p>
+{% if view.published %}<p class="dark-note">공표된 통계로 추정한 분포와 비교했어요. 가구원 수와 관계없이 가구주 나이가 같은 가구 전체가 기준이에요.</p>{% endif %}
+</section>
+{% if let Some(ty) = view.three_year %}
+<section class="card gap-14" aria-label="최근 3년 흐름" data-three-year-card>
+<div class="row-between"><span class="eyebrow">최근 3년 흐름</span>{% if let Some(note) = ty.partial_years_note %}<span class="chip chip-gray" data-years-note>{{ note }}</span>{% endif %}</div>
+<p class="h2">함께하면 이만큼 모여요</p>
+<div class="grid2">
+<div class="metric-tile"><span class="eyebrow">평균 저축 여력 · 월</span><span class="stat tnum">{{ ty.average_savings }}</span></div>
+<div class="metric-tile"><span class="eyebrow">가장 적었던 해 · 월</span><span class="stat tnum">{{ ty.weak_year_savings }}</span></div>
+</div>
+<div class="metric-list">
+<div class="metric-row"><span class="muted-sm">합친 실수령액 중 저축</span><span class="strong-sm tnum">{{ ty.savings_rate }}</span></div>
+{% if let Some(var_word) = ty.variation %}
+<div class="divider-flush"></div>
+<div class="metric-row"><span class="muted-sm">해마다 변동</span><span class="strong-sm" data-variation-word>{{ var_word }}</span></div>
+{% endif %}
+{% if let Some(trend_word) = ty.trend_label %}{% if let Some(trend_class) = ty.trend_class %}
+<div class="divider-flush"></div>
+<div class="metric-row">
+<span class="muted-sm">최근 흐름</span>
+<div class="trend-wrap">
+<span class="strong-sm" data-trend-word>{{ trend_word }}</span>
+<div class="trend-bars {{ trend_class }}" aria-hidden="true"><span class="trend-bar bar-1"></span><span class="trend-bar bar-2"></span><span class="trend-bar bar-3"></span></div>
+</div>
+</div>
+{% endif %}{% endif %}
+</div>
+{% if ty.negative_savings %}<p class="note">함께 살 때 나가는 돈이 들어오는 돈보다 많을 수 있어요.</p>{% endif %}
+<p class="note">최근 귀속 연도 자료를 합쳐 넓은 구간으로만 보여 드려요. 연도별 금액과 혼자일 때 대비 비율은 표시하지 않아요.</p>
+</section>
+{% endif %}
+<div class="source-foot">{% let source = view.source %}{% include "source.html" %}</div>
+{% else %}
 <div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-gray">숫자 직접 입력 · 예상치</span>{% if view.published %}<span class="chip chip-gray">추정(공표통계 기반)</span>{% endif %}</div>
 <section class="card card-dark gap-18 pad-24" aria-label="합친 자산 위치">
 <span class="eyebrow-dark">{{ view.segment }} 중 합친 순자산 위치</span>
@@ -29,8 +103,11 @@
 <p class="hint center" data-interest-done hidden aria-live="polite">고마워요. 의견을 남겼어요. 연락처는 받지 않아서 따로 알림은 가지 않아요.</p>
 <p class="field-error center" data-interest-error hidden>남기지 못했어요. 잠시 후 다시 눌러 주세요.</p>
 </section>
+{% endif %}
 </div>
 <div class="actions">
+{% if view.verified %}<button type="button" class="btn btn-secondary" data-go="/r/{{ token }}/private" data-needs-key data-show-with-key hidden>나만 보는 결과 보기</button>{% endif %}
 <a class="btn btn-secondary" href="/">새 방 만들기</a>
 </div>
+{% endmatch %}
 {% endblock %}

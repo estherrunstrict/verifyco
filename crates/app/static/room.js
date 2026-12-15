@@ -125,6 +125,10 @@
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        if (res.status === 429 && body.limit_url) {
+          location.assign(body.limit_url);
+          return;
+        }
         if (errorBody) {
           errorBody.textContent = body.error === "enclave_unavailable"
             ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -173,6 +177,10 @@
         return;
       }
       clearSavedFragment();
+      if (res.status === 429 && data.limit_url) {
+        location.assign(data.limit_url);
+        return;
+      }
       if (errorText) {
         errorText.textContent = data.error === "auth_limit_reached"
           ? "간편인증 시도 횟수를 모두 사용했어요."

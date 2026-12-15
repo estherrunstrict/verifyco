@@ -1,21 +1,24 @@
 pub mod funnel;
 pub mod health;
+pub mod limit;
 pub mod pay;
 pub mod room;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use axum::Router;
-use axum::middleware;
 use axum::routing::get;
+use axum::{Extension, Router, middleware};
 use engine::{CheckKind, PercentileTable};
 use sqlx::PgPool;
 
 use crate::config::{
-    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_FAKE_WEBHOOK_SECRET, DEFAULT_VERIFIED_PRICE_WON,
+    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_FAKE_WEBHOOK_SECRET,
+    DEFAULT_VERIFIED_PRICE_WON,
 };
 use crate::enclave::EnclaveClient;
+use crate::http::funnel::TrustedProxies;
+use crate::http::limit::RateLimiter;
 use crate::payments::fake::FakeGateway;
 use crate::payments::gateway::PaymentGateway;
 
@@ -27,6 +30,9 @@ pub struct AppServices {
     pub gateway: Arc<dyn PaymentGateway>,
     pub verified_price_won: i64,
     pub approvals_per_person: u8,
+    pub trusted_proxies: TrustedProxies,
+    pub enclave_daily_cap: u64,
+    pub rate_limiter: Option<Arc<RateLimiter>>,
 }
 
 pub fn router(pool: PgPool) -> Router {
@@ -76,11 +82,22 @@ pub fn app_with_services(
             gateway,
             verified_price_won,
             approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
+            trusted_proxies: TrustedProxies::empty(),
+            enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            rate_limiter: None,
         },
     )
 }
 
 pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServices) -> Router {
+    let hsts = services
+        .public_origin
+        .as_deref()
+        .is_some_and(|origin| origin.starts_with("https://"));
+    let rate_limiter = services
+        .rate_limiter
+        .unwrap_or_else(|| Arc::new(RateLimiter::new(services.enclave_daily_cap)));
+    let trusted_proxies = services.trusted_proxies;
     room::wrap(
         router(pool.clone())
             .merge(room::routes(room::Rooms::with_options(
@@ -93,6 +110,7 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
                     verified_checks: services.verified_checks,
                     verified_price_won: services.verified_price_won,
                     approvals_per_person: services.approvals_per_person,
+                    rate_limiter,
                 },
             )))
             .merge(pay::routes(pay::PayState {
@@ -101,6 +119,8 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
                 verified_price_won: services.verified_price_won,
             }))
             .merge(funnel::routes(pool)),
+        hsts,
     )
     .layer(middleware::from_fn(funnel::client_cookie_layer))
+    .layer(Extension(trusted_proxies))
 }

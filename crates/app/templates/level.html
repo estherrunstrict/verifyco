@@ -1,14 +1,24 @@
 <section class="stack-12" aria-label="참여 단계 선택" data-level-chooser>
 <div class="card card-dark gap-14 level-card">
 <div class="level-head">
+{% if daily_cap_reached %}
+<span class="chip chip-amber">오늘 접수 마감</span>
+{% else %}
 <span class="chip chip-navy">추천 · 2인 합산</span>
+{% endif %}
 <span class="level-price tnum">{{ verified_price_display }}</span>
 </div>
 <div class="stack-4">
 <h2 class="card-dark-title">간편인증 리포트</h2>
 <p class="dark-note">최근 3년 자료와 클린 체크로 함께 확인해요. 원본 자료는 계산이 끝나면 바로 지워요.</p>
 </div>
+{% if daily_cap_reached %}
+<p class="dark-cap-notice" role="status">오늘은 접수가 끝났어요. 내일 다시 열려요.</p>
+<button type="button" class="btn btn-accent" disabled>오늘은 접수가 끝났어요</button>
+{% else %}
+<p class="dark-cap-note tnum">오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건</p>
 <button type="button" class="btn btn-accent" data-action="create" data-level="VERIFIED">간편인증 리포트 시작</button>
+{% endif %}
 </div>
 <div class="card gap-14 level-card">
 <div class="level-head">

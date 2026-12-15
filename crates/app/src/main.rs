@@ -167,6 +167,9 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
             gateway,
             verified_price_won: config.verified_price_won,
             approvals_per_person: config.approvals_per_person,
+            trusted_proxies: config.trusted_proxies.clone(),
+            enclave_daily_cap: config.enclave_daily_cap,
+            rate_limiter: None,
         },
     );
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

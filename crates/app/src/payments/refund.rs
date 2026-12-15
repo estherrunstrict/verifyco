@@ -159,8 +159,8 @@ pub async fn sweep_due(
 
     loop {
         let mut tx = pool.begin().await?;
-        let next: Option<(Uuid, Uuid, String, i64, i32)> = sqlx::query_as(
-            "SELECT id, room_id, payment_key, amount_won, attempts
+        let next: Option<(Uuid, Uuid, String, i64, i32, Option<String>)> = sqlx::query_as(
+            "SELECT id, room_id, payment_key, amount_won, attempts, last_error_code
              FROM payments
              WHERE status = 'REFUND_DUE'
              ORDER BY updated_at, id
@@ -169,7 +169,8 @@ pub async fn sweep_due(
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((id, room_id, payment_key, amount_won, mut attempts)) = next else {
+        let Some((id, room_id, payment_key, amount_won, mut attempts, existing_error)) = next
+        else {
             tx.commit().await?;
             break;
         };
@@ -177,7 +178,7 @@ pub async fn sweep_due(
         let payment_id = PaymentId(id);
         let idempotency_key = refund_idempotency_key(payment_id);
         let mut succeeded = false;
-        let mut last_code = String::from("UNKNOWN");
+        let mut last_code = existing_error.unwrap_or_else(|| String::from("UNKNOWN"));
 
         while attempts < max_attempts {
             attempts += 1;

@@ -35,16 +35,21 @@
 
   function restoreFragment() {
     const key = fragStorageKey();
-    if (!key || fragment().key) return;
+    if (!key) return;
     try {
-      const saved = sessionStorage.getItem(key);
-      if (!saved) return;
-      const frag = parseHash(saved);
-      if (frag.key) {
-        const normalized = "#" + frag.key + (frag.peer ? "." + frag.peer : "");
-        history.replaceState(null, "", location.pathname + location.search + normalized);
+      if (!fragment().key) {
+        const saved = sessionStorage.getItem(key);
+        if (saved) {
+          const frag = parseHash(saved);
+          if (frag.key) {
+            const normalized = "#" + frag.key + (frag.peer ? "." + frag.peer : "");
+            history.replaceState(null, "", location.pathname + location.search + normalized);
+          }
+        }
       }
-      sessionStorage.removeItem(key);
+      if (page() !== "checkout") {
+        sessionStorage.removeItem(key);
+      }
     } catch {
       // Storage unavailable in restricted browser mode.
     }
@@ -315,6 +320,14 @@
   document.addEventListener("submit", (event) => {
     const checkout = event.target.closest('[data-form="checkout"]');
     if (checkout) {
+      const button = one('button[type="submit"]', checkout);
+      if (button) {
+        if (button.disabled) {
+          event.preventDefault();
+          return;
+        }
+        button.disabled = true;
+      }
       saveFragment();
       return;
     }

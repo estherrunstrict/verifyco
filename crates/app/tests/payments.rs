@@ -16,12 +16,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
-use verify::payments::confirm::{ConfirmError, ConfirmInput, Confirmed, confirm_payment};
+use verify::payments::confirm::{
+    ConfirmError, ConfirmInput, Confirmed, WebhookOutcome, confirm_payment, process_webhook,
+};
 use verify::payments::fake::{
     DEFAULT_FAULT_CODE, FakeGateway, WEBHOOK_SIGNATURE_HEADER, sign_webhook,
 };
 use verify::payments::gateway::{
-    CancelRequest, ConfirmRequest, PaymentGateway, PaymentId, PaymentStatus, refund_idempotency_key,
+    CancelRequest, Cancellation, ConfirmRequest, Confirmation, GatewayError, GatewayPayment,
+    PaymentGateway, PaymentId, PaymentStatus, WebhookAuthError, refund_idempotency_key,
 };
 use verify::payments::refund::{
     RefundPolicy, RetryOutcome, list_payments, retry_refund, sweep_due,
@@ -1040,4 +1043,295 @@ async fn migration_0004_preserves_existing_self_typed_and_verified_rows(pool: Pg
             .await
             .unwrap();
     assert!(verified_paid_at.is_some());
+}
+
+struct BarrierGateway {
+    inner: FakeGateway,
+    confirm_barrier: Option<Arc<tokio::sync::Barrier>>,
+    fetch_barrier: Option<Arc<tokio::sync::Barrier>>,
+}
+
+impl PaymentGateway for BarrierGateway {
+    fn provider_name(&self) -> &'static str {
+        self.inner.provider_name()
+    }
+
+    fn confirm(
+        &self,
+        request: ConfirmRequest,
+    ) -> verify::payments::gateway::BoxFuture<'_, Result<Confirmation, GatewayError>> {
+        Box::pin(async move {
+            let res = self.inner.confirm(request).await?;
+            if let Some(barrier) = &self.confirm_barrier {
+                barrier.wait().await;
+            }
+            Ok(res)
+        })
+    }
+
+    fn cancel(
+        &self,
+        request: CancelRequest,
+    ) -> verify::payments::gateway::BoxFuture<'_, Result<Cancellation, GatewayError>> {
+        self.inner.cancel(request)
+    }
+
+    fn fetch(
+        &self,
+        payment_key: &str,
+    ) -> verify::payments::gateway::BoxFuture<'_, Result<GatewayPayment, GatewayError>> {
+        let key = payment_key.to_owned();
+        Box::pin(async move {
+            let res = self.inner.fetch(&key).await?;
+            if let Some(barrier) = &self.fetch_barrier {
+                barrier.wait().await;
+            }
+            Ok(res)
+        })
+    }
+
+    fn verify_webhook(&self, signature: Option<&str>, body: &[u8]) -> Result<(), WebhookAuthError> {
+        self.inner.verify_webhook(signature, body)
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_same_key_confirms_return_paid_and_already_paid_with_zero_cancels(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let gw = BarrierGateway {
+        inner: FakeGateway::new(pool.clone(), SECRET),
+        confirm_barrier: Some(Arc::new(tokio::sync::Barrier::new(2))),
+        fetch_barrier: None,
+    };
+
+    let (r1, r2) = tokio::join!(
+        confirm_payment(
+            &pool,
+            &gw,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: "pk-same-race".into(),
+                amount_won: PRICE,
+            },
+        ),
+        confirm_payment(
+            &pool,
+            &gw,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: "pk-same-race".into(),
+                amount_won: PRICE,
+            },
+        ),
+    );
+    let (id1, id2) = match (r1, r2) {
+        (Ok(Confirmed::Paid { payment_id: a }), Ok(Confirmed::AlreadyPaid { payment_id: b }))
+        | (Ok(Confirmed::AlreadyPaid { payment_id: a }), Ok(Confirmed::Paid { payment_id: b })) => {
+            (a, b)
+        }
+        other => panic!("expected one Paid and one AlreadyPaid, got {other:?}"),
+    };
+    assert_eq!(id1, id2);
+
+    let rows: Vec<(String,)> = sqlx::query_as("SELECT status FROM payments WHERE room_id = $1")
+        .bind(room.room_id.0)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![("CONFIRMED".to_owned(),)]);
+    assert_eq!(ok_cancel_count(&pool, "pk-same-race").await, 0);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_confirm_and_done_webhook_for_same_key_succeed_once_with_zero_cancels(
+    pool: PgPool,
+) {
+    let store = make_store(pool.clone(), None);
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let seed_gw = FakeGateway::new(pool.clone(), SECRET);
+    seed_gw
+        .confirm(ConfirmRequest {
+            room_id: room.room_id,
+            payment_key: "pk-confirm-wh-race".into(),
+            amount_won: PRICE,
+        })
+        .await
+        .unwrap();
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let gw = BarrierGateway {
+        inner: FakeGateway::new(pool.clone(), SECRET),
+        confirm_barrier: Some(barrier.clone()),
+        fetch_barrier: Some(barrier),
+    };
+    let payload = serde_json::to_vec(&json!({
+        "event_id": "evt-confirm-wh-race",
+        "payment_key": "pk-confirm-wh-race",
+    }))
+    .unwrap();
+    let sig = sign_webhook(SECRET, &payload);
+
+    let (confirm_res, webhook_res) = tokio::join!(
+        confirm_payment(
+            &pool,
+            &gw,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: "pk-confirm-wh-race".into(),
+                amount_won: PRICE,
+            },
+        ),
+        process_webhook(&pool, &gw, PRICE, Some(sig.as_str()), &payload),
+    );
+    assert!(
+        matches!(
+            confirm_res,
+            Ok(Confirmed::Paid { .. } | Confirmed::AlreadyPaid { .. })
+        ),
+        "unexpected confirm result: {confirm_res:?}"
+    );
+    assert_eq!(webhook_res.unwrap(), WebhookOutcome::Processed);
+
+    let rows: Vec<(String,)> = sqlx::query_as("SELECT status FROM payments WHERE room_id = $1")
+        .bind(room.room_id.0)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![("CONFIRMED".to_owned(),)]);
+    assert_eq!(
+        store.show(room.room_id).await.unwrap().unwrap().status,
+        RoomStatus::Created
+    );
+    assert_eq!(ok_cancel_count(&pool, "pk-confirm-wh-race").await, 0);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_same_key_confirms_across_two_rooms_return_paid_and_key_mismatch(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+
+    for i in 0..5 {
+        let room_a = store
+            .create(&VerificationLevel::verified_all_checks())
+            .await
+            .unwrap();
+        let room_b = store
+            .create(&VerificationLevel::verified_all_checks())
+            .await
+            .unwrap();
+        let key = format!("pk-cross-room-race-{i}");
+        let gw = BarrierGateway {
+            inner: FakeGateway::new(pool.clone(), SECRET),
+            confirm_barrier: Some(Arc::new(tokio::sync::Barrier::new(2))),
+            fetch_barrier: None,
+        };
+
+        let (r_a, r_b) = tokio::join!(
+            confirm_payment(
+                &pool,
+                &gw,
+                PRICE,
+                ConfirmInput {
+                    room_id: room_a.room_id,
+                    payment_key: key.clone(),
+                    amount_won: PRICE,
+                },
+            ),
+            confirm_payment(
+                &pool,
+                &gw,
+                PRICE,
+                ConfirmInput {
+                    room_id: room_b.room_id,
+                    payment_key: key.clone(),
+                    amount_won: PRICE,
+                },
+            ),
+        );
+        let (winner, loser) = match (r_a, r_b) {
+            (Ok(Confirmed::Paid { .. }), Err(ConfirmError::PaymentKeyMismatch)) => {
+                (room_a.room_id, room_b.room_id)
+            }
+            (Err(ConfirmError::PaymentKeyMismatch), Ok(Confirmed::Paid { .. })) => {
+                (room_b.room_id, room_a.room_id)
+            }
+            other => panic!("iteration {i}: expected Paid + PaymentKeyMismatch, got {other:?}"),
+        };
+
+        let rows: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT room_id, status FROM payments WHERE payment_key = $1")
+                .bind(&key)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(rows, vec![(winner.0, "CONFIRMED".to_owned())]);
+        assert_eq!(
+            store.show(winner).await.unwrap().unwrap().status,
+            RoomStatus::Created
+        );
+        assert_eq!(
+            store.show(loser).await.unwrap().unwrap().status,
+            RoomStatus::PendingPayment
+        );
+        assert_eq!(ok_cancel_count(&pool, &key).await, 0);
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn sweep_due_preserves_last_error_code_when_attempts_already_reached_max(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+    let room = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    let Confirmed::Paid { payment_id } = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room.room_id,
+            payment_key: "pk-preserve-code".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected Paid");
+    };
+
+    sqlx::query(
+        "UPDATE payments
+         SET status = 'REFUND_DUE', attempts = 5, last_error_code = 'PG_TIMEOUT'
+         WHERE id = $1",
+    )
+    .bind(payment_id.0)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let report = sweep_due(
+        &pool,
+        &gateway,
+        &RefundPolicy::with_backoff(Duration::ZERO),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((report.refunded, report.failed), (0, 1));
+
+    let failed = list_payments(&pool, true).await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].id, payment_id);
+    assert_eq!(failed[0].attempts, 5);
+    assert_eq!(failed[0].last_error_code.as_deref(), Some("PG_TIMEOUT"));
 }

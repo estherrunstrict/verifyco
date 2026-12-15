@@ -124,29 +124,22 @@ pub async fn confirm_payment(
 
     let commit_now = OffsetDateTime::now_utc();
     let mut tx = pool.begin().await?;
+    let Some(mut room_row) = lock_room_payment_state(&mut tx, input.room_id).await? else {
+        return Err(ConfirmError::RoomNotFound);
+    };
     if let Some((existing_id, existing_room, existing_status)) =
         find_payment_by_key(&mut tx, &confirmation.payment_key).await?
     {
-        if existing_room != input.room_id.0 {
-            return Err(ConfirmError::PaymentKeyMismatch);
-        }
-        let status = parse_status(&existing_status)?;
-        tx.commit().await?;
-        return match status {
-            PaymentStatus::Confirmed => Ok(Confirmed::AlreadyPaid {
-                payment_id: PaymentId(existing_id),
-            }),
-            other => Err(ConfirmError::DuplicateRefunded {
-                payment_id: PaymentId(existing_id),
-                status: other,
-            }),
-        };
+        return resolve_existing_payment(
+            tx,
+            input.room_id,
+            room_row.status,
+            existing_id,
+            existing_room,
+            &existing_status,
+        )
+        .await;
     }
-
-    let room_row = lock_room_payment_state(&mut tx, input.room_id).await?;
-    let Some(mut room_row) = room_row else {
-        return Err(ConfirmError::RoomNotFound);
-    };
     if room_row.base != BaseLevel::Verified {
         return Err(ConfirmError::NotPayable);
     }
@@ -159,10 +152,12 @@ pub async fn confirm_payment(
     let has_confirmed = room_has_confirmed_payment(&mut tx, input.room_id).await?;
     if room_row.status == RoomStatus::PendingPayment && !has_confirmed {
         let payment_id = PaymentId(Uuid::new_v4());
-        sqlx::query(
+        let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO payments
                 (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, 'CONFIRMED', $6, $6)",
+             VALUES ($1, $2, $3, $4, $5, 'CONFIRMED', $6, $6)
+             ON CONFLICT (payment_key) DO NOTHING
+             RETURNING id",
         )
         .bind(payment_id.0)
         .bind(input.room_id.0)
@@ -170,8 +165,17 @@ pub async fn confirm_payment(
         .bind(&confirmation.payment_key)
         .bind(confirmation.amount_won)
         .bind(commit_now)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
+        if inserted.is_none() {
+            return handle_payment_key_conflict(
+                tx,
+                input.room_id,
+                room_row.status,
+                &confirmation.payment_key,
+            )
+            .await;
+        }
         confirm_room_payment_in(&mut tx, input.room_id, commit_now).await?;
         tx.commit().await?;
         return Ok(Confirmed::Paid { payment_id });
@@ -183,10 +187,12 @@ pub async fn confirm_payment(
         RejectReason::Duplicate
     };
     let payment_id = PaymentId(Uuid::new_v4());
-    sqlx::query(
+    let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payments
             (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, 'REFUND_DUE', $6, $6)",
+         VALUES ($1, $2, $3, $4, $5, 'REFUND_DUE', $6, $6)
+         ON CONFLICT (payment_key) DO NOTHING
+         RETURNING id",
     )
     .bind(payment_id.0)
     .bind(input.room_id.0)
@@ -194,8 +200,17 @@ pub async fn confirm_payment(
     .bind(&confirmation.payment_key)
     .bind(confirmation.amount_won)
     .bind(commit_now)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    if inserted.is_none() {
+        return handle_payment_key_conflict(
+            tx,
+            input.room_id,
+            room_row.status,
+            &confirmation.payment_key,
+        )
+        .await;
+    }
     tx.commit().await?;
 
     let status = try_cancel_immediately(pool, gateway, payment_id, commit_now).await?;
@@ -345,50 +360,57 @@ pub async fn process_webhook(
     let mut refund_after_commit: Option<PaymentId> = None;
     match remote.status {
         GatewayPaymentStatus::Done => {
-            if remote.amount_won == expected_price_won {
-                let existing = find_payment_by_key(&mut tx, &remote.payment_key).await?;
-                if existing.is_none()
-                    && let Some(mut room_row) =
-                        lock_room_payment_state(&mut tx, remote.room_id).await?
-                    && room_row.base == BaseLevel::Verified
+            if remote.amount_won == expected_price_won
+                && let Some(mut room_row) = lock_room_payment_state(&mut tx, remote.room_id).await?
+                && room_row.base == BaseLevel::Verified
+                && find_payment_by_key(&mut tx, &remote.payment_key)
+                    .await?
+                    .is_none()
+            {
+                if room_row.status == RoomStatus::PendingPayment
+                    && is_overdue(room_row.ttl_anchor, now)
                 {
-                    if room_row.status == RoomStatus::PendingPayment
-                        && is_overdue(room_row.ttl_anchor, now)
-                    {
-                        expire_room_in(&mut tx, remote.room_id, now).await?;
-                        room_row.status = RoomStatus::Expired;
-                    }
-                    let has_confirmed = room_has_confirmed_payment(&mut tx, remote.room_id).await?;
-                    let payment_id = PaymentId(Uuid::new_v4());
-                    if room_row.status == RoomStatus::PendingPayment && !has_confirmed {
-                        sqlx::query(
-                            "INSERT INTO payments
-                                (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
-                             VALUES ($1, $2, $3, $4, $5, 'CONFIRMED', $6, $6)",
-                        )
-                        .bind(payment_id.0)
-                        .bind(remote.room_id.0)
-                        .bind(gateway.provider_name())
-                        .bind(&remote.payment_key)
-                        .bind(remote.amount_won)
-                        .bind(now)
-                        .execute(&mut *tx)
-                        .await?;
+                    expire_room_in(&mut tx, remote.room_id, now).await?;
+                    room_row.status = RoomStatus::Expired;
+                }
+                let has_confirmed = room_has_confirmed_payment(&mut tx, remote.room_id).await?;
+                let payment_id = PaymentId(Uuid::new_v4());
+                if room_row.status == RoomStatus::PendingPayment && !has_confirmed {
+                    let inserted: Option<Uuid> = sqlx::query_scalar(
+                        "INSERT INTO payments
+                            (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
+                         VALUES ($1, $2, $3, $4, $5, 'CONFIRMED', $6, $6)
+                         ON CONFLICT (payment_key) DO NOTHING
+                         RETURNING id",
+                    )
+                    .bind(payment_id.0)
+                    .bind(remote.room_id.0)
+                    .bind(gateway.provider_name())
+                    .bind(&remote.payment_key)
+                    .bind(remote.amount_won)
+                    .bind(now)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    if inserted.is_some() {
                         confirm_room_payment_in(&mut tx, remote.room_id, now).await?;
-                    } else {
-                        sqlx::query(
-                            "INSERT INTO payments
-                                (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
-                             VALUES ($1, $2, $3, $4, $5, 'REFUND_DUE', $6, $6)",
-                        )
-                        .bind(payment_id.0)
-                        .bind(remote.room_id.0)
-                        .bind(gateway.provider_name())
-                        .bind(&remote.payment_key)
-                        .bind(remote.amount_won)
-                        .bind(now)
-                        .execute(&mut *tx)
-                        .await?;
+                    }
+                } else {
+                    let inserted: Option<Uuid> = sqlx::query_scalar(
+                        "INSERT INTO payments
+                            (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
+                         VALUES ($1, $2, $3, $4, $5, 'REFUND_DUE', $6, $6)
+                         ON CONFLICT (payment_key) DO NOTHING
+                         RETURNING id",
+                    )
+                    .bind(payment_id.0)
+                    .bind(remote.room_id.0)
+                    .bind(gateway.provider_name())
+                    .bind(&remote.payment_key)
+                    .bind(remote.amount_won)
+                    .bind(now)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    if inserted.is_some() {
                         refund_after_commit = Some(payment_id);
                     }
                 }
@@ -464,11 +486,61 @@ async fn lock_room_payment_state(
     }))
 }
 
+async fn resolve_existing_payment(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    room_id: RoomId,
+    room_status: RoomStatus,
+    existing_id: Uuid,
+    existing_room: Uuid,
+    existing_status: &str,
+) -> Result<Confirmed, ConfirmError> {
+    if existing_room != room_id.0 {
+        return Err(ConfirmError::PaymentKeyMismatch);
+    }
+    let status = parse_status(existing_status)?;
+    tx.commit().await?;
+    match status {
+        PaymentStatus::Confirmed => Ok(Confirmed::AlreadyPaid {
+            payment_id: PaymentId(existing_id),
+        }),
+        other if room_status == RoomStatus::Expired => Err(ConfirmError::ExpiredRefunded {
+            payment_id: PaymentId(existing_id),
+            status: other,
+        }),
+        other => Err(ConfirmError::DuplicateRefunded {
+            payment_id: PaymentId(existing_id),
+            status: other,
+        }),
+    }
+}
+
+async fn handle_payment_key_conflict(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    room_id: RoomId,
+    room_status: RoomStatus,
+    payment_key: &str,
+) -> Result<Confirmed, ConfirmError> {
+    let Some((existing_id, existing_room, existing_status)) =
+        find_payment_by_key(&mut tx, payment_key).await?
+    else {
+        return Err(ConfirmError::PaymentKeyMismatch);
+    };
+    resolve_existing_payment(
+        tx,
+        room_id,
+        room_status,
+        existing_id,
+        existing_room,
+        &existing_status,
+    )
+    .await
+}
+
 async fn find_payment_by_key(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     payment_key: &str,
 ) -> Result<Option<(Uuid, Uuid, String)>, sqlx::Error> {
-    sqlx::query_as("SELECT id, room_id, status FROM payments WHERE payment_key = $1 FOR UPDATE")
+    sqlx::query_as("SELECT id, room_id, status FROM payments WHERE payment_key = $1")
         .bind(payment_key)
         .fetch_optional(&mut **tx)
         .await

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}간편인증 동의 · Verify.co{% endblock %}
+{% block body %}data-page="consent" data-token="{{ token }}" data-needs-key{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증 안내</span></header>
+<div class="content gap-18">
+<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 처음 받은 링크 전체를 다시 열어 주세요.</p></div></div>
+<div class="stack-8">
+<span class="chip chip-indigo">간편인증 리포트</span>
+<h1 class="h1 h1-md">잠깐, 불러오는 자료를<br>확인하고 동의해 주세요</h1>
+<p class="sub">숫자를 직접 적는 대신 공공기관 자료로 계산해요. 모든 항목에 동의해야 간편인증을 시작해요.</p>
+</div>
+<div class="card gap-12">
+<p class="eyebrow">불러오는 자료 (모두 필수)</p>
+<div class="consent-list">
+<label class="consent-item"><input type="checkbox" data-consent-item><span>소득금액증명 (최근 3년)</span></label>
+<label class="consent-item"><input type="checkbox" data-consent-item><span>연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
+<label class="consent-item"><input type="checkbox" data-consent-item><span>건강보험료 납부내역 (최근 3년)</span></label>
+{% if let Some(item) = arrears_item %}
+<label class="consent-item"><input type="checkbox" data-consent-item><span>{{ item }}</span></label>
+{% endif %}
+</div>
+</div>
+<div class="card gap-12">
+<div class="row row-top"><div class="icon-box icon-indigo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><p class="lead lead-15">원본은 계산이 끝나면 바로 지워요. 어디에도 저장하지 않아요.</p></div>
+<div class="row row-top"><div class="icon-box icon-gray"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2B3240" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg></div><p class="lead lead-15">상대에게는 두 분을 합친 결과만 보여요.</p></div>
+<div class="row row-top"><div class="icon-box icon-indigo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><p class="lead lead-15">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p></div>
+<div class="divider-flush"></div>
+{% if approvals_per_person > 1 %}
+<p class="note">홈택스와 건강보험공단에서 따로 요청해 총 {{ approvals_per_person }}번 승인해요.</p>
+{% else %}
+<p class="note">간편인증은 총 {{ approvals_per_person }}번 승인해요.</p>
+{% endif %}
+</div>
+{% if limit_reached %}
+<div class="alert" role="alert"><div><p class="alert-title">간편인증 시도 횟수를 모두 사용했어요</p><p class="alert-body">한 방에서 최대 {{ max_attempts }}번까지 시도할 수 있어요. 방 상태는 그대로예요.</p></div></div>
+{% endif %}
+<div class="alert" role="alert" data-auth-start-error hidden><div><p class="alert-title" data-auth-start-error-text></p></div></div>
+</div>
+<div class="actions">
+{% if !limit_reached %}
+<button type="button" class="btn" data-action="start-auth" data-needs-key disabled>동의하고 간편인증 시작</button>
+<p class="hint center">남은 시도 {{ remaining_attempts }}회 · 독립 보안 화면으로 이동해요</p>
+{% endif %}
+</div>
+{% endblock %}

@@ -12,10 +12,22 @@ use axum::routing::get;
 use engine::{CheckKind, PercentileTable};
 use sqlx::PgPool;
 
-use crate::config::{DEFAULT_FAKE_WEBHOOK_SECRET, DEFAULT_VERIFIED_PRICE_WON};
+use crate::config::{
+    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_FAKE_WEBHOOK_SECRET, DEFAULT_VERIFIED_PRICE_WON,
+};
 use crate::enclave::EnclaveClient;
 use crate::payments::fake::FakeGateway;
 use crate::payments::gateway::PaymentGateway;
+
+pub struct AppServices {
+    pub enclave: Option<Arc<dyn EnclaveClient>>,
+    pub enclave_origin: Option<String>,
+    pub public_origin: Option<String>,
+    pub verified_checks: BTreeSet<CheckKind>,
+    pub gateway: Arc<dyn PaymentGateway>,
+    pub verified_price_won: i64,
+    pub approvals_per_person: u8,
+}
 
 pub fn router(pool: PgPool) -> Router {
     Router::new()
@@ -53,18 +65,40 @@ pub fn app_with_services(
     gateway: Arc<dyn PaymentGateway>,
     verified_price_won: i64,
 ) -> Router {
+    app_with_options(
+        pool,
+        table,
+        AppServices {
+            enclave,
+            enclave_origin: None,
+            public_origin: None,
+            verified_checks,
+            gateway,
+            verified_price_won,
+            approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
+        },
+    )
+}
+
+pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServices) -> Router {
     room::wrap(
         router(pool.clone())
-            .merge(room::routes(room::Rooms::with_enclave(
+            .merge(room::routes(room::Rooms::with_options(
                 pool.clone(),
                 table,
-                enclave,
-                verified_checks,
+                room::RoomsOptions {
+                    enclave: services.enclave,
+                    enclave_origin: services.enclave_origin,
+                    public_origin: services.public_origin,
+                    verified_checks: services.verified_checks,
+                    verified_price_won: services.verified_price_won,
+                    approvals_per_person: services.approvals_per_person,
+                },
             )))
             .merge(pay::routes(pay::PayState {
                 pool: pool.clone(),
-                gateway,
-                verified_price_won,
+                gateway: services.gateway,
+                verified_price_won: services.verified_price_won,
             }))
             .merge(funnel::routes(pool)),
     )

@@ -1,12 +1,11 @@
-// Verify.co room pages. The room key lives only in the URL fragment. This script reads it there
-// and sends it in a request body, never in a path or query.
+// Verify.co room pages. The room key lives only in the URL fragment (or same-tab sessionStorage
+// across checkout and enclave hand-off) and is sent in a POST body, never in a path or query.
 (() => {
   "use strict";
 
   const HEX64 = /^[0-9a-f]{64}$/;
-  const MAX_MAN = 100000000; // 1조 won, the engine's largest amount, in 만 원.
+  const MAX_MAN = 100000000;
 
-  // "#<key>" for partner B, "#<key>.<token_b>" for partner A, who copies B's link from it.
   function parseHash(raw) {
     const [key = "", peer = ""] = (raw || "").replace(/^#/, "").split(".");
     return { key: HEX64.test(key) ? key : null, peer: HEX64.test(peer) ? peer : null };
@@ -21,6 +20,19 @@
     return tok ? "verify:frag:" + tok : null;
   }
 
+  function readSavedFragment() {
+    const key = fragStorageKey();
+    if (!key) return null;
+    try {
+      const saved = sessionStorage.getItem(key);
+      if (!saved) return null;
+      const frag = parseHash(saved);
+      return frag.key ? frag : null;
+    } catch {
+      return null;
+    }
+  }
+
   function saveFragment() {
     const key = fragStorageKey();
     const frag = fragment();
@@ -33,25 +45,28 @@
     }
   }
 
-  function restoreFragment() {
+  function clearSavedFragment() {
     const key = fragStorageKey();
     if (!key) return;
     try {
-      if (!fragment().key) {
-        const saved = sessionStorage.getItem(key);
-        if (saved) {
-          const frag = parseHash(saved);
-          if (frag.key) {
-            const normalized = "#" + frag.key + (frag.peer ? "." + frag.peer : "");
-            history.replaceState(null, "", location.pathname + location.search + normalized);
-          }
-        }
-      }
-      if (page() !== "checkout") {
-        sessionStorage.removeItem(key);
-      }
+      sessionStorage.removeItem(key);
     } catch {
       // Storage unavailable in restricted browser mode.
+    }
+  }
+
+  function restoreFragment() {
+    const curPage = page();
+    if (curPage === "return" && document.body.dataset.returnErrorMode !== "true") {
+      return;
+    }
+    const saved = readSavedFragment();
+    if (!fragment().key && saved) {
+      const normalized = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
+      history.replaceState(null, "", location.pathname + location.search + normalized);
+    }
+    if (curPage !== "checkout" && curPage !== "consent" && curPage !== "return") {
+      clearSavedFragment();
     }
   }
 
@@ -83,32 +98,254 @@
     if (field && link) field.value = link;
     for (const el of all("[data-has-share]")) el.hidden = !(link && navigator.share);
 
+    if (page() === "consent") syncConsent();
+    if (page() === "return") handleReturn();
+    if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();
     if (page() === "waiting") poll();
   }
-
-  // ---- navigation that keeps the fragment ----
 
   function go(path) {
     location.assign(path + location.hash);
   }
 
-  // ---- start ----
-
   async function create(button) {
+    const level = button.dataset.level || "SELF_TYPED";
     button.disabled = true;
     const error = one("[data-create-error]");
+    const errorBody = one("[data-create-error-body]");
+    if (error) error.hidden = true;
     try {
-      const res = await fetch("/api/rooms", { method: "POST", cache: "no-store" });
-      if (!res.ok) throw new Error(String(res.status));
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ level }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        if (errorBody) {
+          errorBody.textContent = body.error === "enclave_unavailable"
+            ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+            : "잠시 후 다시 눌러 주세요.";
+        }
+        throw new Error(String(res.status));
+      }
       const room = await res.json();
-      location.assign("/r/" + room.token_a + "#" + room.key + "." + room.token_b);
+      const target = room.checkout_path || ("/r/" + room.token_a);
+      location.assign(target + "#" + room.key + "." + room.token_b);
     } catch {
       if (error) error.hidden = false;
       button.disabled = false;
     }
   }
 
-  // ---- input ----
+  function syncConsent() {
+    const button = one('[data-action="start-auth"]');
+    if (!button) return;
+    const boxes = all("[data-consent-item]");
+    const allChecked = boxes.length > 0 && boxes.every((b) => b.checked);
+    button.disabled = !(allChecked && Boolean(fragment().key));
+  }
+
+  async function startAuth(button) {
+    const errorBox = one("[data-auth-start-error]");
+    const errorText = one("[data-auth-start-error-text]");
+    if (errorBox) errorBox.hidden = true;
+    const boxes = all("[data-consent-item]");
+    if (!boxes.every((b) => b.checked) || !fragment().key) {
+      syncConsent();
+      return;
+    }
+    saveFragment();
+    button.disabled = true;
+    try {
+      const res = await fetch("/api/r/" + token() + "/auth/start", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ consented: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.redirect_url) {
+        location.assign(data.redirect_url);
+        return;
+      }
+      if (errorText) {
+        errorText.textContent = data.error === "auth_limit_reached"
+          ? "간편인증 시도 횟수를 모두 사용했어요."
+          : data.error === "enclave_unavailable"
+            ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+            : "간편인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      }
+      if (errorBox) errorBox.hidden = false;
+    } catch {
+      if (errorText) errorText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+      if (errorBox) errorBox.hidden = false;
+    }
+    syncConsent();
+  }
+
+  function parseReturnToken(rawHash) {
+    const match = /^#t=(.+)$/.exec(rawHash || "");
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleReturn() {
+    if (document.body.dataset.returnErrorMode === "true") return;
+    const loading = one("[data-return-loading]");
+    const noKey = one("[data-return-no-key]");
+    const mismatch = one("[data-return-mismatch]");
+    const errBox = one("[data-return-error]");
+    const errTitle = one("[data-return-error-title]");
+    const errBody = one("[data-return-error-body]");
+    const retry = one("[data-return-retry]");
+
+    const partnerToken = parseReturnToken(location.hash);
+    const saved = readSavedFragment();
+
+    if (!saved || !saved.key) {
+      history.replaceState(null, "", location.pathname);
+      if (loading) loading.hidden = true;
+      if (noKey) noKey.hidden = false;
+      return;
+    }
+
+    const restoredHash = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
+    if (!partnerToken) {
+      history.replaceState(null, "", location.pathname + restoredHash);
+      if (loading) loading.hidden = true;
+      if (errTitle) errTitle.textContent = "인증 결과를 찾지 못했어요";
+      if (errBody) errBody.textContent = "간편인증을 다시 진행해 주세요.";
+      if (errBox) errBox.hidden = false;
+      if (retry) retry.hidden = false;
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/r/" + token() + "/submit", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: saved.key, partner_token: partnerToken }),
+      });
+      if (res.ok) {
+        const out = await res.json();
+        clearSavedFragment();
+        history.replaceState(null, "", location.pathname);
+        if (out.to === "WAITING_FOR_PARTNER") {
+          location.replace("/r/" + token() + "/invite" + restoredHash);
+        } else if (out.to === "OPENED") {
+          location.replace("/r/" + token() + "/private" + restoredHash);
+        } else {
+          location.replace("/r/" + token() + restoredHash);
+        }
+        return;
+      }
+      const { error } = await res.json().catch(() => ({}));
+      history.replaceState(null, "", location.pathname);
+      if (error === "token_mismatch") {
+        if (loading) loading.hidden = true;
+        if (mismatch) mismatch.hidden = false;
+        return;
+      }
+      if (error === "already_submitted" || error === "closed" || error === "expired") {
+        clearSavedFragment();
+        location.replace("/r/" + token() + restoredHash);
+        return;
+      }
+      history.replaceState(null, "", location.pathname + restoredHash);
+      if (loading) loading.hidden = true;
+      if (errTitle) errTitle.textContent = "결과를 반영하지 못했어요";
+      if (errBody) errBody.textContent = SUBMIT_ERRORS[error] || "잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+      if (retry) retry.hidden = false;
+    } catch {
+      history.replaceState(null, "", location.pathname + restoredHash);
+      if (loading) loading.hidden = true;
+      if (errTitle) errTitle.textContent = "연결이 끊겼어요";
+      if (errBody) errBody.textContent = "잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+      if (retry) retry.hidden = false;
+    }
+  }
+
+  function privateSegmentLabel(segment, method) {
+    if (method === "published_scaled") return "1인 가구";
+    const sex = segment.sex === "female" ? "여성" : "남성";
+    return segment.age_from + "~" + segment.age_to + "세 " + sex + " 1인 가구";
+  }
+
+  async function loadVerifiedPrivate() {
+    const frag = fragment();
+    if (!frag.key) return;
+    const errBox = one("[data-private-error]");
+    const errText = one("[data-private-error-text]");
+    try {
+      const res = await fetch("/api/r/" + token() + "/private", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: frag.key }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.private) {
+        if (errText) errText.textContent = "나만 보는 결과를 불러오지 못했어요.";
+        if (errBox) errBox.hidden = false;
+        return;
+      }
+      const pr = data.private;
+      const seg = one("[data-private-segment]");
+      if (seg) seg.textContent = privateSegmentLabel(pr.segment, pr.method) + " 중 순자산";
+      const top = one("[data-private-top]");
+      if (top) top.textContent = String(pr.top_percent);
+      const meter = one("[data-private-meter]");
+      if (meter) {
+        meter.value = pr.percentile;
+        meter.textContent = String(pr.percentile);
+      }
+      const pub = one("[data-private-published]");
+      if (pub) pub.hidden = pr.method !== "published_scaled";
+      const src = one("[data-private-source]");
+      if (src) src.textContent = "출처 · " + pr.source;
+      const card = one("[data-private-card]");
+      if (card) card.hidden = false;
+
+      let checks = [];
+      try {
+        checks = JSON.parse(document.body.dataset.checks || "[]");
+      } catch {
+        checks = [];
+      }
+      const failed = new Set(data.failed_checks || []);
+      const checksCard = one("[data-private-checks-card]");
+      const checksBox = one("[data-private-checks]");
+      if (checksCard && checksBox && checks.length > 0) {
+        checksBox.textContent = "";
+        for (const item of checks) {
+          const row = document.createElement("div");
+          row.className = "check-row";
+          const label = document.createElement("span");
+          label.className = "item";
+          const isFailed = failed.has(item.code);
+          label.textContent = isFailed ? item.label : item.label + " 없음";
+          const badge = document.createElement("span");
+          badge.className = isFailed ? "chip chip-danger" : "chip chip-green";
+          badge.textContent = isFailed ? "확인 필요" : "이상 없음";
+          row.append(label, badge);
+          checksBox.append(row);
+        }
+        checksCard.hidden = false;
+      }
+    } catch {
+      if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+    }
+  }
 
   const AMOUNTS = {
     net_assets: { min: -MAX_MAN, max: MAX_MAN, empty: "순자산을 입력해 주세요" },
@@ -132,7 +369,6 @@
     return /^-?\d+$/.test(cleaned) ? Number(cleaned) : null;
   }
 
-  // Returns the engine's PartnerInput, or null after marking every field that needs fixing.
   function readForm(form) {
     const input = {};
     let ok = true;
@@ -211,8 +447,6 @@
     button.disabled = false;
   }
 
-  // Shows the private result page the submit returned. The URL moves to the room page, so a
-  // reload asks the server again and never shows the percentile a second time.
   function showPage(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const main = one("main", doc);
@@ -224,8 +458,6 @@
     window.scrollTo(0, 0);
     init();
   }
-
-  // ---- invite ----
 
   function shareText(link) {
     return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대\n우리 둘이 함께하면 어떤 미래일까?\n" + link;
@@ -261,10 +493,6 @@
     }
   }
 
-  // ---- report ----
-
-  // One click asks for the verified Clean Pass. The server keeps one row per room and nothing
-  // about who clicked, so the page shows the thanks only here.
   async function interest(button) {
     button.disabled = true;
     const done = one("[data-interest-done]");
@@ -280,8 +508,6 @@
       button.disabled = false;
     }
   }
-
-  // ---- waiting ----
 
   let polling = null;
   function poll() {
@@ -301,12 +527,11 @@
     }, 3000);
   }
 
-  // ---- events ----
-
   document.addEventListener("click", (event) => {
     const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash]");
     if (!target || target.disabled) return;
     if (target.dataset.action === "create") create(target);
+    else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);
     else if (target.dataset.copy) copy(target.dataset.copy);
@@ -315,6 +540,10 @@
       event.preventDefault();
       go(target.getAttribute("href"));
     }
+  });
+
+  document.addEventListener("change", (event) => {
+    if (event.target.matches("[data-consent-item]")) syncConsent();
   });
 
   document.addEventListener("submit", (event) => {
@@ -342,7 +571,6 @@
     if (box) setError(box.closest("form"), box.dataset.field, "");
   });
 
-  // A page restored from the back-forward cache could still hold a private result. Ask again.
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) location.reload();
   });

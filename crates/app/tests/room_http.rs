@@ -1,9 +1,15 @@
 //! The room pages over real Postgres. Needs DATABASE_URL.
 
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use enclave::{
+    BoxFuture, CheckKind, CombineOutput, EnclaveKeys, KeyRing, PartnerHeader, PartnerToken,
+    PinnedKey, ReportToken, SessionId, SessionSpec, TOKEN_VERSION, UnixSeconds, VerifiedLevel,
+    combine, refresh,
+};
 use engine::PercentileTable;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -11,6 +17,10 @@ use sqlx::postgres::PgPoolOptions;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
+use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
+use verify::http::AppServices;
+use verify::payments::fake::FakeGateway;
+use verify::payments::gateway::PaymentGateway;
 
 /// Every log line any test in this binary writes, at every level.
 static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -940,4 +950,405 @@ async fn verified_room_create_requires_enclave_and_self_typed_report_api_serves_
     assert_eq!(opened.status, 200);
     assert_eq!(opened.json()["status"], json!("OPENED"));
     assert_eq!(opened.json()["report"]["tier"], json!("STABLE"));
+}
+
+struct StubEnclave {
+    ring: KeyRing,
+    pinned: PinnedKey,
+    table: PercentileTable,
+    last_return_url: Mutex<Option<String>>,
+    last_approvals: Mutex<Option<u8>>,
+}
+
+impl StubEnclave {
+    fn new() -> Self {
+        let keys = EnclaveKeys::ephemeral();
+        let pinned = PinnedKey::from_verifying_key(keys.verifying_key());
+        Self {
+            ring: KeyRing::single(keys),
+            pinned,
+            table: table(),
+            last_return_url: Mutex::new(None),
+            last_approvals: Mutex::new(None),
+        }
+    }
+
+    fn mint_partner_token(
+        &self,
+        room_id: Uuid,
+        partner: enclave::Partner,
+        checks: BTreeSet<CheckKind>,
+    ) -> PartnerToken {
+        let verified = engine::VerifiedInput {
+            years: engine::Years::new(vec![
+                engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+                engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+                engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+            ])
+            .unwrap(),
+            net_assets: engine::NetAssets::new(150_000_000).unwrap(),
+            sex: engine::Sex::Female,
+            birth_year: engine::BirthYear::new(1994).unwrap(),
+            allowance_to_parents: engine::AllowanceToParents::None,
+            rent_by_transfer: engine::RentByTransfer::From500kTo1m,
+            other_transfers: engine::OtherTransfers::None,
+            arrears: engine::Arrears {
+                national_tax: engine::Check::Clear,
+                local_tax: engine::Check::Clear,
+                health_insurance: engine::Check::Clear,
+            },
+        };
+        let coarse = enclave::CoarseInput::from_verified(verified, &checks).unwrap();
+        let now = UnixSeconds::now();
+        let header = PartnerHeader {
+            version: TOKEN_VERSION,
+            room_id: enclave::RoomId::from_bytes(*room_id.as_bytes()),
+            partner,
+            level: VerifiedLevel::with_checks(checks),
+            years_used: coarse.years_used(),
+            issued_at: now,
+            expires_at: UnixSeconds(now.0 + 3600),
+        };
+        PartnerToken::seal(
+            self.ring.active(),
+            &header,
+            &coarse,
+            enclave::DisclosureChoice::Hold,
+        )
+        .unwrap()
+    }
+}
+
+impl EnclaveClient for StubEnclave {
+    fn create_session<'a>(
+        &'a self,
+        _spec: &'a SessionSpec,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        Box::pin(async move {
+            Ok(OpenedSession {
+                session_id: SessionId::generate(),
+                expires_at: UnixSeconds(UnixSeconds::now().0 + 600),
+            })
+        })
+    }
+
+    fn create_web_session<'a>(
+        &'a self,
+        spec: &'a SessionSpec,
+        return_url: &'a str,
+        approvals_per_person: u8,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        *self.last_return_url.lock().unwrap() = Some(return_url.to_owned());
+        *self.last_approvals.lock().unwrap() = Some(approvals_per_person);
+        self.create_session(spec)
+    }
+
+    fn combine<'a>(
+        &'a self,
+        input: &'a CombineInput,
+    ) -> BoxFuture<'a, Result<CombineOutput, EnclaveError>> {
+        Box::pin(async move {
+            combine(
+                &self.ring,
+                &self.table,
+                &input.token_a,
+                &input.token_b,
+                input.disclosures,
+                3600,
+                UnixSeconds::now(),
+            )
+            .map_err(|err| EnclaveError::Rejected {
+                status: 400,
+                code: err.code().to_owned(),
+            })
+        })
+    }
+
+    fn refresh<'a>(
+        &'a self,
+        token: &'a ReportToken,
+    ) -> BoxFuture<'a, Result<ReportToken, EnclaveError>> {
+        Box::pin(async move {
+            refresh(&self.ring, token, 3600, UnixSeconds::now()).map_err(|err| {
+                EnclaveError::Rejected {
+                    status: 400,
+                    code: err.code().to_owned(),
+                }
+            })
+        })
+    }
+
+    fn verifying_key(&self) -> &PinnedKey {
+        &self.pinned
+    }
+}
+
+async fn serve_verified(
+    pool: PgPool,
+    enclave: Arc<StubEnclave>,
+    checks: BTreeSet<CheckKind>,
+    price_won: i64,
+    approvals: u8,
+) -> Server {
+    capture_logs();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let gateway: Arc<dyn PaymentGateway> = Arc::new(FakeGateway::new(pool.clone(), "test-secret"));
+    let app = verify::http::app_with_options(
+        pool.clone(),
+        table(),
+        AppServices {
+            enclave: Some(enclave),
+            enclave_origin: Some("http://127.0.0.1:4999".into()),
+            public_origin: Some(format!("http://{addr}")),
+            verified_checks: checks,
+            gateway,
+            verified_price_won: price_won,
+            approvals_per_person: approvals,
+        },
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Server { addr, pool }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn verified_signup_routes_consent_cap_and_unknown_field_rejection(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks.clone(), 12_500, 2).await;
+
+    let home = s.get("/").await;
+    assert_eq!((home.status, home.page()), (200, "start"));
+    assert!(home.body.contains("무료 계산"));
+    assert!(home.body.contains("간편인증 리포트"));
+    assert!(home.body.contains("12,500원"));
+    assert!(home.body.contains("같은 단계로 마쳐야"));
+
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await;
+    assert_eq!(created.status, 201);
+    let room = created.json();
+    let room_id = Uuid::parse_str(room["room_id"].as_str().unwrap()).unwrap();
+    let tok_a = room["token_a"].as_str().unwrap().to_owned();
+    let tok_b = room["token_b"].as_str().unwrap().to_owned();
+    let key = room["key"].as_str().unwrap().to_owned();
+
+    assert_eq!(s.get(&format!("/r/{tok_a}/consent")).await.status, 303);
+    assert_eq!(s.get(&format!("/r/{tok_b}")).await.status, 404);
+
+    let paid = s
+        .send(
+            "POST",
+            "/api/pay/confirm",
+            Some(&json!({
+                "room_id": room_id.to_string(),
+                "payment_key": "pk-p6-1",
+                "amount_won": 12_500
+            })),
+        )
+        .await;
+    assert_eq!(paid.status, 200);
+
+    let consent = s.get(&format!("/r/{tok_a}")).await;
+    assert_eq!((consent.status, consent.page()), (200, "consent"));
+    assert!(consent.body.contains("소득금액증명 (최근 3년)"));
+    assert!(
+        consent
+            .body
+            .contains("연말정산 카드·현금영수증 합계 (최근 3년)")
+    );
+    assert!(consent.body.contains("건강보험료 납부내역 (최근 3년)"));
+    assert!(consent.body.contains("국세·지방세·건강보험료 체납 여부"));
+    assert!(
+        consent
+            .body
+            .contains("AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.")
+    );
+    assert!(consent.body.contains("총 2번 승인해요"));
+    for forbidden in ["검증", "자산 확인", "탈락", "연체", "카드론", "현금서비스"]
+    {
+        assert!(
+            !consent.body.contains(forbidden),
+            "consent leaked {forbidden}"
+        );
+    }
+    assert_eq!(s.get(&format!("/r/{tok_a}/invite")).await.status, 303);
+    assert_eq!(s.get(&format!("/r/{tok_a}/input")).await.status, 303);
+
+    let bad_submit = s
+        .send(
+            "POST",
+            &format!("/api/r/{tok_a}/submit"),
+            Some(&json!({
+                "key": key,
+                "partner_token": "tok",
+                "name": "테스트 steady",
+                "phone": "01012345678"
+            })),
+        )
+        .await;
+    assert_eq!(
+        (bad_submit.status, bad_submit.json()),
+        (400, json!({ "error": "invalid_input" }))
+    );
+
+    let no_consent = s
+        .send(
+            "POST",
+            &format!("/api/r/{tok_a}/auth/start"),
+            Some(&json!({ "consented": false })),
+        )
+        .await;
+    assert_eq!(no_consent.status, 400);
+
+    for attempt in 1..=3 {
+        let start = s
+            .send(
+                "POST",
+                &format!("/api/r/{tok_a}/auth/start"),
+                Some(&json!({ "consented": true })),
+            )
+            .await;
+        assert_eq!(start.status, 200, "attempt {attempt}");
+        assert!(
+            start.json()["redirect_url"]
+                .as_str()
+                .unwrap()
+                .starts_with("http://127.0.0.1:4999/s/")
+        );
+        let ret = s.get(&format!("/r/{tok_a}/return?e=cancelled")).await;
+        assert_eq!((ret.status, ret.page()), (200, "return"));
+        if attempt < 3 {
+            assert!(ret.body.contains("다시 시도하기"));
+        } else {
+            assert!(ret.body.contains("시도 횟수를 모두 사용했어요"));
+            assert!(!ret.body.contains("다시 시도하기"));
+        }
+    }
+    let _ = s.get(&format!("/r/{tok_a}/return?e=cancelled")).await;
+    let failed_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM room_events
+         WHERE room_id = $1 AND event = 'AUTH_FAILED' AND partner = 'a' AND reason = 'cancelled'",
+    )
+    .bind(room_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(failed_count, 3);
+
+    let fourth = s
+        .send(
+            "POST",
+            &format!("/api/r/{tok_a}/auth/start"),
+            Some(&json!({ "consented": true })),
+        )
+        .await;
+    assert_eq!(
+        (fourth.status, fourth.json()),
+        (429, json!({ "error": "auth_limit_reached" }))
+    );
+
+    let token_a = enclave.mint_partner_token(room_id, enclave::Partner::A, checks.clone());
+    let sub_a = s
+        .send(
+            "POST",
+            &format!("/api/r/{tok_a}/submit"),
+            Some(&json!({ "key": key, "partner_token": token_a.as_str() })),
+        )
+        .await;
+    assert_eq!(sub_a.status, 200);
+    assert_eq!(sub_a.json()["to"], json!("WAITING_FOR_PARTNER"));
+
+    let invite = s.get(&format!("/r/{tok_a}/invite")).await;
+    assert_eq!((invite.status, invite.page()), (200, "invite"));
+    assert!(invite.body.contains("간편인증 리포트"));
+
+    let join_b = s.get(&format!("/r/{tok_b}")).await;
+    assert_eq!((join_b.status, join_b.page()), (200, "join"));
+    assert!(join_b.body.contains("간편인증 리포트"));
+    assert!(
+        join_b
+            .body
+            .contains("같은 간편인증을 마쳐야 리포트가 열려요")
+    );
+    assert!(join_b.body.contains(&format!("/r/{tok_b}/consent")));
+
+    let token_b = enclave.mint_partner_token(room_id, enclave::Partner::B, checks);
+    let sub_b = s
+        .send(
+            "POST",
+            &format!("/api/r/{tok_b}/submit"),
+            Some(&json!({ "key": key, "partner_token": token_b.as_str() })),
+        )
+        .await;
+    assert_eq!(sub_b.status, 200);
+    assert_eq!(sub_b.json()["to"], json!("OPENED"));
+
+    let priv_b = s.get(&format!("/r/{tok_b}/private")).await;
+    assert_eq!((priv_b.status, priv_b.page()), (200, "private"));
+    assert!(priv_b.body.contains("data-verified=\"true\""));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn consent_renders_dynamic_checks_and_approval_count(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks = BTreeSet::from([CheckKind::NationalTax, CheckKind::HealthInsurance]);
+    let s = serve_verified(pool, enclave, checks, 9_900, 1).await;
+
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await
+        .json();
+    let room_id = created["room_id"].as_str().unwrap();
+    let tok_a = created["token_a"].as_str().unwrap();
+    assert_eq!(
+        s.send(
+            "POST",
+            "/api/pay/confirm",
+            Some(&json!({ "room_id": room_id, "payment_key": "pk-dyn", "amount_won": 9_900 }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let consent = s.get(&format!("/r/{tok_a}/consent")).await;
+    assert_eq!(consent.status, 200);
+    assert!(consent.body.contains("국세·건강보험료 체납 여부"));
+    assert!(!consent.body.contains("지방세"));
+    assert!(consent.body.contains("총 1번 승인해요"));
+}
+
+#[test]
+fn p6_templates_have_no_forbidden_words_or_hardcoded_checks() {
+    let dir = repo_path("crates/app/templates");
+    for file in [
+        "level.html",
+        "start.html",
+        "consent.html",
+        "return.html",
+        "invite.html",
+        "join.html",
+        "private.html",
+        "checkout.html",
+    ] {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        for banned in [
+            "검증",
+            "자산 확인",
+            "탈락",
+            "연체",
+            "카드론",
+            "현금서비스",
+            "국세",
+            "지방세",
+            "체납",
+        ] {
+            assert!(
+                !text.contains(banned),
+                "{file} contains forbidden or hardcoded term {banned}"
+            );
+        }
+    }
 }

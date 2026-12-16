@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use askama::Template;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -24,6 +25,14 @@ use crate::rooms::{ParticipantToken, RoomId, expire_room_in};
 
 const CONFIRM_BODY_LIMIT: usize = 4 * 1024;
 const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
+const TOSS_CHECKOUT_CSP: &str = "default-src 'self'; \
+    script-src 'self' https://js.tosspayments.com https://*.tosspayments.com; \
+    style-src 'self' 'unsafe-inline' https://*.tosspayments.com https://*.toss.im; \
+    font-src 'self' https://*.toss.im https://*.tosspayments.com; \
+    img-src 'self' data: https://*.tosspayments.com https://*.toss.im; \
+    connect-src 'self' https://*.tosspayments.com https://*.toss.im; \
+    frame-src https://*.tosspayments.com https://toss.im https://*.toss.im; \
+    base-uri 'none'; form-action 'self' https://*.tosspayments.com https://toss.im https://*.toss.im; frame-ancestors 'none'";
 
 #[derive(Clone)]
 pub struct PayState {
@@ -35,6 +44,8 @@ pub struct PayState {
 pub fn routes(state: PayState) -> Router {
     Router::new()
         .route("/r/{token}/checkout", get(checkout_page))
+        .route("/r/{token}/checkout/success", get(checkout_success))
+        .route("/r/{token}/checkout/fail", get(checkout_fail))
         .route(
             "/api/pay/confirm",
             post(confirm).layer(DefaultBodyLimit::max(CONFIRM_BODY_LIMIT)),
@@ -55,6 +66,8 @@ struct CheckoutPage {
     amount_won: i64,
     amount_display: String,
     is_fake: bool,
+    is_test_key: bool,
+    widget_client_key: Option<String>,
     error_message: Option<String>,
 }
 
@@ -193,17 +206,126 @@ fn render_checkout_form(
     } else {
         StatusCode::OK
     };
-    render(
+    let widget_client_key = pay.gateway.widget().map(|w| w.client_key.clone());
+    let is_fake = widget_client_key.is_none();
+    let is_test_key = widget_client_key
+        .as_deref()
+        .is_some_and(|k| k.starts_with("test_"));
+    let mut response = render(
         CheckoutPage {
             token: token.to_owned(),
             room_id: room_id.to_string(),
             payment_key: format!("fake-{}", Uuid::new_v4()),
             amount_won: pay.verified_price_won,
             amount_display: format_won(pay.verified_price_won),
-            is_fake: pay.gateway.widget().is_none(),
+            is_fake,
+            is_test_key,
+            widget_client_key,
             error_message,
         },
         status,
+    );
+    if !is_fake {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(TOSS_CHECKOUT_CSP),
+        );
+    }
+    response
+}
+
+#[derive(Deserialize)]
+struct TossSuccessQuery {
+    #[serde(rename = "paymentKey")]
+    payment_key: String,
+    #[serde(rename = "orderId")]
+    order_id: String,
+    amount: i64,
+}
+
+async fn checkout_success(
+    State(pay): State<PayState>,
+    Path(raw_token): Path<String>,
+    query: Result<Query<TossSuccessQuery>, QueryRejection>,
+) -> Response {
+    let found = match load_checkout_seat(&pay.pool, &raw_token).await {
+        Ok(found) => found,
+        Err(err) => {
+            tracing::error!(error = %err, "checkout success seat lookup failed");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let Some((token, row)) = found else {
+        return render(MissingPage, StatusCode::NOT_FOUND);
+    };
+    if row.partner != Partner::A.as_str() {
+        return render(MissingPage, StatusCode::NOT_FOUND);
+    }
+    let tok_hex = token.to_hex();
+    if row.base_level != BaseLevel::Verified.as_str() {
+        return Redirect::to(&format!("/r/{tok_hex}")).into_response();
+    }
+    let Ok(Query(params)) = query else {
+        return render_checkout_form(
+            &pay,
+            &tok_hex,
+            row.room_id,
+            Some("결제 결과를 확인하지 못했어요. 다시 시도해 주세요.".into()),
+        );
+    };
+    let Ok(order_uuid) = Uuid::parse_str(params.order_id.trim()) else {
+        return render_checkout_form(
+            &pay,
+            &tok_hex,
+            row.room_id,
+            Some("주문 정보가 맞지 않아요. 다시 시도해 주세요.".into()),
+        );
+    };
+    if order_uuid != row.room_id {
+        return render_checkout_form(
+            &pay,
+            &tok_hex,
+            row.room_id,
+            Some("주문 정보가 맞지 않아요. 다시 시도해 주세요.".into()),
+        );
+    }
+    let result = confirm_payment(
+        &pay.pool,
+        pay.gateway.as_ref(),
+        pay.verified_price_won,
+        ConfirmInput {
+            room_id: RoomId(row.room_id),
+            payment_key: params.payment_key,
+            amount_won: params.amount,
+        },
+    )
+    .await;
+    confirm_form_response(&pay, row.room_id, Some(&tok_hex), result).await
+}
+
+async fn checkout_fail(State(pay): State<PayState>, Path(raw_token): Path<String>) -> Response {
+    let found = match load_checkout_seat(&pay.pool, &raw_token).await {
+        Ok(found) => found,
+        Err(err) => {
+            tracing::error!(error = %err, "checkout fail seat lookup failed");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let Some((token, row)) = found else {
+        return render(MissingPage, StatusCode::NOT_FOUND);
+    };
+    if row.partner != Partner::A.as_str() {
+        return render(MissingPage, StatusCode::NOT_FOUND);
+    }
+    let tok_hex = token.to_hex();
+    if row.status != RoomStatus::PendingPayment.as_str() {
+        return Redirect::to(&format!("/r/{tok_hex}")).into_response();
+    }
+    render_checkout_form(
+        &pay,
+        &tok_hex,
+        row.room_id,
+        Some("결제가 취소되었거나 완료되지 않았어요. 다시 시도해 주세요.".into()),
     )
 }
 

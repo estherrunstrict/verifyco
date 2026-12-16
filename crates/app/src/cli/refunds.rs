@@ -150,7 +150,9 @@ pub async fn run(config: &Config, args: RefundsArgs) -> Result<(), Box<dyn std::
 }
 
 pub async fn bench_pay(config: &Config, webhooks: usize) -> Result<(), Box<dyn std::error::Error>> {
-    let PaymentSetup::Fake { webhook_secret } = &config.payment;
+    let PaymentSetup::Fake { webhook_secret } = &config.payment else {
+        return Err("verify bench pay requires PAYMENT_GATEWAY=fake".into());
+    };
     let webhooks = webhooks.max(1);
     let pool = PgPoolOptions::new()
         .max_connections(4)

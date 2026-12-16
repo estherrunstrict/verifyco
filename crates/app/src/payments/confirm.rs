@@ -315,7 +315,11 @@ pub enum WebhookError {
 #[derive(Deserialize)]
 struct WebhookPayload {
     #[serde(alias = "eventId")]
-    event_id: String,
+    event_id: Option<String>,
+    #[serde(alias = "eventType")]
+    event_type: Option<String>,
+    #[serde(alias = "createdAt")]
+    created_at: Option<String>,
     #[serde(alias = "paymentKey")]
     payment_key: Option<String>,
     data: Option<WebhookData>,
@@ -338,11 +342,24 @@ pub async fn process_webhook(
 
     let parsed: WebhookPayload =
         serde_json::from_slice(raw_body).map_err(|_| WebhookError::InvalidPayload)?;
-    let event_id = parsed.event_id.trim().to_owned();
     let payment_key = parsed
         .payment_key
         .or_else(|| parsed.data.and_then(|d| d.payment_key))
         .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    let event_id = parsed
+        .event_id
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let et = parsed.event_type.as_deref()?.trim();
+            let ca = parsed.created_at.as_deref()?.trim();
+            if et.is_empty() || ca.is_empty() || payment_key.is_empty() {
+                None
+            } else {
+                Some(format!("{et}:{ca}:{payment_key}"))
+            }
+        })
         .unwrap_or_default();
     if event_id.is_empty()
         || event_id.len() > MAX_EVENT_ID_LEN

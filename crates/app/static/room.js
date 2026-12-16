@@ -86,7 +86,10 @@
     authInFlight = false;
     pendingRetry = null;
     restoreFragment();
-    if (page() === "checkout") saveFragment();
+    if (page() === "checkout") {
+      saveFragment();
+      initTossWidget();
+    }
     const frag = fragment();
     for (const el of all("[data-needs-key]")) {
       if (el === document.body) continue;
@@ -109,6 +112,73 @@
     if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();
     if (page() === "notice") loadNotice();
     if (page() === "waiting" || page() === "hold" || page() === "invite") poll();
+  }
+
+  let tossWidgets = null;
+
+  function showTossError(message) {
+    const box = one("[data-toss-error]");
+    const text = one("[data-toss-error-text]");
+    if (text) text.textContent = message;
+    if (box) box.hidden = false;
+  }
+
+  function initTossWidget() {
+    const root = one("[data-toss-widget]");
+    const button = one('[data-action="toss-pay"]');
+    if (!root || !button) return;
+    if (typeof window.TossPayments !== "function") {
+      showTossError("결제 화면을 불러오지 못했어요. 새로고침해 주세요.");
+      return;
+    }
+    const { clientKey, amount } = root.dataset;
+    try {
+      const widgets = window.TossPayments(clientKey).widgets({
+        customerKey: window.TossPayments.ANONYMOUS,
+      });
+      tossWidgets = widgets;
+      widgets
+        .setAmount({ currency: "KRW", value: Number(amount) })
+        .then(() =>
+          Promise.all([
+            widgets.renderPaymentMethods({ selector: "#payment-method", variantKey: "DEFAULT" }),
+            widgets.renderAgreement({ selector: "#agreement", variantKey: "AGREEMENT" }),
+          ]),
+        )
+        .then(() => {
+          button.disabled = false;
+        })
+        .catch(() => {
+          showTossError("결제 화면을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+        });
+    } catch {
+      showTossError("결제 화면을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+    }
+  }
+
+  async function requestTossPayment(button) {
+    const root = one("[data-toss-widget]");
+    if (!root || !tossWidgets) return;
+    const errBox = one("[data-toss-error]");
+    if (errBox) errBox.hidden = true;
+    button.disabled = true;
+    saveFragment();
+    const { orderId, orderName, successPath, failPath } = root.dataset;
+    try {
+      await tossWidgets.requestPayment({
+        orderId,
+        orderName,
+        successUrl: location.origin + successPath,
+        failUrl: location.origin + failPath,
+      });
+    } catch (error) {
+      if (error && error.code === "USER_CANCEL") {
+        button.disabled = false;
+        return;
+      }
+      showTossError("결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      button.disabled = false;
+    }
   }
 
   function go(path) {
@@ -877,6 +947,7 @@
     const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash]");
     if (!target || target.disabled) return;
     if (target.dataset.action === "create") create(target);
+    else if (target.dataset.action === "toss-pay") requestTossPayment(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "keep-hold") keepHold();
     else if (target.dataset.action === "disclose") discloseNotice();

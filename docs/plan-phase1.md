@@ -1077,7 +1077,7 @@ The crates below are new in phase 1. An owner measures each on the day it is add
 | `dalek-cryptography/curve25519-dalek` | `ed25519-dalek` for token signatures. Measured 2026-12-15: 1,227 stars, last push 2026-12-09, crate `BSD-3-Clause` | P3 |
 | `marshallpierce/rust-base64` | base64url token encoding. Measured 2026-12-15: 747 stars, last push 2026-11-19, license `MIT OR Apache-2.0` | P3 |
 | `hyperium/hyper`, `hyperium/hyper-util`, `hyperium/http-body` | Zero-logging HTTP/1.1 enclave server and pooled app enclave client (already in `Cargo.lock` via `axum`). Measured 2026-12-15: `hyper` 16,556 stars (push 2026-12-14), `hyper-util` 186 stars (push 2026-12-11), `http-body` 175 stars (push 2026-11-13), all `MIT` | P3 |
-| `seanmonstar/reqwest`, `rustls/rustls` | HTTPS from the enclave to CODEF, from the app to Toss, and TLS for `sqlx` cloud Postgres (`tls-rustls-ring-webpki`). Measured `rustls/rustls` 2026-12-16: 7,940 stars, last push 2026-12-15, crate `Apache-2.0 OR ISC OR MIT` | P10, P12, cloud Postgres TLS |
+| `seanmonstar/reqwest`, `rustls/rustls` | HTTPS from the enclave to CODEF, from the app to Toss, and TLS for `sqlx` cloud Postgres (`tls-rustls-ring-webpki`). Measured `rustls/rustls` 2026-12-16: 7,940 stars, last push 2026-12-15, crate `Apache-2.0 OR ISC OR MIT`; measured `seanmonstar/reqwest` 2026-12-16: 12,037 stars, last push 2026-12-10, crate `Apache-2.0 OR MIT` | P10, P12, cloud Postgres TLS |
 | `aws/aws-nitro-enclaves-nsm-api` | Attestation inside the enclave | P11 |
 | `rust-vsock/tokio-vsock` | vsock listener in the enclave | P11 |
 

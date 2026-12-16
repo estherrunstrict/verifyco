@@ -121,6 +121,8 @@ main > form, main > .content { flex: 1; }
 .row-wrap { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .card { background: var(--card); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
+.card-widget { padding: 8px 4px; gap: 4px; overflow: hidden; }
+.widget-slot { width: 100%; max-width: 100%; overflow: hidden; }
 .card-sm { padding: 16px 18px; gap: 10px; }
 .card-flush { padding: 0; gap: 0; overflow: hidden; }
 .pad-20 { padding: 20px; }

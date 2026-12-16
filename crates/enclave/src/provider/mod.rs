@@ -1,6 +1,8 @@
 //! The data provider: 간편인증 on the person's phone, then the records for the requested 귀속
 //! years. `fake` serves synthetic personas. P10 adds the CODEF provider behind the same trait.
 
+pub mod codef;
+pub mod codef_products;
 pub mod fake;
 pub mod scrape;
 

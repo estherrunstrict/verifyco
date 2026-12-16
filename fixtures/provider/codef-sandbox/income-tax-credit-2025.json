@@ -1,0 +1,37 @@
+{
+  "result": {
+    "code": "CF-00000",
+    "extraMessage": "",
+    "message": "성공",
+    "transactionId": "sandbox-credit-2025"
+  },
+  "data": [
+    {
+      "resDeductibleItem": "5",
+      "resBasicList": [
+        {
+          "resType": "일반",
+          "resAmountPayment": "14000000"
+        }
+      ]
+    },
+    {
+      "resDeductibleItem": "6",
+      "resBasicList": [
+        {
+          "resType": "일반",
+          "resAmountPayment": "3600000"
+        }
+      ]
+    },
+    {
+      "resDeductibleItem": "7",
+      "resBasicList": [
+        {
+          "resType": "일반거래",
+          "resAmountPayment": "1800000"
+        }
+      ]
+    }
+  ]
+}

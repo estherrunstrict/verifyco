@@ -1,0 +1,9 @@
+{
+  "result": {
+    "code": "CF-12803",
+    "extraMessage": "간편인증 응답 시간이 초과되었습니다.",
+    "message": "추가 인증 시간이 초과되었습니다.",
+    "transactionId": "sandbox-2way-timeout"
+  },
+  "data": {}
+}

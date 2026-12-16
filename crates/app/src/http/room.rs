@@ -27,9 +27,10 @@ use crate::config::{
     DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_VERIFIED_PRICE_WON,
 };
 use crate::enclave::EnclaveClient;
-use crate::http::funnel::{Client, ClientAddr, SubmitProbe};
+use crate::http::funnel::{Client, ClientAddr, Marks};
 use crate::http::limit::{
-    LimitKind, RateLimiter, api_limit_response, page_limit_response, render_limited_page,
+    EnclavePermit, LimitKind, RateLimiter, api_limit_response, page_limit_response,
+    render_limited_page,
 };
 use crate::http::pay::format_won;
 use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
@@ -158,28 +159,97 @@ pub fn routes(rooms: Rooms) -> Router {
         .with_state(rooms)
 }
 
-/// Adds the request log, the not-found page, and the security headers to the whole app.
-pub fn wrap(app: Router, hsts: bool) -> Router {
+/// Adds the request log, the not-found page, origin checks, and security headers to the app.
+pub fn wrap(app: Router, hsts: bool, public_origin: Option<String>) -> Router {
     app.route_layer(middleware::from_fn(log_request))
+        .layer(middleware::from_fn_with_state(public_origin, origin_guard))
         .fallback(not_found)
         .layer(middleware::map_response(move |response| {
             security_headers(response, hsts)
         }))
 }
 
+async fn origin_guard(
+    State(public_origin): State<Option<String>>,
+    request: Request,
+    next: middleware::Next,
+) -> Response {
+    if matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) || request.uri().path() == "/api/pay/webhook"
+    {
+        return next.run(request).await;
+    }
+    let mut origins = request.headers().get_all(header::ORIGIN).iter();
+    let Some(origin) = origins.next() else {
+        return next.run(request).await;
+    };
+    let allowed = origins.next().is_none()
+        && origin.to_str().ok().is_some_and(|raw| {
+            origin_matches_request(raw, public_origin.as_deref(), request.headers())
+        });
+    if !allowed {
+        return api_error(StatusCode::FORBIDDEN, "forbidden_origin");
+    }
+    next.run(request).await
+}
+
+fn is_same_origin_fetch(headers: &HeaderMap) -> bool {
+    let mut values = headers.get_all("sec-fetch-site").iter();
+    let Some(first) = values.next() else {
+        return false;
+    };
+    values.next().is_none()
+        && first
+            .to_str()
+            .ok()
+            .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("same-origin"))
+}
+
+fn origin_matches_request(
+    raw_origin: &str,
+    public_origin: Option<&str>,
+    headers: &HeaderMap,
+) -> bool {
+    let candidate = raw_origin.trim();
+    if candidate.eq_ignore_ascii_case("null") {
+        return is_same_origin_fetch(headers);
+    }
+    if let Some(expected) = public_origin {
+        return candidate.eq_ignore_ascii_case(expected.trim_end_matches('/'));
+    }
+    let Some((scheme, authority)) = candidate.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    if !is_loopback_host(authority) {
+        return false;
+    }
+    match headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    {
+        Some(host) => is_loopback_host(host) && authority.eq_ignore_ascii_case(host),
+        None => true,
+    }
+}
+
 async fn log_request(request: Request, next: middleware::Next) -> Response {
     let method = request.method().clone();
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map_or_else(|| "-".to_owned(), |p| p.as_str().to_owned());
+    let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();
     let response = next.run(request).await;
+    let route = route.as_ref().map_or("-", MatchedPath::as_str);
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
     tracing::info!(
         %method,
         route,
         status = response.status().as_u16(),
-        ms = started.elapsed().as_secs_f64() * 1000.0,
+        ms = %format_args!("{ms:.2}"),
         "request"
     );
     response
@@ -279,17 +349,29 @@ impl Rooms {
         Ok((token, seat))
     }
 
-    async fn ended(&self, seat: &ParticipantSeat) -> Response {
-        if seat.view.status != RoomStatus::Expired
-            && let Err(err) = self
+    async fn ended(&self, token: &ParticipantToken, seat: &ParticipantSeat) -> Response {
+        if seat.view.status != RoomStatus::Expired {
+            match self
                 .store
                 .expire_room(seat.room_id, OffsetDateTime::now_utc())
                 .await
-        {
-            tracing::error!(error = %err, "expiring the room failed");
-            return failure_page(Failure::Internal);
+            {
+                Ok(true) => {}
+                Ok(false) => return to_room(token).into_response(),
+                Err(err) => {
+                    tracing::error!(error = %err, "expiring the room failed");
+                    return failure_page(Failure::Internal);
+                }
+            }
         }
         render(ExpiredPage, StatusCode::OK)
+    }
+
+    async fn check_participant_exists(&self, token: &ParticipantToken) -> Result<bool, Response> {
+        match self.store.has_participant(token).await {
+            Ok(found) => Ok(found),
+            Err(err) => Err(room_error_response(err)),
+        }
     }
 }
 
@@ -781,7 +863,7 @@ async fn room_page(
         Stage::Waiting => waiting(&token, &seat, now),
         Stage::Held => held(&rooms, &token, &seat).await,
         Stage::Opened => report(&rooms, &token, &seat, now).await,
-        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Expired => rooms.ended(&token, &seat).await,
     }
 }
 
@@ -795,7 +877,7 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
     }
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Join { .. } | Stage::Input => input(&token, &seat),
-        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::PendingPayment | Stage::Waiting | Stage::Held | Stage::Opened => {
             to_room(&token).into_response()
         }
@@ -819,7 +901,7 @@ async fn consent_page(
             Partner::A => to_checkout(&token).into_response(),
             Partner::B => failure_page(Failure::NotFound),
         },
-        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::Join { other_done } if other_done => {
             render_consent(&rooms, &token, &seat, addr, "/r/{token}/consent").await
         }
@@ -884,7 +966,7 @@ async fn return_page(
             Partner::A => return to_checkout(&token).into_response(),
             Partner::B => return failure_page(Failure::NotFound),
         },
-        Stage::Expired => return rooms.ended(&seat).await,
+        Stage::Expired => return rooms.ended(&token, &seat).await,
         Stage::Waiting | Stage::Opened | Stage::Join { other_done: false } => {
             return to_room(&token).into_response();
         }
@@ -965,7 +1047,7 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
         Stage::Opened => Next::Report,
         Stage::Held if seat.partner_hold == PartnerHold::Flagged => Next::Notice,
         Stage::Held => Next::Wait,
-        Stage::Expired => return rooms.ended(&seat).await,
+        Stage::Expired => return rooms.ended(&token, &seat).await,
         _ => return to_room(&token).into_response(),
     };
     render(
@@ -1007,7 +1089,7 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     let verified = seat.view.level.base == BaseLevel::Verified;
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::PendingPayment => to_checkout(&token).into_response(),
-        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::Opened | Stage::Held => to_room(&token).into_response(),
         stage if verified && stage != Stage::Waiting => to_room(&token).into_response(),
         stage => render(
@@ -1033,7 +1115,7 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     match seat_stage(&seat, now) {
         Stage::PendingPayment => to_room(&token).into_response(),
         Stage::Opened => report(&rooms, &token, &seat, now).await,
-        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::Held => held(&rooms, &token, &seat).await,
         Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&token, &seat, now),
     }
@@ -1139,9 +1221,6 @@ struct CreateBody {
 }
 
 async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Response {
-    if let Err(hit) = rooms.rate_limiter.check_room_create(addr.bucket_ip()) {
-        return api_limit_response("/api/rooms", hit);
-    }
     let base = if body.is_empty() {
         BaseLevel::SelfTyped
     } else {
@@ -1168,6 +1247,9 @@ async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Re
             VerificationLevel::verified(rooms.verified_checks.iter().copied())
         }
     };
+    if let Err(hit) = rooms.rate_limiter.check_room_create(addr.bucket_ip()) {
+        return api_limit_response("/api/rooms", hit);
+    }
     match rooms.store.create(&level).await {
         Ok(invite) => {
             let token_a = invite.token_a.to_hex();
@@ -1193,16 +1275,24 @@ async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Re
 }
 
 async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
-    let (_, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
-    let status = match seat_stage(&seat, OffsetDateTime::now_utc()) {
-        Stage::PendingPayment => "PENDING_PAYMENT",
-        Stage::Opened => "OPENED",
-        Stage::Held => "HELD",
-        Stage::Expired => "EXPIRED",
-        Stage::Join { .. } | Stage::Input | Stage::Waiting => "WAITING",
+    let room_status = match rooms
+        .store
+        .seat_status(&token, OffsetDateTime::now_utc())
+        .await
+    {
+        Ok(Some(status)) => status,
+        Ok(None) => return api_failure(Failure::NotFound),
+        Err(err) => return api_failure(err.into()),
+    };
+    let status = match room_status {
+        RoomStatus::PendingPayment => "PENDING_PAYMENT",
+        RoomStatus::Opened => "OPENED",
+        RoomStatus::Held => "HELD",
+        RoomStatus::Expired => "EXPIRED",
+        RoomStatus::Created | RoomStatus::WaitingForPartner => "WAITING",
     };
     Json(json!({ "status": status })).into_response()
 }
@@ -1252,6 +1342,32 @@ fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
     Some(format!("http://{}", host.to_ascii_lowercase()))
 }
 
+struct PermitGuard<'a> {
+    limiter: &'a RateLimiter,
+    permit: Option<EnclavePermit>,
+}
+
+impl<'a> PermitGuard<'a> {
+    fn new(limiter: &'a RateLimiter, permit: EnclavePermit) -> Self {
+        Self {
+            limiter,
+            permit: Some(permit),
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.permit = None;
+    }
+}
+
+impl Drop for PermitGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(permit) = self.permit.take() {
+            self.limiter.release_enclave_session(permit);
+        }
+    }
+}
+
 async fn auth_start(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
@@ -1289,49 +1405,61 @@ async fn auth_start(
     let Some(app_origin) = resolve_app_origin(&rooms, &headers) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_host");
     };
-    match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
-        Ok(attempts) if attempts >= MAX_AUTH_SESSIONS_PER_PARTNER => {
-            return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached");
-        }
-        Ok(_) => {}
-        Err(err) => return room_error_response(err),
-    }
     let Some(level) = seat.view.level.to_enclave() else {
         return api_error(StatusCode::CONFLICT, "invalid_level");
     };
-    if let Err(hit) = rooms.rate_limiter.check_enclave_session(addr.bucket_ip()) {
+    if let Some(hit) = rooms.rate_limiter.peek_enclave_session(addr.bucket_ip()) {
         return api_limit_response("/api/r/{token}/auth/start", hit);
     }
-    let room_expires_at = UnixSeconds((seat.view.ttl_anchor() + ROOM_TTL).unix_timestamp());
+    let reservation = match rooms
+        .store
+        .reserve_auth_started(seat.room_id, seat.partner, now)
+        .await
+    {
+        Ok(Some(res)) => res,
+        Ok(None) => return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
+        Err(err) => return room_error_response(err),
+    };
+    let mut permit_guard = match rooms.rate_limiter.acquire_enclave_session(addr.bucket_ip()) {
+        Ok(permit) => PermitGuard::new(&rooms.rate_limiter, permit),
+        Err(hit) => {
+            if let Err(err) = rooms.store.release_auth_started(reservation.event_id).await {
+                tracing::error!(error = %err, "releasing auth reservation failed");
+            }
+            return api_limit_response("/api/r/{token}/auth/start", hit);
+        }
+    };
+    let ttl_anchor = seat.view.ttl_anchor();
+    let room_expires_at = UnixSeconds((ttl_anchor + ROOM_TTL).unix_timestamp());
     let spec = SessionSpec {
         room_id: enclave::RoomId::from_bytes(*seat.room_id.0.as_bytes()),
         partner: seat.partner.to_enclave(),
         level,
         room_expires_at,
+        room_anchor_at: Some(UnixSeconds(ttl_anchor.unix_timestamp())),
     };
     let return_url = format!("{app_origin}/r/{}/return", token.to_hex());
     let opened = match enclave
         .create_web_session(&spec, &return_url, rooms.approvals_per_person)
         .await
     {
-        Ok(opened) => opened,
+        Ok(opened) => {
+            permit_guard.disarm();
+            opened
+        }
         Err(err) => {
+            drop(permit_guard);
+            if let Err(rel_err) = rooms.store.release_auth_started(reservation.event_id).await {
+                tracing::error!(error = %rel_err, "releasing failed auth reservation failed");
+            }
             tracing::error!(error = %err, "enclave create_web_session failed");
             return api_error(StatusCode::BAD_GATEWAY, "enclave_unavailable");
         }
     };
-    match rooms
-        .store
-        .record_auth_started(seat.room_id, seat.partner, now)
-        .await
-    {
-        Ok(Some(_)) => Json(json!({
-            "redirect_url": format!("{enclave_origin}/s/{}", opened.session_id),
-        }))
-        .into_response(),
-        Ok(None) => api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
-        Err(err) => room_error_response(err),
-    }
+    Json(json!({
+        "redirect_url": format!("{enclave_origin}/s/{}", opened.session_id),
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1408,16 +1536,22 @@ async fn submit(
         _ => return api_error(StatusCode::BAD_REQUEST, "invalid_input"),
     };
 
-    let probe = SubmitProbe::before(rooms.store.pool(), seat.room_id, &key, &client).await;
+    let marks = Marks::of(&client, seat.room_id, &key);
     let outcome = match rooms
         .store
-        .submit(seat.room_id, seat.partner, &token, &key, &submission)
+        .submit_with_marks(
+            seat.room_id,
+            seat.partner,
+            &token,
+            &key,
+            &submission,
+            Some(&marks),
+        )
         .await
     {
         Ok(outcome) => outcome,
         Err(err) => return room_error_response(err),
     };
-    probe.after(rooms.store.pool(), outcome).await;
 
     if outcome.from == RoomStatus::WaitingForPartner && outcome.to == RoomStatus::WaitingForPartner
     {
@@ -1450,21 +1584,24 @@ async fn disclose(
     Path(token): Path<String>,
     body: Result<Json<KeyBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    let (token, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
     let Ok(Json(body)) = body else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::BAD_REQUEST, "invalid_input"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
     let Some(key) = RoomKey::parse(&body.key) else {
-        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::FORBIDDEN, "wrong_key"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
-    match rooms
-        .store
-        .disclose(seat.room_id, seat.partner, &token, &key)
-        .await
-    {
+    match rooms.store.disclose_by_token(&token, &key).await {
         Ok(outcome) => Json(json!({
             "from": outcome.from.as_str(),
             "to": outcome.to.as_str(),
@@ -1479,23 +1616,34 @@ async fn reverify(
     Path(token): Path<String>,
     body: Result<Json<ReverifyBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    let (token, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
     let Ok(Json(body)) = body else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::BAD_REQUEST, "invalid_input"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
     let Some(key) = RoomKey::parse(&body.key) else {
-        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::FORBIDDEN, "wrong_key"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
     if body.partner_token.is_empty() || body.partner_token.len() > MAX_TOKEN_BYTES {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_token");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::BAD_REQUEST, "invalid_token"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     }
     let partner_token = PartnerToken::from_wire(body.partner_token);
     match rooms
         .store
-        .reverify(seat.room_id, seat.partner, &token, &key, &partner_token)
+        .reverify_by_token(&token, &key, &partner_token)
         .await
     {
         Ok(outcome) => Json(json!({
@@ -1512,25 +1660,26 @@ async fn private_api(
     Path(token): Path<String>,
     body: Result<Json<KeyBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    let (token, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
     let Ok(Json(body)) = body else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::BAD_REQUEST, "invalid_input"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
     let Some(key) = RoomKey::parse(&body.key) else {
-        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+        return match rooms.check_participant_exists(&token).await {
+            Ok(true) => api_error(StatusCode::FORBIDDEN, "wrong_key"),
+            Ok(false) => api_failure(Failure::NotFound),
+            Err(resp) => resp,
+        };
     };
     match rooms
         .store
-        .read_private(
-            seat.room_id,
-            seat.partner,
-            &token,
-            &key,
-            OffsetDateTime::now_utc(),
-        )
+        .read_private_by_token(&token, &key, OffsetDateTime::now_utc())
         .await
     {
         Ok(notice) => {
@@ -1556,13 +1705,12 @@ async fn private_api(
 }
 
 async fn report_api(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
-    let (_, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
     match rooms
         .store
-        .read_report(seat.room_id, OffsetDateTime::now_utc())
+        .read_report_by_token(&token, OffsetDateTime::now_utc())
         .await
     {
         Ok(ReportRead::Held) => Json(json!({ "status": "HELD" })).into_response(),
@@ -1581,13 +1729,12 @@ async fn report_api(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
 }
 
 async fn report_refresh(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
-    let (_, seat) = match rooms.seat(&token).await {
-        Ok(found) => found,
-        Err(f) => return api_failure(f),
+    let Some(token) = ParticipantToken::parse(&token) else {
+        return api_failure(Failure::NotFound);
     };
     match rooms
         .store
-        .refresh_report(seat.room_id, OffsetDateTime::now_utc())
+        .refresh_report_by_token(&token, OffsetDateTime::now_utc())
         .await
     {
         Ok(verified) => verified_report_json(&verified),
@@ -1966,5 +2113,23 @@ mod tests {
         );
         assert_eq!(parse_level("UNKNOWN"), None);
         assert_eq!(parse_level(""), None);
+    }
+
+    #[test]
+    fn permit_guard_releases_on_drop_and_keeps_when_disarmed() {
+        let limiter = RateLimiter::new(2);
+        let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
+        let permit = limiter.acquire_enclave_session(ip).unwrap();
+        let guard = PermitGuard::new(&limiter, permit);
+        assert_eq!(limiter.daily_cap_status().remaining, 1);
+        drop(guard);
+        assert_eq!(limiter.daily_cap_status().remaining, 2);
+
+        let permit = limiter.acquire_enclave_session(ip).unwrap();
+        let mut guard = PermitGuard::new(&limiter, permit);
+        guard.disarm();
+        drop(guard);
+        assert_eq!(limiter.daily_cap_status().remaining, 1);
     }
 }

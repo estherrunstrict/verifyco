@@ -112,7 +112,10 @@
       }
       const data = await res.json().catch(() => ({}));
       if (returnWithError(data.return_url, data.reason || "provider_error")) return;
-      showBox("[data-auth-error]", "[data-auth-error-text]", "인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      const msg = res.status === 404 && data.error === "not_found"
+        ? "입력한 본인 정보를 다시 확인해 주세요."
+        : "인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      showBox("[data-auth-error]", "[data-auth-error-text]", msg);
     } catch {
       showBox("[data-auth-error]", "[data-auth-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
     }
@@ -121,8 +124,22 @@
 
   function startApprovePoll() {
     let stopped = false;
+    let ticks = 0;
+    let timer = null;
+    const nextDelay = () => {
+      if (document.hidden) return 3000;
+      if (ticks < 20) return 150;
+      if (ticks < 40) return 500;
+      return 1500;
+    };
+    const schedule = (delay) => {
+      if (stopped) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(pollOnce, delay);
+    };
     const pollOnce = async () => {
       if (stopped) return;
+      ticks += 1;
       try {
         const res = await fetch("/v1/sessions/" + sessionId() + "/status", { cache: "no-store" });
         const data = await res.json().catch(() => ({}));
@@ -139,9 +156,95 @@
         }
       } catch {
       }
-      if (!stopped) window.setTimeout(pollOnce, 150);
+      if (!stopped) schedule(nextDelay());
     };
+    document.addEventListener("visibilitychange", () => {
+      if (!stopped && !document.hidden) schedule(150);
+    });
     pollOnce();
+  }
+
+  function safeHttpsUrl(raw) {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === "https:" ? parsed.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function renderSourceBox(el, sourceLine, citation) {
+    if (!el) return;
+    el.textContent = "";
+    const a = citation && citation.attribution;
+    const safeUrl = a ? safeHttpsUrl(a.url) : null;
+    if (!a || !safeUrl) {
+      const span = document.createElement("span");
+      span.className = "source";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.setAttribute("aria-hidden", "true");
+      span.append(dot, document.createTextNode("출처 · " + sourceLine));
+      el.append(span);
+      return;
+    }
+    const leadProducer = (a.producer || "").split("·")[0].trim() || a.producer;
+    const wrap = document.createElement("div");
+    wrap.className = "source source-kosis";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    const body = document.createElement("div");
+    body.className = "source-body";
+
+    const head = document.createElement("span");
+    head.textContent = "출처 · " + leadProducer + " 「" + a.survey + "」 " + citation.survey_year + " ·";
+
+    const tableLink = document.createElement("a");
+    tableLink.href = safeUrl;
+    tableLink.target = "_blank";
+    tableLink.rel = "noopener noreferrer";
+    tableLink.textContent = "KOSIS " + a.table_id;
+    const sr1 = document.createElement("span");
+    sr1.className = "sr-only";
+    sr1.textContent = " 통계표, 새 창에서 열기";
+    tableLink.append(sr1);
+
+    const details = document.createElement("details");
+    details.className = "source-more";
+    const summary = document.createElement("summary");
+    summary.textContent = "출처 자세히";
+    const dl = document.createElement("dl");
+    dl.className = "source-list";
+
+    const addRow = (term, descNode) => {
+      const dt = document.createElement("dt");
+      dt.textContent = term;
+      const dd = document.createElement("dd");
+      dd.append(descNode);
+      dl.append(dt, dd);
+    };
+    addRow("작성기관", document.createTextNode(a.producer));
+    addRow("조사명", document.createTextNode("「" + a.survey + "」 " + citation.survey_year + "년, " + citation.reference_date + " 기준 자산"));
+    addRow("통계표", document.createTextNode("「" + a.table_title + "」"));
+    addRow("자료갱신일", document.createTextNode(a.compiled_on));
+    addRow("조회일", document.createTextNode(a.read_on));
+
+    const urlLink = document.createElement("a");
+    urlLink.href = safeUrl;
+    urlLink.target = "_blank";
+    urlLink.rel = "noopener noreferrer";
+    urlLink.textContent = a.url;
+    const sr2 = document.createElement("span");
+    sr2.className = "sr-only";
+    sr2.textContent = " 새 창에서 열기";
+    urlLink.append(sr2);
+    addRow("URL", urlLink);
+
+    details.append(summary, dl);
+    body.append(head, tableLink, details);
+    wrap.append(dot, body);
+    el.append(wrap);
   }
 
   function segmentLabel(segment, method) {
@@ -170,8 +273,7 @@
     }
     const pub = one("[data-preview-published]");
     if (pub) pub.hidden = pr.method !== "published_scaled";
-    const src = one("[data-preview-source]");
-    if (src) src.textContent = "출처 · " + pr.source;
+    renderSourceBox(one("[data-preview-source]"), pr.source, pr.citation);
 
     let checks = [];
     try {
@@ -346,9 +448,41 @@
     if (box) setError(box.closest("form"), box.dataset.field, "");
   });
 
+  async function loadReadyPreview() {
+    try {
+      const res = await fetch("/v1/sessions/" + sessionId() + "/preview", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (returnWithError(data.return_url, data.reason || "provider_error")) return;
+        const previewView = one('[data-view="preview"]');
+        const clearBox = one("[data-preview-clear]");
+        if (clearBox) clearBox.hidden = true;
+        if (previewView) previewView.hidden = false;
+        showBox("[data-preview-error]", "[data-preview-error-text]", "미리보기를 불러오지 못했어요. 방 화면에서 다시 시도해 주세요.");
+        return;
+      }
+      if (data.requires_disclosure) {
+        window.location.replace("/s/" + sessionId() + "/notice");
+        return;
+      }
+      renderPreview(data);
+    } catch {
+      const previewView = one('[data-view="preview"]');
+      const clearBox = one("[data-preview-clear]");
+      if (clearBox) clearBox.hidden = true;
+      if (previewView) previewView.hidden = false;
+      showBox("[data-preview-error]", "[data-preview-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
+    }
+  }
+
   function init() {
     if (page() === "approve") startApprovePoll();
+    else if (page() === "questions" && document.body.dataset.ready === "true") loadReadyPreview();
   }
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) window.location.reload();
+  });
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

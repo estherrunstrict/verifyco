@@ -327,10 +327,20 @@ async fn spawn_http(pool: PgPool, enclave: Arc<InProcessEnclave>) -> TestServer 
 
 impl TestServer {
     async fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        self.send_with(method, path, body, "").await
+    }
+
+    async fn send_with(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        extra_headers: &str,
+    ) -> Reply {
         let body = body.map(|b| b.to_string()).unwrap_or_default();
         let mut stream = TcpStream::connect(self.addr).await.unwrap();
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{extra_headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -1553,8 +1563,31 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
     let expected_log = format!("report token invalid room={}", room_id.0);
     let log_text = logs();
     assert!(log_text.contains(&expected_log), "missing log: {log_text}");
-    assert!(!log_text.contains("150000000"));
-    assert!(!log_text.contains(&tampered));
+    assert!(
+        !log_text.contains("150000000"),
+        "unexpected leak in logs: {log_text}"
+    );
+    assert!(
+        !log_text.contains(&tampered),
+        "tampered token in logs: {log_text}"
+    );
+    let has_two_decimal_ms = log_text
+        .split("ms=")
+        .skip(1)
+        .filter_map(|rest| rest.split_whitespace().next())
+        .any(|val| {
+            let Some((whole, frac)) = val.split_once('.') else {
+                return false;
+            };
+            !whole.is_empty()
+                && whole.bytes().all(|b| b.is_ascii_digit())
+                && frac.len() == 2
+                && frac.bytes().all(|b| b.is_ascii_digit())
+        });
+    assert!(
+        has_two_decimal_ms,
+        "expected fixed 2-decimal ms= in logs: {log_text}"
+    );
 
     sqlx::query(
         "UPDATE rooms SET report_token = $2, opened_at = opened_at - interval '7 days' WHERE id = $1",
@@ -1808,13 +1841,13 @@ async fn expired_cross_room_report_token_is_rejected_before_expiry_or_refresh(po
         .await
         .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let later = OffsetDateTime::now_utc() + time::Duration::seconds(2);
     assert!(matches!(
-        store.read_report(r2, OffsetDateTime::now_utc()).await,
+        store.read_report(r2, later).await,
         Err(RoomError::InvalidReportToken)
     ));
     assert!(matches!(
-        store.refresh_report(r2, OffsetDateTime::now_utc()).await,
+        store.refresh_report(r2, later).await,
         Err(RoomError::InvalidReportToken)
     ));
 }
@@ -2062,5 +2095,179 @@ async fn concurrent_first_submits_do_not_overwrite_accepted_partner_token(pool: 
         assert_eq!(after_b.status, 200);
         let expected_to = if flagged_won { "HELD" } else { "OPENED" };
         assert_eq!(after_b.json()["to"], json!(expected_to));
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn disclose_and_reverify_on_opened_room_return_409_closed(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(3600));
+    let s = spawn_http(pool.clone(), enclave.clone()).await;
+    let created = s
+        .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+        .await
+        .json();
+    let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+    pay_room(&pool, room_id).await;
+    let a = created["token_a"].as_str().unwrap().to_owned();
+    let b = created["token_b"].as_str().unwrap().to_owned();
+    let k = created["key"].as_str().unwrap().to_owned();
+
+    let pt_a = enclave
+        .mint_token(
+            room_id,
+            Partner::A,
+            VerifiedLevel::all_checks(),
+            "steady",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    let pt_b = enclave
+        .mint_token(
+            room_id,
+            Partner::B,
+            VerifiedLevel::all_checks(),
+            "rising",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{a}/submit"),
+            Some(&json!({ "key": k, "partner_token": pt_a.as_str() })),
+        )
+        .await
+        .status,
+        200
+    );
+    let opened = s
+        .send(
+            "POST",
+            &format!("/api/r/{b}/submit"),
+            Some(&json!({ "key": k, "partner_token": pt_b.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (opened.status, opened.json()["to"].as_str()),
+        (200, Some("OPENED"))
+    );
+
+    let disc = s
+        .send(
+            "POST",
+            &format!("/api/r/{b}/disclose"),
+            Some(&json!({ "key": k })),
+        )
+        .await;
+    assert_eq!(
+        (disc.status, disc.json()),
+        (409, json!({ "error": "closed" }))
+    );
+
+    let fresh_b = enclave
+        .mint_token(
+            room_id,
+            Partner::B,
+            VerifiedLevel::all_checks(),
+            "steady",
+            DisclosureChoice::Hold,
+            3600,
+        )
+        .await;
+    let rev = s
+        .send(
+            "POST",
+            &format!("/api/r/{b}/reverify"),
+            Some(&json!({ "key": k, "partner_token": fresh_b.as_str() })),
+        )
+        .await;
+    assert_eq!(
+        (rev.status, rev.json()),
+        (409, json!({ "error": "closed" }))
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn held_room_records_same_client_on_second_submitted(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new(3600));
+    let s = spawn_http(pool.clone(), enclave.clone()).await;
+
+    for (cookie_a, cookie_b, expected) in [
+        (
+            "0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef",
+            Some(true),
+        ),
+        (
+            "0123456789abcdef0123456789abcdef",
+            "fedcba9876543210fedcba9876543210",
+            Some(false),
+        ),
+    ] {
+        let created = s
+            .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
+            .await
+            .json();
+        let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+        pay_room(&pool, room_id).await;
+        let a = created["token_a"].as_str().unwrap().to_owned();
+        let b = created["token_b"].as_str().unwrap().to_owned();
+        let k = created["key"].as_str().unwrap().to_owned();
+
+        let pt_a = enclave
+            .mint_token(
+                room_id,
+                Partner::A,
+                VerifiedLevel::all_checks(),
+                "steady",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        let pt_b = enclave
+            .mint_token(
+                room_id,
+                Partner::B,
+                VerifiedLevel::all_checks(),
+                "local-tax",
+                DisclosureChoice::Hold,
+                3600,
+            )
+            .await;
+        assert_eq!(
+            s.send_with(
+                "POST",
+                &format!("/api/r/{a}/submit"),
+                Some(&json!({ "key": k, "partner_token": pt_a.as_str() })),
+                &format!("Cookie: vc_client={cookie_a}\r\n"),
+            )
+            .await
+            .status,
+            200
+        );
+        let held = s
+            .send_with(
+                "POST",
+                &format!("/api/r/{b}/submit"),
+                Some(&json!({ "key": k, "partner_token": pt_b.as_str() })),
+                &format!("Cookie: vc_client={cookie_b}\r\n"),
+            )
+            .await;
+        assert_eq!(
+            (held.status, held.json()["to"].as_str()),
+            (200, Some("HELD"))
+        );
+
+        let recorded: Option<bool> = sqlx::query_scalar(
+            "SELECT same_client FROM room_events
+             WHERE room_id = $1 AND event = 'SECOND_SUBMITTED'",
+        )
+        .bind(room_id.0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded, expected);
     }
 }

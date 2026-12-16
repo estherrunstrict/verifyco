@@ -6,6 +6,7 @@ use std::fmt::Write;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key};
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub const KEY_BYTES: usize = 32;
 pub const NONCE_BYTES: usize = 12;
@@ -13,7 +14,7 @@ const TOKEN_BYTES: usize = 32;
 
 /// The 32 random bytes that seal a room's first input. It travels only in the invite link's URL
 /// fragment and in the body of a submit, so the server never stores it.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct RoomKey([u8; KEY_BYTES]);
 
 impl RoomKey {
@@ -21,6 +22,10 @@ impl RoomKey {
         let mut bytes = [0u8; KEY_BYTES];
         rand::fill(&mut bytes);
         Self(bytes)
+    }
+
+    pub fn cipher(&self) -> RoomCipher {
+        RoomCipher(Aes256Gcm::new(&Key::<Aes256Gcm>::from(self.0)))
     }
 
     pub fn to_hex(&self) -> String {
@@ -33,6 +38,69 @@ impl RoomKey {
     }
 }
 
+#[derive(ZeroizeOnDrop)]
+pub struct RoomCipher(Aes256Gcm);
+
+impl RoomCipher {
+    /// Encrypts `plaintext` under `self`. `aad` binds the ciphertext to its room and partner, so a
+    /// ciphertext moved to another row does not open.
+    pub fn seal(&self, aad: &[u8], plaintext: &[u8]) -> Sealed {
+        let mut nonce = [0u8; NONCE_BYTES];
+        rand::fill(&mut nonce);
+        let ciphertext = self
+            .0
+            .encrypt(
+                &nonce.into(),
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
+            // AES-GCM rejects only plaintexts larger than 64 GiB.
+            .expect("AES-256-GCM rejects only plaintexts larger than 64 GiB");
+        Sealed { nonce, ciphertext }
+    }
+
+    pub fn open(&self, aad: &[u8], sealed: &Sealed) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+        self.0
+            .decrypt(
+                &sealed.nonce.into(),
+                Payload {
+                    msg: &sealed.ciphertext,
+                    aad,
+                },
+            )
+            .map(Zeroizing::new)
+            .map_err(|_| OpenError)
+    }
+
+    pub fn seal_packed(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+        self.seal(aad, plaintext).to_bytes()
+    }
+
+    pub fn open_packed(&self, aad: &[u8], packed: &[u8]) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+        let (nonce, ciphertext) = packed.split_at_checked(NONCE_BYTES).ok_or(OpenError)?;
+        if ciphertext.len() < 16 {
+            return Err(OpenError);
+        }
+        let nonce: [u8; NONCE_BYTES] = nonce.try_into().map_err(|_| OpenError)?;
+        self.0
+            .decrypt(
+                &nonce.into(),
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
+            .map(Zeroizing::new)
+            .map_err(|_| OpenError)
+    }
+
+    pub fn verify_key_check(&self, aad: &[u8], check: &[u8]) -> Result<(), OpenError> {
+        self.open_packed(aad, check).map(|_| ())
+    }
+}
+
 impl fmt::Debug for RoomKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("RoomKey(..)")
@@ -40,7 +108,7 @@ impl fmt::Debug for RoomKey {
 }
 
 /// The secret that lets one partner submit to a room. Only its SHA-256 is stored.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct ParticipantToken([u8; TOKEN_BYTES]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,51 +188,33 @@ pub struct OpenError;
 /// Encrypts `plaintext` under `key`. `aad` binds the ciphertext to its room and partner, so a
 /// ciphertext moved to another row does not open.
 pub fn seal(key: &RoomKey, aad: &[u8], plaintext: &[u8]) -> Sealed {
-    let mut nonce = [0u8; NONCE_BYTES];
-    rand::fill(&mut nonce);
-    let ciphertext = Aes256Gcm::new(&Key::<Aes256Gcm>::from(key.0))
-        .encrypt(
-            &nonce.into(),
-            Payload {
-                msg: plaintext,
-                aad,
-            },
-        )
-        // AES-GCM refuses only a message longer than 64 GiB, which no partner input comes near.
-        .unwrap_or_default();
-    Sealed { nonce, ciphertext }
+    key.cipher().seal(aad, plaintext)
 }
 
-pub fn open(key: &RoomKey, aad: &[u8], sealed: &Sealed) -> Result<Vec<u8>, OpenError> {
-    Aes256Gcm::new(&Key::<Aes256Gcm>::from(key.0))
-        .decrypt(
-            &sealed.nonce.into(),
-            Payload {
-                msg: &sealed.ciphertext,
-                aad,
-            },
-        )
-        .map_err(|_| OpenError)
+pub fn open(key: &RoomKey, aad: &[u8], sealed: &Sealed) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+    key.cipher().open(aad, sealed)
 }
 
 /// A nonce and an AES-GCM tag over an empty message, which only `key` reproduces. It reveals
 /// nothing about the key and lets a submit be checked before anything is sealed.
 pub fn key_check(key: &RoomKey, aad: &[u8]) -> Vec<u8> {
-    let sealed = seal(key, aad, b"");
-    [&sealed.nonce[..], &sealed.ciphertext].concat()
+    key.cipher().seal_packed(aad, b"")
 }
 
-pub fn open_packed(key: &RoomKey, aad: &[u8], packed: &[u8]) -> Result<Vec<u8>, OpenError> {
-    let sealed = Sealed::from_bytes(packed)?;
-    open(key, aad, &sealed)
+pub fn open_packed(
+    key: &RoomKey,
+    aad: &[u8],
+    packed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, OpenError> {
+    key.cipher().open_packed(aad, packed)
 }
 
 pub fn seal_packed(key: &RoomKey, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
-    seal(key, aad, plaintext).to_bytes()
+    key.cipher().seal_packed(aad, plaintext)
 }
 
 pub fn verify_key_check(key: &RoomKey, aad: &[u8], check: &[u8]) -> Result<(), OpenError> {
-    open_packed(key, aad, check).map(|_| ())
+    key.cipher().verify_key_check(aad, check)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -195,7 +245,10 @@ mod tests {
     fn sealed_input_opens_with_its_key_and_aad() {
         let key = RoomKey::generate();
         let sealed = seal(&key, b"room:a", b"{\"net\":1}");
-        assert_eq!(open(&key, b"room:a", &sealed).unwrap(), b"{\"net\":1}");
+        assert_eq!(
+            open(&key, b"room:a", &sealed).unwrap().as_slice(),
+            b"{\"net\":1}"
+        );
     }
 
     #[test]
@@ -254,5 +307,13 @@ mod tests {
             "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
         );
         assert_eq!(format!("{token:?}"), "ParticipantToken(..)");
+    }
+
+    #[test]
+    fn room_key_cipher_and_token_implement_zeroize_on_drop() {
+        fn assert_zeroize<T: ZeroizeOnDrop>() {}
+        assert_zeroize::<RoomKey>();
+        assert_zeroize::<RoomCipher>();
+        assert_zeroize::<ParticipantToken>();
     }
 }

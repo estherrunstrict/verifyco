@@ -288,6 +288,7 @@ async fn run_browser_partner(
             partner: demo.partner,
             level: demo.level,
             room_expires_at: UnixSeconds(now.0 + ROOM_TTL_SECS),
+            room_anchor_at: None,
         })
         .await?;
     let sid = opened.session_id.to_hex();

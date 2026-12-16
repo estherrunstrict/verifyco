@@ -30,6 +30,25 @@ struct ServeArgs {
 
 const MAX_REPORT_TTL_SECS: i64 = 365 * 86_400;
 
+const USAGE: &str = "\
+Usage:
+  verify-enclave serve --provider <fake> [options]
+
+Options:
+  --listen <addr>        Bind address (default: 127.0.0.1:4000)
+  --provider <name>      Auth provider (fake in development)
+  --keys <spec>          ephemeral (default in dev) or file:<path>
+  --table <path>         Percentile table JSON (default: embedded KOSIS table)
+  --report-ttl <dur>     Report token TTL e.g. 24h, 7d (default: 24h)
+  --app-origin <origin>  Allowed app origin for return_url (or APP_ORIGIN env)
+  -h, --help             Show this help message
+";
+
+enum CliCommand {
+    Help,
+    Serve(ServeArgs),
+}
+
 fn parse_duration_secs(raw: &str) -> Option<i64> {
     let (digits, mult) = if let Some(s) = raw.strip_suffix('s') {
         (s, 1_i64)
@@ -45,13 +64,27 @@ fn parse_duration_secs(raw: &str) -> Option<i64> {
     (1..=MAX_REPORT_TTL_SECS).contains(&secs).then_some(secs)
 }
 
-fn parse_args_with_env(
+fn parse_cli(
     mut raw: impl Iterator<Item = String>,
     env_app_origin: Option<String>,
-) -> Result<ServeArgs, &'static str> {
+    env_verify_env: Option<String>,
+) -> Result<CliCommand, &'static str> {
+    let is_prod = match env_verify_env
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        None | Some("development") => false,
+        Some("production") => true,
+        Some(_) => return Err("invalid_verify_env"),
+    };
+
     let Some(cmd) = raw.next() else {
         return Err("usage");
     };
+    if matches!(cmd.as_str(), "-h" | "--help") {
+        return Ok(CliCommand::Help);
+    }
     if cmd != "serve" {
         return Err("usage");
     }
@@ -64,6 +97,9 @@ fn parse_args_with_env(
     let mut app_origin_raw: Option<String> = env_app_origin.filter(|v| !v.trim().is_empty());
 
     while let Some(arg) = raw.next() {
+        if matches!(arg.as_str(), "-h" | "--help") {
+            return Ok(CliCommand::Help);
+        }
         let mut next_val = || raw.next().ok_or("missing_flag_value");
         match arg.as_str() {
             "--listen" => {
@@ -109,14 +145,40 @@ fn parse_args_with_env(
         Some(raw) => Some(api::normalize_origin(&raw).ok_or("invalid_app_origin")?),
         None => None,
     };
-    Ok(ServeArgs {
+    if is_prod {
+        match app_origin.as_deref() {
+            None => return Err("missing_app_origin_in_production"),
+            Some(origin) if !origin.starts_with("https://") => {
+                return Err("insecure_app_origin_in_production");
+            }
+            Some(_) => {}
+        }
+        if matches!(keys, KeySource::Ephemeral) {
+            return Err("ephemeral_keys_forbidden_in_production");
+        }
+        if matches!(provider, ProviderKind::Fake) {
+            return Err("fake_provider_forbidden_in_production");
+        }
+    }
+    Ok(CliCommand::Serve(ServeArgs {
         listen,
         provider,
         keys,
         table,
         report_ttl_secs,
         app_origin,
-    })
+    }))
+}
+
+#[cfg(test)]
+fn parse_args_with_env(
+    raw: impl Iterator<Item = String>,
+    env_app_origin: Option<String>,
+) -> Result<ServeArgs, &'static str> {
+    match parse_cli(raw, env_app_origin, None)? {
+        CliCommand::Serve(args) => Ok(args),
+        CliCommand::Help => Err("help"),
+    }
 }
 
 #[cfg(test)]
@@ -129,11 +191,21 @@ fn main() -> ExitCode {
         let _ = std::io::stderr().write_all(b"enclave panic\n");
     }));
 
-    let args = match parse_args_with_env(std::env::args().skip(1), std::env::var("APP_ORIGIN").ok())
-    {
-        Ok(args) => args,
+    let args = match parse_cli(
+        std::env::args().skip(1),
+        std::env::var("APP_ORIGIN").ok(),
+        std::env::var("VERIFY_ENV").ok(),
+    ) {
+        Ok(CliCommand::Help) => {
+            print!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(CliCommand::Serve(args)) => args,
         Err(code) => {
             eprintln!("verify-enclave: {code}");
+            if matches!(code, "usage" | "missing_provider") {
+                eprint!("\n{USAGE}");
+            }
             return ExitCode::from(2);
         }
     };
@@ -295,6 +367,91 @@ mod tests {
             )
             .err(),
             Some("invalid_app_origin")
+        );
+    }
+
+    #[test]
+    fn help_flag_returns_help_command_and_production_mode_fails_closed() {
+        assert!(matches!(
+            parse_cli(["--help"].into_iter().map(str::to_owned), None, None),
+            Ok(CliCommand::Help)
+        ));
+        assert!(matches!(
+            parse_cli(["serve", "-h"].into_iter().map(str::to_owned), None, None),
+            Ok(CliCommand::Help)
+        ));
+        assert_eq!(
+            parse_cli(
+                ["serve", "--provider", "fake"]
+                    .into_iter()
+                    .map(str::to_owned),
+                None,
+                Some("staging".to_owned()),
+            )
+            .err(),
+            Some("invalid_verify_env")
+        );
+        assert_eq!(
+            parse_cli(
+                ["serve", "--provider", "fake"]
+                    .into_iter()
+                    .map(str::to_owned),
+                None,
+                Some("production".to_owned()),
+            )
+            .err(),
+            Some("missing_app_origin_in_production")
+        );
+        assert_eq!(
+            parse_cli(
+                [
+                    "serve",
+                    "--provider",
+                    "fake",
+                    "--app-origin",
+                    "http://verify.co",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+                None,
+                Some("production".to_owned()),
+            )
+            .err(),
+            Some("insecure_app_origin_in_production")
+        );
+        assert_eq!(
+            parse_cli(
+                [
+                    "serve",
+                    "--provider",
+                    "fake",
+                    "--app-origin",
+                    "https://verify.co",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+                None,
+                Some("production".to_owned()),
+            )
+            .err(),
+            Some("ephemeral_keys_forbidden_in_production")
+        );
+        assert_eq!(
+            parse_cli(
+                [
+                    "serve",
+                    "--provider",
+                    "fake",
+                    "--keys",
+                    "file:/tmp/dev.keys",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+                Some("https://verify.co".to_owned()),
+                Some("production".to_owned()),
+            )
+            .err(),
+            Some("fake_provider_forbidden_in_production")
         );
     }
 }

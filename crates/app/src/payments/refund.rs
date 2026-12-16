@@ -69,34 +69,75 @@ pub enum RefundError {
     Db(#[from] sqlx::Error),
 }
 
+async fn begin_room_locked_tx<'a>(
+    pool: &'a PgPool,
+    room_id: RoomId,
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM rooms WHERE id = $1 FOR UPDATE")
+        .bind(room_id.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+async fn commit_refunded_payment(
+    pool: &PgPool,
+    payment_id: PaymentId,
+    room_id: RoomId,
+    attempts: i32,
+    allowed_statuses: &[&str],
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = begin_room_locked_tx(pool, room_id).await?;
+    let updated: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE payments
+         SET status = 'REFUNDED',
+             attempts = $2,
+             last_error_code = NULL,
+             refunded_at = $3,
+             updated_at = $3
+         WHERE id = $1 AND status = ANY($4)
+         RETURNING id",
+    )
+    .bind(payment_id.0)
+    .bind(attempts)
+    .bind(now)
+    .bind(allowed_statuses)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if updated.is_some() {
+        record_expired_refund_event_once_in(&mut tx, room_id, now).await?;
+        tx.commit().await?;
+        return Ok(true);
+    }
+    tx.rollback().await?;
+    Ok(false)
+}
+
 pub async fn try_cancel_immediately(
     pool: &PgPool,
     gateway: &dyn PaymentGateway,
     payment_id: PaymentId,
     now: OffsetDateTime,
 ) -> Result<PaymentStatus, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let row: Option<(Uuid, String, i64, i32)> = sqlx::query_as(
-        "SELECT room_id, payment_key, amount_won, attempts
+    let row: Option<(Uuid, String, i64, i32, String)> = sqlx::query_as(
+        "SELECT room_id, payment_key, amount_won, attempts, status
          FROM payments
-         WHERE id = $1 AND status = 'REFUND_DUE'
-         FOR UPDATE SKIP LOCKED",
+         WHERE id = $1",
     )
     .bind(payment_id.0)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(pool)
     .await?;
-    let Some((room_id, payment_key, amount_won, attempts)) = row else {
-        let current: Option<String> =
-            sqlx::query_scalar("SELECT status FROM payments WHERE id = $1")
-                .bind(payment_id.0)
-                .fetch_optional(&mut *tx)
-                .await?;
-        tx.commit().await?;
-        return match current.as_deref().and_then(|s| s.parse().ok()) {
-            Some(status) => Ok(status),
-            None => Ok(PaymentStatus::RefundDue),
-        };
+    let Some((room_id, payment_key, amount_won, attempts, status_raw)) = row else {
+        return Ok(PaymentStatus::RefundDue);
     };
+    let status: PaymentStatus = status_raw
+        .parse()
+        .map_err(|e: String| sqlx::Error::Decode(e.into()))?;
+    if status != PaymentStatus::RefundDue {
+        return Ok(status);
+    }
 
     let next_attempts = attempts + 1;
     let cancel_result = gateway
@@ -109,139 +150,160 @@ pub async fn try_cancel_immediately(
         .await;
     match cancel_result {
         Ok(_) => {
-            sqlx::query(
-                "UPDATE payments
-                 SET status = 'REFUNDED',
-                     attempts = $2,
-                     last_error_code = NULL,
-                     refunded_at = $3,
-                     updated_at = $3
-                 WHERE id = $1",
+            if commit_refunded_payment(
+                pool,
+                payment_id,
+                RoomId(room_id),
+                next_attempts,
+                &["REFUND_DUE"],
+                now,
             )
-            .bind(payment_id.0)
-            .bind(next_attempts)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now).await?;
-            tx.commit().await?;
-            Ok(PaymentStatus::Refunded)
+            .await?
+            {
+                return Ok(PaymentStatus::Refunded);
+            }
+            let current: Option<String> =
+                sqlx::query_scalar("SELECT status FROM payments WHERE id = $1")
+                    .bind(payment_id.0)
+                    .fetch_optional(pool)
+                    .await?;
+            match current.as_deref().and_then(|s| s.parse().ok()) {
+                Some(status) => Ok(status),
+                None => Ok(PaymentStatus::RefundDue),
+            }
         }
         Err(err) => {
             let code = err.code().to_owned();
-            sqlx::query(
+            let current: Option<String> = sqlx::query_scalar(
                 "UPDATE payments
-                 SET attempts = $2, last_error_code = $3, updated_at = $4
-                 WHERE id = $1",
+                 SET attempts = GREATEST(attempts, $2), last_error_code = $3, updated_at = $4
+                 WHERE id = $1 AND status = 'REFUND_DUE'
+                 RETURNING status",
             )
             .bind(payment_id.0)
             .bind(next_attempts)
             .bind(&code)
             .bind(now)
-            .execute(&mut *tx)
+            .fetch_optional(pool)
             .await?;
-            tx.commit().await?;
-            Ok(PaymentStatus::RefundDue)
+            if let Some(s) = current {
+                return s.parse().map_err(|e: String| sqlx::Error::Decode(e.into()));
+            }
+            let current: Option<String> =
+                sqlx::query_scalar("SELECT status FROM payments WHERE id = $1")
+                    .bind(payment_id.0)
+                    .fetch_optional(pool)
+                    .await?;
+            Ok(current
+                .as_deref()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(PaymentStatus::RefundDue))
         }
     }
 }
 
-/// Processes every `REFUND_DUE` payment under a `FOR UPDATE SKIP LOCKED` row lock, retrying up to
-/// `policy.max_attempts` times with exponential backoff before marking `REFUND_FAILED`.
+/// Processes `REFUND_DUE` payments without holding DB locks across gateway I/O or backoff sleeps,
+/// relying on deterministic refund idempotency keys and conditional state updates.
 pub async fn sweep_due(
     pool: &PgPool,
     gateway: &dyn PaymentGateway,
     policy: &RefundPolicy,
     now: OffsetDateTime,
 ) -> Result<RefundSweepReport, sqlx::Error> {
+    const SWEEP_BATCH: i64 = 100;
     let mut report = RefundSweepReport::default();
     let max_attempts = policy.max_attempts.max(1);
 
     loop {
-        let mut tx = pool.begin().await?;
-        let next: Option<(Uuid, Uuid, String, i64, i32, Option<String>)> = sqlx::query_as(
+        let due: Vec<(Uuid, Uuid, String, i64, i32, Option<String>)> = sqlx::query_as(
             "SELECT id, room_id, payment_key, amount_won, attempts, last_error_code
              FROM payments
              WHERE status = 'REFUND_DUE'
              ORDER BY updated_at, id
-             FOR UPDATE SKIP LOCKED
-             LIMIT 1",
+             LIMIT $1",
         )
-        .fetch_optional(&mut *tx)
+        .bind(SWEEP_BATCH)
+        .fetch_all(pool)
         .await?;
-        let Some((id, room_id, payment_key, amount_won, mut attempts, existing_error)) = next
-        else {
-            tx.commit().await?;
+        if due.is_empty() {
             break;
-        };
+        }
+        let batch_len = due.len() as i64;
 
-        let payment_id = PaymentId(id);
-        let idempotency_key = refund_idempotency_key(payment_id);
-        let mut succeeded = false;
-        let mut last_code = existing_error.unwrap_or_else(|| String::from("UNKNOWN"));
+        for (id, room_id, payment_key, amount_won, mut attempts, existing_error) in due {
+            let payment_id = PaymentId(id);
+            let idempotency_key = refund_idempotency_key(payment_id);
+            let mut succeeded = false;
+            let mut last_code = existing_error.unwrap_or_else(|| String::from("UNKNOWN"));
 
-        while attempts < max_attempts {
-            attempts += 1;
-            let res = gateway
-                .cancel(CancelRequest {
-                    room_id: RoomId(room_id),
-                    payment_key: payment_key.clone(),
-                    amount_won,
-                    idempotency_key: idempotency_key.clone(),
-                })
-                .await;
-            match res {
-                Ok(_) => {
-                    sqlx::query(
-                        "UPDATE payments
-                         SET status = 'REFUNDED',
-                             attempts = $2,
-                             last_error_code = NULL,
-                             refunded_at = $3,
-                             updated_at = $3
-                         WHERE id = $1",
-                    )
-                    .bind(payment_id.0)
-                    .bind(attempts)
-                    .bind(now)
-                    .execute(&mut *tx)
-                    .await?;
-                    record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now).await?;
-                    succeeded = true;
-                    break;
-                }
-                Err(err) => {
-                    last_code = err.code().to_owned();
-                    if attempts < max_attempts && !policy.base_backoff.is_zero() {
-                        let shift = (attempts - 1).clamp(0, 10) as u32;
-                        let delay = policy.base_backoff.saturating_mul(1u32 << shift);
-                        tokio::time::sleep(delay).await;
+            while attempts < max_attempts {
+                attempts += 1;
+                let res = gateway
+                    .cancel(CancelRequest {
+                        room_id: RoomId(room_id),
+                        payment_key: payment_key.clone(),
+                        amount_won,
+                        idempotency_key: idempotency_key.clone(),
+                    })
+                    .await;
+                match res {
+                    Ok(_) => {
+                        succeeded = true;
+                        break;
                     }
+                    Err(err) => {
+                        last_code = err.code().to_owned();
+                        if attempts < max_attempts && !policy.base_backoff.is_zero() {
+                            let shift = (attempts - 1).clamp(0, 10) as u32;
+                            let delay = policy.base_backoff.saturating_mul(1u32 << shift);
+                            tokio::time::sleep(delay).await;
+                        }
+                    }
+                }
+            }
+
+            if succeeded {
+                if commit_refunded_payment(
+                    pool,
+                    payment_id,
+                    RoomId(room_id),
+                    attempts,
+                    &["REFUND_DUE"],
+                    now,
+                )
+                .await?
+                {
+                    report.refunded += 1;
+                }
+            } else {
+                let mut tx = begin_room_locked_tx(pool, RoomId(room_id)).await?;
+                let updated: Option<Uuid> = sqlx::query_scalar(
+                    "UPDATE payments
+                     SET status = 'REFUND_FAILED',
+                         attempts = $2,
+                         last_error_code = $3,
+                         updated_at = $4
+                     WHERE id = $1 AND status = 'REFUND_DUE'
+                     RETURNING id",
+                )
+                .bind(payment_id.0)
+                .bind(attempts)
+                .bind(&last_code)
+                .bind(now)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if updated.is_some() {
+                    tracing::error!("refund failed payment={} code={}", payment_id.0, last_code);
+                    report.failed += 1;
+                    tx.commit().await?;
+                } else {
+                    tx.rollback().await?;
                 }
             }
         }
 
-        if succeeded {
-            tx.commit().await?;
-            report.refunded += 1;
-        } else {
-            sqlx::query(
-                "UPDATE payments
-                 SET status = 'REFUND_FAILED',
-                     attempts = $2,
-                     last_error_code = $3,
-                     updated_at = $4
-                 WHERE id = $1",
-            )
-            .bind(payment_id.0)
-            .bind(attempts)
-            .bind(&last_code)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            tracing::error!("refund failed payment={} code={}", payment_id.0, last_code);
-            report.failed += 1;
+        if batch_len < SWEEP_BATCH {
+            break;
         }
     }
 
@@ -255,15 +317,13 @@ pub async fn retry_refund(
     payment_id: PaymentId,
     now: OffsetDateTime,
 ) -> Result<RetryOutcome, RefundError> {
-    let mut tx = pool.begin().await?;
     let row: Option<(Uuid, String, i64, String, i32)> = sqlx::query_as(
         "SELECT room_id, payment_key, amount_won, status, attempts
          FROM payments
-         WHERE id = $1
-         FOR UPDATE",
+         WHERE id = $1",
     )
     .bind(payment_id.0)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(pool)
     .await?;
     let Some((room_id, payment_key, amount_won, status_raw, attempts)) = row else {
         return Err(RefundError::NotFound(payment_id.0));
@@ -272,10 +332,7 @@ pub async fn retry_refund(
         .parse()
         .map_err(|e: String| sqlx::Error::Decode(e.into()))?;
     match status {
-        PaymentStatus::Refunded => {
-            tx.commit().await?;
-            return Ok(RetryOutcome::AlreadyRefunded);
-        }
+        PaymentStatus::Refunded => return Ok(RetryOutcome::AlreadyRefunded),
         PaymentStatus::Confirmed => return Err(RefundError::NotRetryable(status)),
         PaymentStatus::RefundDue | PaymentStatus::RefundFailed => {}
     }
@@ -291,25 +348,35 @@ pub async fn retry_refund(
         .await;
     match res {
         Ok(_) => {
-            sqlx::query(
-                "UPDATE payments
-                 SET status = 'REFUNDED',
-                     attempts = $2,
-                     last_error_code = NULL,
-                     refunded_at = $3,
-                     updated_at = $3
-                 WHERE id = $1",
+            if commit_refunded_payment(
+                pool,
+                payment_id,
+                RoomId(room_id),
+                next_attempts,
+                &["REFUND_DUE", "REFUND_FAILED"],
+                now,
             )
-            .bind(payment_id.0)
-            .bind(next_attempts)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now).await?;
-            tx.commit().await?;
-            Ok(RetryOutcome::Refunded {
-                attempts: next_attempts,
-            })
+            .await?
+            {
+                return Ok(RetryOutcome::Refunded {
+                    attempts: next_attempts,
+                });
+            }
+            let current: Option<String> =
+                sqlx::query_scalar("SELECT status FROM payments WHERE id = $1")
+                    .bind(payment_id.0)
+                    .fetch_optional(pool)
+                    .await?;
+            let Some(current) = current else {
+                return Err(RefundError::NotFound(payment_id.0));
+            };
+            let current: PaymentStatus = current
+                .parse()
+                .map_err(|e: String| sqlx::Error::Decode(e.into()))?;
+            match current {
+                PaymentStatus::Refunded => Ok(RetryOutcome::AlreadyRefunded),
+                other => Err(RefundError::NotRetryable(other)),
+            }
         }
         Err(err) => {
             let code = err.code().to_owned();
@@ -319,15 +386,14 @@ pub async fn retry_refund(
                      attempts = $2,
                      last_error_code = $3,
                      updated_at = $4
-                 WHERE id = $1",
+                 WHERE id = $1 AND status IN ('REFUND_DUE', 'REFUND_FAILED')",
             )
             .bind(payment_id.0)
             .bind(next_attempts)
             .bind(&code)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(pool)
             .await?;
-            tx.commit().await?;
             tracing::error!("refund failed payment={} code={}", payment_id.0, code);
             Ok(RetryOutcome::StillFailed {
                 attempts: next_attempts,

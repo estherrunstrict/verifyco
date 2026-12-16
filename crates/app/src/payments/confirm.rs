@@ -8,10 +8,9 @@ use super::gateway::{
     WebhookAuthError,
 };
 use super::refund::try_cancel_immediately;
-use crate::rooms::state::{BaseLevel, RoomStatus, is_overdue};
-use crate::rooms::{
-    RoomError, RoomId, confirm_room_payment_in, expire_room_in, record_expired_refund_event_once_in,
-};
+use crate::rooms::repo::{expire_active_locked_room_in, transition_pending_payment_in};
+use crate::rooms::state::{BaseLevel, RoomEvent, RoomStatus, VerificationLevel, is_overdue};
+use crate::rooms::{RoomError, RoomId, record_expired_refund_event_once_in};
 
 const MAX_PAYMENT_KEY_LEN: usize = 200;
 const MAX_EVENT_ID_LEN: usize = 200;
@@ -145,7 +144,14 @@ pub async fn confirm_payment(
     }
     if room_row.status == RoomStatus::PendingPayment && is_overdue(room_row.ttl_anchor, commit_now)
     {
-        expire_room_in(&mut tx, input.room_id, commit_now).await?;
+        transition_pending_payment_in(
+            &mut tx,
+            input.room_id,
+            &room_row.level,
+            &RoomEvent::TtlExpired,
+            commit_now,
+        )
+        .await?;
         room_row.status = RoomStatus::Expired;
     }
 
@@ -176,7 +182,14 @@ pub async fn confirm_payment(
             )
             .await;
         }
-        confirm_room_payment_in(&mut tx, input.room_id, commit_now).await?;
+        transition_pending_payment_in(
+            &mut tx,
+            input.room_id,
+            &room_row.level,
+            &RoomEvent::PaymentConfirmed,
+            commit_now,
+        )
+        .await?;
         tx.commit().await?;
         return Ok(Confirmed::Paid { payment_id });
     }
@@ -220,52 +233,61 @@ pub async fn confirm_payment(
     })
 }
 
+#[derive(sqlx::FromRow)]
+struct PreCheckRow {
+    room_base: Option<String>,
+    room_status: Option<String>,
+    pay_id: Option<Uuid>,
+    pay_room_id: Option<Uuid>,
+    pay_status: Option<String>,
+}
+
 async fn pre_check_confirm(
     pool: &PgPool,
     input: &ConfirmInput,
     payment_key: &str,
 ) -> Result<PreCheck, ConfirmError> {
-    let mut tx = pool.begin().await?;
-    if let Some((existing_id, existing_room, existing_status)) =
-        find_payment_by_key(&mut tx, payment_key).await?
+    let row: Option<PreCheckRow> = sqlx::query_as(
+        "SELECT r.base_level AS room_base, r.status AS room_status,
+                p.id AS pay_id, p.room_id AS pay_room_id, p.status AS pay_status
+         FROM (SELECT base_level, status FROM rooms WHERE id = $1) r
+         FULL OUTER JOIN (SELECT id, room_id, status FROM payments WHERE payment_key = $2) p
+             ON true",
+    )
+    .bind(input.room_id.0)
+    .bind(payment_key)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(ConfirmError::RoomNotFound);
+    };
+    if let (Some(existing_id), Some(existing_room), Some(existing_status)) =
+        (row.pay_id, row.pay_room_id, row.pay_status)
     {
         if existing_room != input.room_id.0 {
             return Err(ConfirmError::PaymentKeyMismatch);
         }
         let status = parse_status(&existing_status)?;
         if status == PaymentStatus::Confirmed {
-            tx.commit().await?;
             return Ok(PreCheck::AlreadyPaid(PaymentId(existing_id)));
         }
-        let room_status: Option<String> =
-            sqlx::query_scalar("SELECT status FROM rooms WHERE id = $1")
-                .bind(input.room_id.0)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let reason = if room_status.as_deref() == Some(RoomStatus::Expired.as_str()) {
+        let reason = if row.room_status.as_deref() == Some(RoomStatus::Expired.as_str()) {
             RejectReason::Expired
         } else {
             RejectReason::Duplicate
         };
-        tx.commit().await?;
         return Ok(PreCheck::AlreadyRejected {
             payment_id: PaymentId(existing_id),
             status,
             reason,
         });
     }
-
-    let base: Option<String> = sqlx::query_scalar("SELECT base_level FROM rooms WHERE id = $1")
-        .bind(input.room_id.0)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some(base) = base else {
+    let Some(base) = row.room_base else {
         return Err(ConfirmError::RoomNotFound);
     };
     if base != BaseLevel::Verified.as_str() {
         return Err(ConfirmError::NotPayable);
     }
-    tx.commit().await?;
     Ok(PreCheck::Proceed)
 }
 
@@ -330,11 +352,27 @@ pub async fn process_webhook(
         return Err(WebhookError::InvalidPayload);
     }
 
+    let already: Option<bool> = sqlx::query_scalar(
+        "SELECT processed_at IS NOT NULL FROM payment_webhooks WHERE event_id = $1",
+    )
+    .bind(&event_id)
+    .fetch_optional(pool)
+    .await?;
+    if already == Some(true) {
+        return Ok(WebhookOutcome::Duplicate);
+    }
+
+    let remote = match gateway.fetch(&payment_key).await {
+        Ok(payment) => Some(payment),
+        Err(GatewayError::NotFound) => None,
+        Err(err) => return Err(WebhookError::Gateway(err)),
+    };
+
     let now = OffsetDateTime::now_utc();
     let mut tx = pool.begin().await?;
     let inserted: Option<String> = sqlx::query_scalar(
-        "INSERT INTO payment_webhooks (event_id, received_at)
-         VALUES ($1, $2)
+        "INSERT INTO payment_webhooks (event_id, received_at, processed_at)
+         VALUES ($1, $2, $2)
          ON CONFLICT (event_id) DO NOTHING
          RETURNING event_id",
     )
@@ -346,22 +384,23 @@ pub async fn process_webhook(
         tx.commit().await?;
         return Ok(WebhookOutcome::Duplicate);
     }
-
-    let remote = match gateway.fetch(&payment_key).await {
-        Ok(payment) => payment,
-        Err(GatewayError::NotFound) => {
-            mark_webhook_processed(&mut tx, &event_id, now).await?;
-            tx.commit().await?;
-            return Ok(WebhookOutcome::Ignored);
-        }
-        Err(err) => return Err(WebhookError::Gateway(err)),
+    let Some(remote) = remote else {
+        tx.commit().await?;
+        return Ok(WebhookOutcome::Ignored);
     };
 
     let mut refund_after_commit: Option<PaymentId> = None;
     match remote.status {
         GatewayPaymentStatus::Done => {
-            if remote.amount_won == expected_price_won
-                && let Some(mut room_row) = lock_room_payment_state(&mut tx, remote.room_id).await?
+            if remote.amount_won != expected_price_won {
+                tracing::warn!(
+                    room = %remote.room_id.0,
+                    expected = expected_price_won,
+                    actual = remote.amount_won,
+                    "webhook payment amount mismatch"
+                );
+            } else if let Some(mut room_row) =
+                lock_room_payment_state(&mut tx, remote.room_id).await?
                 && room_row.base == BaseLevel::Verified
                 && find_payment_by_key(&mut tx, &remote.payment_key)
                     .await?
@@ -370,7 +409,14 @@ pub async fn process_webhook(
                 if room_row.status == RoomStatus::PendingPayment
                     && is_overdue(room_row.ttl_anchor, now)
                 {
-                    expire_room_in(&mut tx, remote.room_id, now).await?;
+                    transition_pending_payment_in(
+                        &mut tx,
+                        remote.room_id,
+                        &room_row.level,
+                        &RoomEvent::TtlExpired,
+                        now,
+                    )
+                    .await?;
                     room_row.status = RoomStatus::Expired;
                 }
                 let has_confirmed = room_has_confirmed_payment(&mut tx, remote.room_id).await?;
@@ -392,7 +438,14 @@ pub async fn process_webhook(
                     .fetch_optional(&mut *tx)
                     .await?;
                     if inserted.is_some() {
-                        confirm_room_payment_in(&mut tx, remote.room_id, now).await?;
+                        transition_pending_payment_in(
+                            &mut tx,
+                            remote.room_id,
+                            &room_row.level,
+                            &RoomEvent::PaymentConfirmed,
+                            now,
+                        )
+                        .await?;
                     }
                 } else {
                     let inserted: Option<Uuid> = sqlx::query_scalar(
@@ -417,6 +470,8 @@ pub async fn process_webhook(
             }
         }
         GatewayPaymentStatus::Canceled => {
+            // Lock rooms before payments to match confirm_payment and expire_due lock ordering.
+            let room_row = lock_room_payment_state(&mut tx, remote.room_id).await?;
             let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
                 "SELECT id, room_id, status FROM payments WHERE payment_key = $1 FOR UPDATE",
             )
@@ -426,25 +481,69 @@ pub async fn process_webhook(
             if let Some((id, room_id, status)) = row
                 && status != PaymentStatus::Refunded.as_str()
             {
-                sqlx::query(
-                    "UPDATE payments
-                     SET status = 'REFUNDED',
-                         last_error_code = NULL,
-                         refunded_at = coalesce(refunded_at, $2),
-                         updated_at = $2
-                     WHERE id = $1",
-                )
-                .bind(id)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-                record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now).await?;
+                if room_id != remote.room_id.0 {
+                    tracing::error!(
+                        gateway_room = %remote.room_id.0,
+                        payment_room = %room_id,
+                        payment = %id,
+                        "canceled webhook room mismatch"
+                    );
+                } else {
+                    sqlx::query(
+                        "UPDATE payments
+                         SET status = 'REFUNDED',
+                             last_error_code = NULL,
+                             refunded_at = coalesce(refunded_at, $2),
+                             updated_at = $2
+                         WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+                    if let Some(room_row) = room_row {
+                        match room_row.status {
+                            RoomStatus::Created
+                            | RoomStatus::WaitingForPartner
+                            | RoomStatus::Held => {
+                                if status == PaymentStatus::Confirmed.as_str() {
+                                    expire_active_locked_room_in(
+                                        &mut tx,
+                                        RoomId(room_id),
+                                        room_row.status,
+                                        now,
+                                    )
+                                    .await?;
+                                    record_expired_refund_event_once_in(
+                                        &mut tx,
+                                        RoomId(room_id),
+                                        now,
+                                    )
+                                    .await?;
+                                }
+                            }
+                            RoomStatus::Expired => {
+                                record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now)
+                                    .await?;
+                            }
+                            RoomStatus::Opened => {
+                                if status == PaymentStatus::Confirmed.as_str() {
+                                    tracing::error!(
+                                        room = %room_id,
+                                        payment = %id,
+                                        "canceled webhook received for already opened room"
+                                    );
+                                }
+                            }
+                            RoomStatus::PendingPayment => {}
+                        }
+                    }
+                }
             }
         }
         GatewayPaymentStatus::Aborted => {}
     }
 
-    mark_webhook_processed(&mut tx, &event_id, now).await?;
     tx.commit().await?;
 
     if let Some(payment_id) = refund_after_commit {
@@ -456,33 +555,46 @@ pub async fn process_webhook(
 struct RoomPaymentRow {
     status: RoomStatus,
     base: BaseLevel,
+    level: VerificationLevel,
     ttl_anchor: OffsetDateTime,
+}
+
+#[derive(sqlx::FromRow)]
+struct LockedRoomPaymentRow {
+    status: String,
+    base_level: String,
+    checks: Vec<String>,
+    modules: Vec<String>,
+    created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
 }
 
 async fn lock_room_payment_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     room_id: RoomId,
 ) -> Result<Option<RoomPaymentRow>, sqlx::Error> {
-    let row: Option<(String, String, OffsetDateTime, Option<OffsetDateTime>)> = sqlx::query_as(
-        "SELECT status, base_level, created_at, paid_at
+    let row: Option<LockedRoomPaymentRow> = sqlx::query_as(
+        "SELECT status, base_level, checks, modules, created_at, paid_at
          FROM rooms WHERE id = $1 FOR UPDATE",
     )
     .bind(room_id.0)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((status, base, created_at, paid_at)) = row else {
+    let Some(row) = row else {
         return Ok(None);
     };
-    let status: RoomStatus = status
+    let status: RoomStatus = row
+        .status
         .parse()
         .map_err(|e: String| sqlx::Error::Decode(e.into()))?;
-    let base: BaseLevel = base
-        .parse()
-        .map_err(|e: String| sqlx::Error::Decode(e.into()))?;
+    let level = VerificationLevel::from_parts(&row.base_level, &row.checks, &row.modules)
+        .map_err(|e| sqlx::Error::Decode(e.into()))?;
+    let base = level.base;
     Ok(Some(RoomPaymentRow {
         status,
         base,
-        ttl_anchor: paid_at.unwrap_or(created_at),
+        level,
+        ttl_anchor: row.paid_at.unwrap_or(row.created_at),
     }))
 }
 
@@ -556,19 +668,6 @@ async fn room_has_confirmed_payment(
     .bind(room_id.0)
     .fetch_one(&mut **tx)
     .await
-}
-
-async fn mark_webhook_processed(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    event_id: &str,
-    now: OffsetDateTime,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE payment_webhooks SET processed_at = $2 WHERE event_id = $1")
-        .bind(event_id)
-        .bind(now)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
 }
 
 fn parse_status(raw: &str) -> Result<PaymentStatus, sqlx::Error> {

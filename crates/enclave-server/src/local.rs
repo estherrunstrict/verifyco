@@ -7,8 +7,9 @@ use enclave::{EnclaveKeys, KeyRing, SessionStore};
 use engine::PercentileTable;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
@@ -16,6 +17,9 @@ use crate::api::{self, EnclaveState, WebSessions};
 
 const EMBEDDED_TABLE: &str = include_str!("../../../tables/kosis-2026.json");
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONNECTIONS: usize = 256;
 
 struct AbortOnDrop(JoinHandle<()>);
 
@@ -68,6 +72,28 @@ pub fn load_table(path: Option<&Path>) -> Result<PercentileTable, &'static str> 
     }
 }
 
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let ctrl_c = tokio::signal::ctrl_c();
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = ctrl_c => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = ctrl_c.await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 pub async fn serve(listen: SocketAddr, state: Arc<EnclaveState>) -> Result<(), &'static str> {
     let listener = TcpListener::bind(listen).await.map_err(|_| "bind_failed")?;
     let bound = listener.local_addr().map_err(|_| "bind_failed")?;
@@ -78,26 +104,59 @@ pub async fn serve(listen: SocketAddr, state: Arc<EnclaveState>) -> Result<(), &
         SWEEP_INTERVAL,
     );
 
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let conn_limit = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+
     loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => return Ok(()),
-            accepted = listener.accept() => {
-                let Ok((stream, _)) = accepted else {
-                    continue;
-                };
-                let _ = stream.set_nodelay(true);
-                let io = TokioIo::new(stream);
-                let state = Arc::clone(&state);
-                tokio::spawn(async move {
-                    let service = service_fn(move |req| api::route(Arc::clone(&state), req));
-                    let _ = http1::Builder::new()
-                        .keep_alive(true)
-                        .serve_connection(io, service)
-                        .await;
-                });
+        let permit = tokio::select! {
+            _ = &mut shutdown => break,
+            permit = Arc::clone(&conn_limit).acquire_owned() => match permit {
+                Ok(permit) => permit,
+                Err(_) => break,
+            },
+        };
+        let accepted = tokio::select! {
+            _ = &mut shutdown => {
+                drop(permit);
+                break;
             }
-        }
+            accepted = listener.accept() => accepted,
+        };
+        let Ok((stream, _)) = accepted else {
+            continue;
+        };
+        let _ = stream.set_nodelay(true);
+        let io = TokioIo::new(stream);
+        let state = Arc::clone(&state);
+        let mut conn_shutdown = shutdown_rx.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let service = service_fn(move |req| api::route(Arc::clone(&state), req));
+            let conn = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(HEADER_READ_TIMEOUT)
+                .keep_alive(true)
+                .serve_connection(io, service);
+            tokio::pin!(conn);
+            tokio::select! {
+                _ = conn.as_mut() => {}
+                _ = conn_shutdown.changed() => {
+                    conn.as_mut().graceful_shutdown();
+                    let _ = tokio::time::timeout(SHUTDOWN_DRAIN_TIMEOUT, conn).await;
+                }
+            }
+        });
     }
+
+    let _ = shutdown_tx.send(true);
+    let _ = tokio::time::timeout(
+        SHUTDOWN_DRAIN_TIMEOUT,
+        conn_limit.acquire_many(MAX_CONNECTIONS as u32),
+    )
+    .await;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -133,6 +192,7 @@ mod tests {
                 partner: Partner::A,
                 level: VerifiedLevel::all_checks(),
                 room_expires_at: UnixSeconds(1_797_331_200 + 86_400),
+                room_anchor_at: None,
             })
             .unwrap();
         assert_eq!(sessions.active_count(), 1);
@@ -158,6 +218,7 @@ mod tests {
                 partner: Partner::B,
                 level: VerifiedLevel::all_checks(),
                 room_expires_at: UnixSeconds(expires_at.0 + 86_400),
+                room_anchor_at: None,
             })
             .unwrap();
         drop(sweep);

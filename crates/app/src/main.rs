@@ -112,7 +112,11 @@ async fn main() -> ExitCode {
 
 fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
-        .acquire_timeout(Duration::from_secs(2))
+        .max_connections(32)
+        .min_connections(2)
+        .acquire_timeout(Duration::from_secs(5))
+        .idle_timeout(Duration::from_secs(300))
+        .max_lifetime(Duration::from_secs(1800))
         .connect_lazy(&config.database_url)
 }
 
@@ -141,7 +145,10 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
             tracing::info!(key_id = %client.verifying_key().key_id(), "enclave attested");
             Some(Arc::new(client))
         }
-        None => None,
+        None => {
+            tracing::warn!("ENCLAVE_URL is not set; verified rooms are disabled");
+            None
+        }
     };
     let gateway = payments::build_gateway(&config.payment, &pool);
     let compute = Arc::new(DispatchCompute::new(
@@ -149,13 +156,16 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         enclave.clone(),
     ));
     let store = RoomStore::new(pool.clone(), compute);
-    tokio::spawn(sweep(
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let sweep_handle = tokio::spawn(sweep(
         store,
         gateway.clone(),
         config.result_retention(),
         config.sweep_interval(),
         RefundPolicy::with_backoff(config.refund_backoff()),
+        shutdown_rx,
     ));
+    let pool_for_close = pool.clone();
     let app = verify::http::app_with_options(
         pool,
         table,
@@ -179,8 +189,37 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    })
     .await?;
+    if let Err(err) = sweep_handle.await {
+        tracing::error!(error = %err, "sweep task join failed");
+    }
+    pool_for_close.close().await;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                let _ = sig.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
 }
 
 async fn sweep(
@@ -189,10 +228,20 @@ async fn sweep(
     retention: time::Duration,
     interval: Duration,
     refund_policy: RefundPolicy,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut tick = tokio::time::interval(interval);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tick.tick().await;
+        tokio::select! {
+            biased;
+            res = shutdown.changed() => {
+                if res.is_err() || *shutdown.borrow() {
+                    break;
+                }
+            }
+            _ = tick.tick() => {}
+        }
         let now = OffsetDateTime::now_utc();
         match store.expire_due(now).await {
             Ok(0) => {}
@@ -212,6 +261,9 @@ async fn sweep(
             Ok(0) => {}
             Ok(swept) => tracing::info!(swept, "swept expired room results"),
             Err(err) => tracing::error!(error = %err, "sweeping room results failed"),
+        }
+        if *shutdown.borrow() {
+            break;
         }
     }
 }

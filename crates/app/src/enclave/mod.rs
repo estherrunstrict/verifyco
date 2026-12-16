@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use enclave::{
     AttestationDocument, AttestationError, AttestationNonce, AttestationPolicy, BoxFuture,
-    CombineOutput, Disclosures, PartnerToken, PinnedKey, ReportToken, SessionId, SessionSpec,
-    TokenError, UnixSeconds, verify_attestation,
+    CombineOutput, Disclosures, PartnerToken, PinnedKey, ReportPayload, ReportToken, SessionId,
+    SessionSpec, TokenError, UnixSeconds, verify_attestation,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
@@ -72,10 +72,35 @@ pub trait EnclaveClient: Send + Sync {
         input: &'a CombineInput,
     ) -> BoxFuture<'a, Result<CombineOutput, EnclaveError>>;
 
+    fn combine_verified<'a>(
+        &'a self,
+        input: &'a CombineInput,
+    ) -> BoxFuture<'a, Result<(CombineOutput, ReportPayload), EnclaveError>> {
+        Box::pin(async move {
+            let out = self.combine(input).await?;
+            let payload = out
+                .report_token
+                .verify(self.verifying_key(), UnixSeconds::now())?;
+            Ok((out, payload))
+        })
+    }
+
     fn refresh<'a>(
         &'a self,
         token: &'a ReportToken,
     ) -> BoxFuture<'a, Result<ReportToken, EnclaveError>>;
+
+    fn refresh_verified<'a>(
+        &'a self,
+        token: &'a ReportToken,
+        now: UnixSeconds,
+    ) -> BoxFuture<'a, Result<(ReportToken, ReportPayload), EnclaveError>> {
+        Box::pin(async move {
+            let refreshed = self.refresh(token).await?;
+            let payload = refreshed.verify(self.verifying_key(), now)?;
+            Ok((refreshed, payload))
+        })
+    }
 
     fn verifying_key(&self) -> &PinnedKey;
 }
@@ -86,8 +111,10 @@ pub(crate) fn pooled_http_client() -> PooledHttp {
     let mut connector = HttpConnector::new();
     connector.set_nodelay(true);
     connector.enforce_http(true);
+    connector.set_connect_timeout(Some(Duration::from_secs(2)));
     Client::builder(TokioExecutor::new())
         .pool_idle_timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(32)
         .build(connector)
 }
 
@@ -102,6 +129,8 @@ struct WebSessionRequestWire<'a> {
     partner: enclave::Partner,
     level: &'a enclave::VerifiedLevel,
     room_expires_at: UnixSeconds,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room_anchor_at: Option<UnixSeconds>,
     return_url: &'a str,
     approvals_per_person: u8,
 }
@@ -210,6 +239,7 @@ impl EnclaveClient for HttpEnclave {
                 partner: spec.partner,
                 level: &spec.level,
                 room_expires_at: spec.room_expires_at,
+                room_anchor_at: spec.room_anchor_at,
                 return_url,
                 approvals_per_person,
             })
@@ -222,6 +252,13 @@ impl EnclaveClient for HttpEnclave {
         &'a self,
         input: &'a CombineInput,
     ) -> BoxFuture<'a, Result<CombineOutput, EnclaveError>> {
+        Box::pin(async move { self.combine_verified(input).await.map(|(out, _)| out) })
+    }
+
+    fn combine_verified<'a>(
+        &'a self,
+        input: &'a CombineInput,
+    ) -> BoxFuture<'a, Result<(CombineOutput, ReportPayload), EnclaveError>> {
         Box::pin(async move {
             let payload = serde_json::to_vec(&CombineRequestWire {
                 token_a: &input.token_a,
@@ -242,8 +279,8 @@ impl EnclaveClient for HttpEnclave {
             }
             let out: CombineOutput =
                 serde_json::from_slice(&body).map_err(|_| EnclaveError::Malformed)?;
-            out.report_token.verify(&self.pinned, UnixSeconds::now())?;
-            Ok(out)
+            let verified = out.report_token.verify(&self.pinned, UnixSeconds::now())?;
+            Ok((out, verified))
         })
     }
 
@@ -251,6 +288,18 @@ impl EnclaveClient for HttpEnclave {
         &'a self,
         token: &'a ReportToken,
     ) -> BoxFuture<'a, Result<ReportToken, EnclaveError>> {
+        Box::pin(async move {
+            self.refresh_verified(token, UnixSeconds::now())
+                .await
+                .map(|(tok, _)| tok)
+        })
+    }
+
+    fn refresh_verified<'a>(
+        &'a self,
+        token: &'a ReportToken,
+        now: UnixSeconds,
+    ) -> BoxFuture<'a, Result<(ReportToken, ReportPayload), EnclaveError>> {
         Box::pin(async move {
             let payload = serde_json::to_vec(&RefreshRequestWire {
                 report_token: token,
@@ -269,8 +318,8 @@ impl EnclaveClient for HttpEnclave {
             }
             let resp: RefreshResponseWire =
                 serde_json::from_slice(&body).map_err(|_| EnclaveError::Malformed)?;
-            resp.report_token.verify(&self.pinned, UnixSeconds::now())?;
-            Ok(resp.report_token)
+            let verified = resp.report_token.verify(&self.pinned, now)?;
+            Ok((resp.report_token, verified))
         })
     }
 
@@ -307,16 +356,20 @@ pub(crate) async fn send_request(
         None => Full::new(Bytes::new()),
     };
     let req = builder.body(body).map_err(|_| EnclaveError::Malformed)?;
-    let resp = tokio::time::timeout(REQUEST_TIMEOUT, client.request(req))
-        .await
-        .map_err(|_| EnclaveError::Transport)?
-        .map_err(|_| EnclaveError::Transport)?;
-    let status = resp.status();
-    let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
-        .collect()
-        .await
-        .map_err(|_| EnclaveError::Malformed)?;
-    Ok((status, collected.to_bytes()))
+    tokio::time::timeout(REQUEST_TIMEOUT, async {
+        let resp = client
+            .request(req)
+            .await
+            .map_err(|_| EnclaveError::Transport)?;
+        let status = resp.status();
+        let collected = Limited::new(resp.into_body(), MAX_RESPONSE_BYTES)
+            .collect()
+            .await
+            .map_err(|_| EnclaveError::Malformed)?;
+        Ok((status, collected.to_bytes()))
+    })
+    .await
+    .map_err(|_| EnclaveError::Transport)?
 }
 
 pub(crate) fn parse_rejection(status: StatusCode, body: &[u8]) -> EnclaveError {

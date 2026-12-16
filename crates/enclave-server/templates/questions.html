@@ -9,11 +9,11 @@
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
-<body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}">
+<body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title" data-top-title>거의 다 됐어요</span></header>
-<form method="post" class="content gap-22" data-form="questions" data-view="questions" novalidate>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title" data-top-title>{% if ready %}내 결과 미리보기{% else %}거의 다 됐어요{% endif %}</span></header>
+<form method="post" class="content gap-22" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
 <div class="stack-8">
 <span class="chip chip-green">인증 완료</span>
 <h1 class="h1 h1-md">카드로 안 나가는 돈만 골라 주세요</h1>
@@ -77,8 +77,9 @@
 <div class="big"><span class="big-unit">상위</span><span class="big-num" data-preview-top></span><span class="big-pct">%</span></div>
 <progress class="meter" max="100" value="0" data-preview-meter></progress>
 <div class="meter-ends"><span>하위</span><span>상위</span></div>
+<p class="help">자산은 직접 입력한 금액 기준이에요.</p>
 <p class="help" data-preview-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
-<p class="note" data-preview-source></p>
+<div data-preview-source></div>
 </div>
 <div class="card gap-12" data-preview-checks-card hidden>
 <p class="eyebrow">내 클린 체크 결과</p>

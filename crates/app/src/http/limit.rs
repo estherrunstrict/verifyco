@@ -83,7 +83,6 @@ struct WindowMap {
     max_entries: usize,
     entries: HashMap<IpAddr, VecDeque<Instant>>,
     next_prune_at: usize,
-    full_until: Option<Instant>,
 }
 
 impl WindowMap {
@@ -98,7 +97,6 @@ impl WindowMap {
             max_entries,
             entries: HashMap::new(),
             next_prune_at: PRUNE_START.min(max_entries),
-            full_until: None,
         }
     }
 
@@ -130,26 +128,16 @@ impl WindowMap {
         if let Some(queue) = self.entries.get_mut(&ip) {
             return record_in_queue(queue, self.max, self.window, now);
         }
+        if self.max == 0 || self.max_entries == 0 {
+            return Err(ceil_secs(self.window));
+        }
         if self.entries.len() >= self.max_entries {
-            if let Some(until) = self.full_until
-                && now < until
-            {
-                let left = until.saturating_duration_since(now).min(self.window);
-                return Err(ceil_secs(left));
-            }
             self.prune(now);
             if self.entries.len() >= self.max_entries {
-                let left = self
-                    .full_until
-                    .map(|until| until.saturating_duration_since(now).min(self.window))
-                    .unwrap_or(self.window);
-                return Err(ceil_secs(left));
+                self.evict_one();
             }
         } else if self.entries.len() >= self.next_prune_at {
             self.prune(now);
-        }
-        if self.max == 0 {
-            return Err(ceil_secs(self.window));
         }
         let mut queue = VecDeque::with_capacity(1);
         queue.push_back(now);
@@ -157,9 +145,42 @@ impl WindowMap {
         Ok(())
     }
 
+    fn evict_one(&mut self) {
+        let mut victim_non_limited: Option<(IpAddr, Instant)> = None;
+        let mut victim_any: Option<(IpAddr, Instant)> = None;
+        for (&ip, queue) in &self.entries {
+            let Some(&last) = queue.back() else {
+                self.entries.remove(&ip);
+                return;
+            };
+            if queue.len() < self.max && victim_non_limited.is_none_or(|(_, best)| last < best) {
+                victim_non_limited = Some((ip, last));
+            }
+            if victim_any.is_none_or(|(_, best)| last < best) {
+                victim_any = Some((ip, last));
+            }
+        }
+        if let Some((ip, _)) = victim_non_limited.or(victim_any) {
+            self.entries.remove(&ip);
+        }
+    }
+
+    fn release(&mut self, ip: IpAddr, at: Instant) {
+        let remove = if let Some(queue) = self.entries.get_mut(&ip) {
+            if let Some(pos) = queue.iter().rposition(|&ts| ts == at) {
+                queue.remove(pos);
+            }
+            queue.is_empty()
+        } else {
+            false
+        };
+        if remove {
+            self.entries.remove(&ip);
+        }
+    }
+
     fn prune(&mut self, now: Instant) {
         let window = self.window;
-        let mut earliest_back: Option<Instant> = None;
         self.entries.retain(|_, queue| {
             while let Some(&front) = queue.front() {
                 if now.saturating_duration_since(front) >= window {
@@ -168,15 +189,7 @@ impl WindowMap {
                     break;
                 }
             }
-            if let Some(&back) = queue.back() {
-                earliest_back = Some(match earliest_back {
-                    Some(prev) => prev.min(back),
-                    None => back,
-                });
-                true
-            } else {
-                false
-            }
+            !queue.is_empty()
         });
         if self.entries.len() < PRUNE_START && self.entries.capacity() > PRUNE_START * 4 {
             self.entries.shrink_to(PRUNE_START);
@@ -187,11 +200,6 @@ impl WindowMap {
             .len()
             .saturating_mul(2)
             .clamp(prune_floor, self.max_entries);
-        self.full_until = if self.entries.len() >= self.max_entries {
-            earliest_back.and_then(|ts| ts.checked_add(window))
-        } else {
-            None
-        };
     }
 }
 
@@ -273,16 +281,32 @@ impl DailyCounter {
         }
         self.count = self.count.saturating_add(1);
     }
+
+    fn release(&mut self, permit_at: Instant, now: Instant) {
+        self.reset_if_expired(now);
+        if self.count > 0 && self.started_at.is_some_and(|started| permit_at >= started) {
+            self.count -= 1;
+            if self.count == 0 {
+                self.started_at = None;
+            }
+        }
+    }
 }
 
-struct Buckets {
-    room_creates: WindowMap,
-    enclave_sessions: WindowMap,
-    daily_enclave: DailyCounter,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnclavePermit {
+    ip: IpAddr,
+    at: Instant,
+}
+
+struct EnclaveBuckets {
+    sessions: WindowMap,
+    daily: DailyCounter,
 }
 
 pub struct RateLimiter {
-    buckets: Mutex<Buckets>,
+    room_creates: Mutex<WindowMap>,
+    enclave: Mutex<EnclaveBuckets>,
     clock: Clock,
 }
 
@@ -293,13 +317,10 @@ impl RateLimiter {
 
     pub fn with_clock(daily_cap: u64, clock: Clock) -> Self {
         Self {
-            buckets: Mutex::new(Buckets {
-                room_creates: WindowMap::new(ROOM_CREATE_LIMIT, ROOM_CREATE_WINDOW),
-                enclave_sessions: WindowMap::new(
-                    ENCLAVE_SESSION_LIMIT_PER_IP,
-                    ENCLAVE_SESSION_WINDOW,
-                ),
-                daily_enclave: DailyCounter::new(daily_cap, ENCLAVE_SESSION_WINDOW),
+            room_creates: Mutex::new(WindowMap::new(ROOM_CREATE_LIMIT, ROOM_CREATE_WINDOW)),
+            enclave: Mutex::new(EnclaveBuckets {
+                sessions: WindowMap::new(ENCLAVE_SESSION_LIMIT_PER_IP, ENCLAVE_SESSION_WINDOW),
+                daily: DailyCounter::new(daily_cap, ENCLAVE_SESSION_WINDOW),
             }),
             clock,
         }
@@ -310,9 +331,8 @@ impl RateLimiter {
     }
 
     pub fn check_room_create_at(&self, ip: IpAddr, now: Instant) -> Result<(), LimitHit> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        buckets
-            .room_creates
+        let mut room_creates = self.room_creates.lock().unwrap_or_else(|e| e.into_inner());
+        room_creates
             .check(ip, now)
             .map_err(|retry_after_secs| LimitHit {
                 kind: LimitKind::Room,
@@ -325,8 +345,8 @@ impl RateLimiter {
     }
 
     pub fn check_verified_room_cap_at(&self, now: Instant) -> Result<(), LimitHit> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(retry_after_secs) = buckets.daily_enclave.peek(now) {
+        let mut enclave = self.enclave.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(retry_after_secs) = enclave.daily.peek(now) {
             return Err(LimitHit {
                 kind: LimitKind::DailyCap,
                 retry_after_secs,
@@ -336,26 +356,45 @@ impl RateLimiter {
     }
 
     pub fn check_enclave_session(&self, ip: IpAddr) -> Result<(), LimitHit> {
-        self.check_enclave_session_at(ip, (self.clock)())
+        self.acquire_enclave_session(ip).map(|_| ())
     }
 
     pub fn check_enclave_session_at(&self, ip: IpAddr, now: Instant) -> Result<(), LimitHit> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(retry_after_secs) = buckets.daily_enclave.peek(now) {
+        self.acquire_enclave_session_at(ip, now).map(|_| ())
+    }
+
+    pub fn acquire_enclave_session(&self, ip: IpAddr) -> Result<EnclavePermit, LimitHit> {
+        self.acquire_enclave_session_at(ip, (self.clock)())
+    }
+
+    pub fn acquire_enclave_session_at(
+        &self,
+        ip: IpAddr,
+        now: Instant,
+    ) -> Result<EnclavePermit, LimitHit> {
+        let mut enclave = self.enclave.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(retry_after_secs) = enclave.daily.peek(now) {
             return Err(LimitHit {
                 kind: LimitKind::DailyCap,
                 retry_after_secs,
             });
         }
-        buckets
-            .enclave_sessions
+        enclave
+            .sessions
             .check(ip, now)
             .map_err(|retry_after_secs| LimitHit {
                 kind: LimitKind::Session,
                 retry_after_secs,
             })?;
-        buckets.daily_enclave.record(now);
-        Ok(())
+        enclave.daily.record(now);
+        Ok(EnclavePermit { ip, at: now })
+    }
+
+    pub fn release_enclave_session(&self, permit: EnclavePermit) {
+        let now = (self.clock)();
+        let mut enclave = self.enclave.lock().unwrap_or_else(|e| e.into_inner());
+        enclave.sessions.release(permit.ip, permit.at);
+        enclave.daily.release(permit.at, now);
     }
 
     pub fn peek_enclave_session(&self, ip: IpAddr) -> Option<LimitHit> {
@@ -363,15 +402,15 @@ impl RateLimiter {
     }
 
     pub fn peek_enclave_session_at(&self, ip: IpAddr, now: Instant) -> Option<LimitHit> {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(retry_after_secs) = buckets.daily_enclave.peek(now) {
+        let mut enclave = self.enclave.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(retry_after_secs) = enclave.daily.peek(now) {
             return Some(LimitHit {
                 kind: LimitKind::DailyCap,
                 retry_after_secs,
             });
         }
-        buckets
-            .enclave_sessions
+        enclave
+            .sessions
             .peek(ip, now)
             .map(|retry_after_secs| LimitHit {
                 kind: LimitKind::Session,
@@ -384,8 +423,8 @@ impl RateLimiter {
     }
 
     pub fn daily_cap_status_at(&self, now: Instant) -> DailyCapStatus {
-        let mut buckets = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        buckets.daily_enclave.status(now)
+        let mut enclave = self.enclave.lock().unwrap_or_else(|e| e.into_inner());
+        enclave.daily.status(now)
     }
 }
 
@@ -496,34 +535,35 @@ mod tests {
     }
 
     #[test]
-    fn window_map_caps_entries_and_keeps_enforcing_existing_ips() {
+    fn window_map_caps_entries_by_evicting_oldest_without_global_lockout() {
         let window = Duration::from_secs(60);
         let mut map = WindowMap::with_max_entries(2, window, 3);
         let start = Instant::now();
 
         assert_eq!(map.check(ip(1), start), Ok(()));
         assert_eq!(map.check(ip(2), start + Duration::from_secs(10)), Ok(()));
+        assert_eq!(map.check(ip(2), start + Duration::from_secs(15)), Ok(()));
+        assert_eq!(
+            map.check(ip(2), start + Duration::from_secs(16)),
+            Err(54),
+            "ip(2) is actively rate-limited"
+        );
         assert_eq!(map.check(ip(3), start + Duration::from_secs(20)), Ok(()));
         assert_eq!(map.entries.len(), 3);
 
-        let rejected = map
-            .check(ip(4), start + Duration::from_secs(25))
-            .unwrap_err();
-        assert_eq!(rejected, 35);
+        assert_eq!(
+            map.check(ip(4), start + Duration::from_secs(25)),
+            Ok(()),
+            "new visitor must not face a global lockout"
+        );
         assert_eq!(map.entries.len(), 3);
+        assert!(!map.entries.contains_key(&ip(1)));
+        assert!(map.check(ip(2), start + Duration::from_secs(26)).is_err());
 
-        let second_rejected = map
-            .check(ip(5), start + Duration::from_secs(30))
-            .unwrap_err();
-        assert_eq!(second_rejected, 30);
+        assert_eq!(map.check(ip(5), start + Duration::from_secs(30)), Ok(()));
         assert_eq!(map.entries.len(), 3);
-
-        assert_eq!(map.check(ip(1), start + Duration::from_secs(30)), Ok(()));
-        let tracked_hit = map
-            .check(ip(1), start + Duration::from_secs(31))
-            .unwrap_err();
-        assert_eq!(tracked_hit, 29);
-        assert_eq!(map.entries.len(), 3);
+        assert!(!map.entries.contains_key(&ip(3)));
+        assert!(map.check(ip(2), start + Duration::from_secs(31)).is_err());
     }
 
     #[test]
@@ -534,14 +574,13 @@ mod tests {
 
         assert_eq!(map.check(ip(1), start), Ok(()));
         assert_eq!(map.check(ip(2), start + Duration::from_secs(10)), Ok(()));
-        assert!(map.check(ip(3), start + Duration::from_secs(20)).is_err());
-
-        assert_eq!(map.check(ip(3), start + Duration::from_secs(60)), Ok(()));
+        assert_eq!(map.check(ip(3), start + Duration::from_secs(20)), Ok(()));
         assert_eq!(map.entries.len(), 2);
-        assert!(map.check(ip(4), start + Duration::from_secs(65)).is_err());
+        assert!(!map.entries.contains_key(&ip(1)));
 
         assert_eq!(map.check(ip(4), start + Duration::from_secs(70)), Ok(()));
         assert_eq!(map.entries.len(), 2);
+        assert!(!map.entries.contains_key(&ip(2)));
     }
 
     #[test]

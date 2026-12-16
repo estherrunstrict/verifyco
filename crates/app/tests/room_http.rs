@@ -13,7 +13,6 @@ use enclave::{
 use engine::PercentileTable;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -85,41 +84,12 @@ struct Server {
     pool: PgPool,
 }
 
-async fn serve() -> Server {
-    serve_as(false).await
-}
-
-/// `with_peer` serves as `verify serve` does, passing each connection's address to handlers.
-async fn serve_as(with_peer: bool) -> Server {
-    serve_table(with_peer, table()).await
-}
-
-async fn serve_table(with_peer: bool, table: PercentileTable) -> Server {
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&url)
-        .await
-        .unwrap();
-    verify::migrate(&pool).await.unwrap();
-    serve_on(pool, with_peer, table).await
-}
-
-/// Serves over `pool`. A test that runs `RoomStore::expire_due` passes the database
-/// `#[sqlx::test]` made for it, because that sweep expires every due room in the database,
-/// including rooms other tests are still asserting on.
-async fn serve_on(pool: PgPool, with_peer: bool, table: PercentileTable) -> Server {
+async fn serve_on(pool: PgPool, table: PercentileTable) -> Server {
     capture_logs();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let app = verify::http::app(pool.clone(), table);
-    if with_peer {
-        let app = app.into_make_service_with_connect_info::<std::net::SocketAddr>();
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    } else {
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    }
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Server { addr, pool }
 }
 
@@ -281,9 +251,9 @@ async fn stored_rows(pool: &PgPool, id: Uuid) -> String {
     all
 }
 
-#[tokio::test]
-async fn pages_and_assets_answer() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn pages_and_assets_answer(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let start = s.get("/").await;
     assert_eq!(start.status, 200);
     assert_eq!(start.page(), "start");
@@ -321,9 +291,9 @@ async fn pages_and_assets_answer() {
     );
 }
 
-#[tokio::test]
-async fn a_room_runs_from_start_to_report() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_room_runs_from_start_to_report(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let room = s.create().await;
     let (a, b, key) = (&room.a, &room.b, &room.key);
 
@@ -458,12 +428,12 @@ async fn a_room_runs_from_start_to_report() {
 
 /// With the table built from published KOSIS figures, the private page names no sex or age and
 /// shows a 5-point step, and the shared report names the householder age band, not 부부.
-#[tokio::test]
-async fn a_published_table_words_both_pages_as_estimates() {
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_published_table_words_both_pages_as_estimates(pool: PgPool) {
     let published = table_at("tables/kosis-2026.json");
     let expected_a: engine::PartnerInput = serde_json::from_value(input("a")).unwrap();
     let expected_a = engine::private_result(&expected_a, &published).unwrap();
-    let s = serve_table(false, published).await;
+    let s = serve_on(pool, published).await;
     let room = s.create().await;
     let (a, b, key) = (&room.a, &room.b, &room.key);
 
@@ -528,7 +498,7 @@ async fn a_published_table_words_both_pages_as_estimates() {
 
 #[sqlx::test(migrator = "verify::MIGRATOR")]
 async fn an_expired_room_says_it_has_ended(pool: PgPool) {
-    let s = serve_on(pool, false, table()).await;
+    let s = serve_on(pool, table()).await;
     let overdue = s.create().await;
     assert_eq!(
         s.submit(&overdue.a, &overdue.key, input("a")).await.status,
@@ -586,9 +556,9 @@ async fn an_expired_room_says_it_has_ended(pool: PgPool) {
 
 /// A sweep in another request can hold the room's row lock when partner B opens the page. The
 /// page waits for it, so the input is gone when the page says so, even if that sweep rolls back.
-#[tokio::test]
-async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn the_ended_page_waits_for_a_sweep_that_holds_the_room(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let room = s.create().await;
     assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
     sqlx::query("UPDATE rooms SET created_at = now() - interval '8 days' WHERE id = $1")
@@ -631,9 +601,9 @@ async fn the_ended_page_waits_for_a_sweep_that_holds_the_room() {
     assert_eq!(sealed_rows(&s.pool, room.id).await, 0);
 }
 
-#[tokio::test]
-async fn the_key_never_reaches_a_log_line_or_a_stored_row() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn the_key_never_reaches_a_log_line_or_a_stored_row(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let room = s.create().await;
     s.get(&format!("/r/{}", room.b)).await;
     assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
@@ -661,9 +631,9 @@ async fn the_key_never_reaches_a_log_line_or_a_stored_row() {
 }
 
 /// Two submits by the same partner at once: only one response carries the percentile.
-#[tokio::test]
-async fn a_double_submit_shows_the_percentile_once() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_double_submit_shows_the_percentile_once(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     for _ in 0..5 {
         let room = s.create().await;
         let (first, second) = tokio::join!(
@@ -733,9 +703,9 @@ async fn interest_rows(pool: &PgPool, id: Uuid) -> i64 {
         .unwrap()
 }
 
-#[tokio::test]
-async fn the_clean_pass_button_keeps_one_row_per_room() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn the_clean_pass_button_keeps_one_row_per_room(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let room = s.create().await;
     let interest = |token: &str| format!("/api/r/{token}/interest");
     let early = s.send("POST", &interest(&room.a), None).await;
@@ -828,9 +798,9 @@ async fn open_with_headers(s: &Server, headers_a: &str, headers_b: &str) -> Room
     room
 }
 
-#[tokio::test]
-async fn one_browser_submitting_both_seats_is_marked() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn one_browser_submitting_both_seats_is_marked(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let page = s.get("/").await;
     let set = page.header("set-cookie").unwrap();
     assert!(set.starts_with("vc_client="), "{set}");
@@ -871,16 +841,8 @@ async fn one_browser_submitting_both_seats_is_marked() {
 
 /// Behind a local proxy, one address and user agent counts as one client even when the cookies
 /// differ, and another address does not.
-#[tokio::test]
-async fn one_address_and_browser_behind_the_proxy_is_marked() {
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&url)
-        .await
-        .unwrap();
-    verify::migrate(&pool).await.unwrap();
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn one_address_and_browser_behind_the_proxy_is_marked(pool: PgPool) {
     capture_logs();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -933,9 +895,9 @@ async fn one_address_and_browser_behind_the_proxy_is_marked() {
 }
 
 /// The first submit's marks go with the sealed input when the room expires.
-#[tokio::test]
-async fn no_mark_outlives_an_expired_room() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn no_mark_outlives_an_expired_room(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
     let room = s.create().await;
     let body = json!({ "key": room.key, "level": "SELF_TYPED", "input": input("a") });
     let reply = s
@@ -972,9 +934,11 @@ async fn no_mark_outlives_an_expired_room() {
     assert_eq!(marks, 0);
 }
 
-#[tokio::test]
-async fn verified_room_create_requires_enclave_and_self_typed_report_api_serves_opened_report() {
-    let s = serve().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn verified_room_create_requires_enclave_and_self_typed_report_api_serves_opened_report(
+    pool: PgPool,
+) {
+    let s = serve_on(pool, table()).await;
     let no_enclave = s
         .send("POST", "/api/rooms", Some(&json!({ "level": "VERIFIED" })))
         .await;
@@ -1003,6 +967,7 @@ struct StubEnclave {
     table: PercentileTable,
     last_return_url: Mutex<Option<String>>,
     last_approvals: Mutex<Option<u8>>,
+    last_spec: Mutex<Option<SessionSpec>>,
 }
 
 impl StubEnclave {
@@ -1015,6 +980,7 @@ impl StubEnclave {
             table: table(),
             last_return_url: Mutex::new(None),
             last_approvals: Mutex::new(None),
+            last_spec: Mutex::new(None),
         }
     }
 
@@ -1110,6 +1076,7 @@ impl EnclaveClient for StubEnclave {
     ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
         *self.last_return_url.lock().unwrap() = Some(return_url.to_owned());
         *self.last_approvals.lock().unwrap() = Some(approvals_per_person);
+        *self.last_spec.lock().unwrap() = Some(spec.clone());
         self.create_session(spec)
     }
 
@@ -2398,4 +2365,119 @@ async fn reverify_error_return_at_attempt_limit_links_back_to_notice(pool: PgPoo
     assert!(!ret.body.contains("다시 시도하기"));
     assert!(ret.body.contains(&format!(r#"data-go="/r/{}""#, room.a)));
     assert!(ret.body.contains("안내 화면으로 돌아가기"));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn auth_start_pins_room_anchor_and_verified_partner_b_waits_for_a_before_consent(
+    pool: PgPool,
+) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool.clone(), enclave.clone(), checks, 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-anchor-and-join").await;
+
+    let join_before_a = s.get(&format!("/r/{}", room.b)).await;
+    assert_eq!((join_before_a.status, join_before_a.page()), (200, "join"));
+    assert!(
+        !join_before_a
+            .body
+            .contains(&format!("/r/{}/consent", room.b))
+    );
+    assert!(
+        join_before_a
+            .body
+            .contains("초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요")
+    );
+
+    let report_before_a = s.get(&format!("/r/{}/report", room.b)).await;
+    assert_eq!(
+        (report_before_a.status, report_before_a.page()),
+        (200, "waiting")
+    );
+    assert!(
+        !report_before_a
+            .body
+            .contains(&format!("/r/{}/consent", room.b))
+    );
+    assert!(
+        report_before_a
+            .body
+            .contains("초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요")
+    );
+
+    let paid_at: OffsetDateTime = sqlx::query_scalar("SELECT paid_at FROM rooms WHERE id = $1")
+        .bind(room.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let started = s
+        .send(
+            "POST",
+            &format!("/api/r/{}/auth/start", room.a),
+            Some(&json!({ "consented": true })),
+        )
+        .await;
+    assert_eq!(started.status, 200);
+    let spec = enclave.last_spec.lock().unwrap().clone().expect("spec");
+    assert_eq!(
+        spec.room_anchor_at,
+        Some(UnixSeconds(paid_at.unix_timestamp()))
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn held_notice_actions_start_disabled_without_needs_key(pool: PgPool) {
+    let enclave = Arc::new(StubEnclave::new());
+    let checks: BTreeSet<CheckKind> = CheckKind::ALL.into_iter().collect();
+    let s = serve_verified(pool, enclave.clone(), checks.clone(), 9_900, 2).await;
+    let room = create_paid_verified_room(&s, 9_900, "pk-notice-btn").await;
+
+    let years = vec![
+        engine::YearFigures::new(2023, 42_000_000, 18_000_000).unwrap(),
+        engine::YearFigures::new(2024, 44_000_000, 18_500_000).unwrap(),
+        engine::YearFigures::new(2025, 46_000_000, 19_000_000).unwrap(),
+    ];
+    let tok_a = enclave.mint_custom_token(
+        room.id,
+        enclave::Partner::A,
+        checks.clone(),
+        years,
+        engine::Arrears {
+            national_tax: engine::Check::Found,
+            local_tax: engine::Check::Clear,
+            health_insurance: engine::Check::Clear,
+        },
+        enclave::DisclosureChoice::Hold,
+    );
+    let tok_b = enclave.mint_partner_token(room.id, enclave::Partner::B, checks);
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.a),
+            Some(&json!({ "key": room.key, "partner_token": tok_a.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        s.send(
+            "POST",
+            &format!("/api/r/{}/submit", room.b),
+            Some(&json!({ "key": room.key, "partner_token": tok_b.as_str() }))
+        )
+        .await
+        .status,
+        200
+    );
+
+    let notice = s.get(&format!("/r/{}", room.a)).await;
+    assert_eq!((notice.status, notice.page()), (200, "notice"));
+    assert!(notice.body.contains(r#"data-action="keep-hold" disabled>"#));
+    assert!(notice.body.contains(r#"data-action="disclose" disabled>"#));
+    assert!(
+        !notice
+            .body
+            .contains(r#"data-action="disclose" data-needs-key"#)
+    );
 }

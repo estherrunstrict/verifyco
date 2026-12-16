@@ -2,7 +2,7 @@
 //! partner's interest in the verified Clean Pass. Neither stores anything about a person.
 
 use std::convert::Infallible;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -17,16 +17,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::rooms::{ParticipantToken, RoomId, RoomKey, RoomStatus, SubmitOutcome};
+use crate::rooms::{ParticipantToken, RoomId, RoomKey, RoomStatus};
 
 /// A random id for the browser, so a second submit from the same browser can be recognised.
 const COOKIE: &str = "vc_client";
 const COOKIE_BYTES: usize = 16;
 /// A little longer than a room stays open.
 const COOKIE_MAX_AGE_SECS: u32 = 8 * 24 * 60 * 60;
-
-/// The cookie mark and the network mark, as stored on the sealed input.
-type StoredMarks = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 pub fn routes(pool: PgPool) -> Router {
     Router::new()
@@ -155,7 +152,11 @@ pub struct ClientAddr(pub Option<IpAddr>);
 
 impl ClientAddr {
     pub fn bucket_ip(self) -> IpAddr {
-        self.0.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        match self.0.map(canonical_ip) {
+            Some(IpAddr::V4(v4)) => IpAddr::V4(v4),
+            Some(IpAddr::V6(v6)) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & (u128::MAX << 64))),
+            None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        }
     }
 }
 
@@ -222,16 +223,26 @@ pub fn client_ip(
     if !trusted.contains(peer) {
         return Some(peer);
     }
-    let forwarded = headers
+    for hop in headers
         .get_all("x-forwarded-for")
         .iter()
-        .flat_map(|v| v.as_bytes().split(|&b| b == b','))
+        .rev()
+        .flat_map(|v| v.as_bytes().split(|&b| b == b',').rev())
         .map(<[u8]>::trim_ascii)
-        .rfind(|s| !s.is_empty())
-        .and_then(|s| std::str::from_utf8(s).ok())
-        .and_then(|s| s.parse::<IpAddr>().ok())
-        .map(canonical_ip);
-    Some(forwarded.unwrap_or(peer))
+        .filter(|s| !s.is_empty())
+    {
+        let Ok(text) = std::str::from_utf8(hop) else {
+            return Some(peer);
+        };
+        let Ok(ip) = text.parse::<IpAddr>() else {
+            return Some(peer);
+        };
+        let ip = canonical_ip(ip);
+        if !trusted.contains(ip) {
+            return Some(ip);
+        }
+    }
+    Some(peer)
 }
 
 fn client_cookie(headers: &HeaderMap) -> Option<String> {
@@ -253,23 +264,39 @@ fn client_cookie(headers: &HeaderMap) -> Option<String> {
 
 /// Gives a browser a client cookie with the first page it loads, and renews it with every page
 /// after that, so it lasts 8 days past the browser's last visit.
-pub async fn client_cookie_layer(request: Request, next: Next) -> Response {
-    let wants = request.method() == Method::GET;
-    let known = client_cookie(request.headers());
+pub async fn client_cookie_layer(
+    State(hsts): State<bool>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    let wants = request.method() == Method::GET
+        && !path.starts_with("/api/")
+        && !path.starts_with("/static/");
+    let known = if wants {
+        client_cookie(request.headers())
+    } else {
+        None
+    };
     let mut response = next.run(request).await;
+    if !wants {
+        return response;
+    }
     let is_page = response
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/html"));
-    if wants && is_page {
+    if is_page {
         let id = known.unwrap_or_else(|| {
             let mut id = [0u8; COOKIE_BYTES];
             rand::fill(&mut id);
             id.iter().map(|b| format!("{b:02x}")).collect()
         });
-        let cookie =
-            format!("{COOKIE}={id}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; SameSite=Lax");
+        let secure = if hsts { "; Secure" } else { "" };
+        let cookie = format!(
+            "{COOKIE}={id}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; SameSite=Lax{secure}"
+        );
         if let Ok(value) = HeaderValue::from_str(&cookie) {
             response.headers_mut().append(header::SET_COOKIE, value);
         }
@@ -287,15 +314,11 @@ pub struct Marks {
 
 impl Marks {
     pub fn of(client: &Client, room: RoomId, key: &RoomKey) -> Self {
+        let key_hex = key.to_hex();
+        let room_id = room.0.to_string();
         let mark = |kind: &str, value: &str| -> [u8; 32] {
             let mut h = Sha256::new();
-            for part in [
-                "verifyco-client-v1",
-                &key.to_hex(),
-                &room.0.to_string(),
-                kind,
-                value,
-            ] {
+            for part in ["verifyco-client-v1", &key_hex, &room_id, kind, value] {
                 h.update((part.len() as u64).to_be_bytes());
                 h.update(part.as_bytes());
             }
@@ -307,11 +330,18 @@ impl Marks {
         }
     }
 
-    fn from_stored(cookie: Option<Vec<u8>>, net: Option<Vec<u8>>) -> Self {
+    pub(crate) fn from_stored(cookie: Option<Vec<u8>>, net: Option<Vec<u8>>) -> Self {
         Self {
             cookie: cookie.and_then(|c| c.try_into().ok()),
             net: net.and_then(|n| n.try_into().ok()),
         }
+    }
+
+    pub(crate) fn as_slices(&self) -> (Option<&[u8]>, Option<&[u8]>) {
+        (
+            self.cookie.as_ref().map(|m| &m[..]),
+            self.net.as_ref().map(|m| &m[..]),
+        )
     }
 }
 
@@ -328,75 +358,6 @@ pub fn same_client(first: &Marks, second: &Marks) -> Option<bool> {
         }
     }
     compared.then_some(false)
-}
-
-/// Wraps one submit. It reads the waiting submit's marks before the submit can delete them, and
-/// records this submit's marks or the comparison after it succeeds. A failure here is logged and
-/// never fails the submit: the funnel then counts the room as unknown.
-pub struct SubmitProbe {
-    room: RoomId,
-    marks: Marks,
-    waiting: Option<Marks>,
-}
-
-impl SubmitProbe {
-    pub async fn before(pool: &PgPool, room: RoomId, key: &RoomKey, client: &Client) -> Self {
-        let waiting: Result<Option<StoredMarks>, _> = sqlx::query_as(
-            "SELECT client_cookie_mark, client_net_mark FROM sealed_inputs WHERE room_id = $1",
-        )
-        .bind(room.0)
-        .fetch_optional(pool)
-        .await;
-        let waiting = match waiting {
-            Ok(row) => row.map(|(cookie, net)| Marks::from_stored(cookie, net)),
-            Err(err) => {
-                tracing::error!(error = %err, "reading client marks failed");
-                None
-            }
-        };
-        Self {
-            room,
-            marks: Marks::of(client, room, key),
-            waiting,
-        }
-    }
-
-    pub async fn after(self, pool: &PgPool, outcome: SubmitOutcome) {
-        let result = match (outcome.from, outcome.to) {
-            (RoomStatus::Created, RoomStatus::WaitingForPartner) => {
-                sqlx::query(
-                    "UPDATE sealed_inputs SET client_cookie_mark = $2, client_net_mark = $3
-                     WHERE room_id = $1",
-                )
-                .bind(self.room.0)
-                .bind(self.marks.cookie.as_ref().map(|m| &m[..]))
-                .bind(self.marks.net.as_ref().map(|m| &m[..]))
-                .execute(pool)
-                .await
-            }
-            (_, RoomStatus::Opened) => {
-                let Some(same) = self
-                    .waiting
-                    .as_ref()
-                    .and_then(|w| same_client(w, &self.marks))
-                else {
-                    return;
-                };
-                sqlx::query(
-                    "UPDATE room_events SET same_client = $2
-                     WHERE room_id = $1 AND event = 'SECOND_SUBMITTED'",
-                )
-                .bind(self.room.0)
-                .bind(same)
-                .execute(pool)
-                .await
-            }
-            _ => return,
-        };
-        if let Err(err) = result {
-            tracing::error!(error = %err, "recording client marks failed");
-        }
-    }
 }
 
 fn api_error(status: StatusCode, code: &'static str) -> Response {
@@ -511,6 +472,42 @@ mod tests {
             Some(local)
         );
         assert_eq!(client_ip(Some(local), &bad_tail, &trusted), Some(local));
+    }
+
+    #[test]
+    fn client_ip_walks_multiple_trusted_hops_right_to_left_and_ignores_spoofed_left_ips() {
+        let trusted = TrustedProxies::parse("127.0.0.1/32, 10.0.0.0/8, fd00::/8").unwrap();
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+        let multi_hop = headers(&[("x-forwarded-for", "192.0.2.99, 198.51.100.7, 10.2.3.4")]);
+        assert_eq!(
+            client_ip(Some(peer), &multi_hop, &trusted),
+            Some("198.51.100.7".parse().unwrap())
+        );
+
+        let multi_header = headers(&[
+            ("x-forwarded-for", "192.0.2.99, 203.0.113.45"),
+            ("x-forwarded-for", "fd00::12, 10.1.1.1"),
+        ]);
+        assert_eq!(
+            client_ip(Some(peer), &multi_header, &trusted),
+            Some("203.0.113.45".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn bucket_ip_masks_ipv6_to_64_and_canonicalizes_v4_mapped() {
+        let a = ClientAddr(Some("2001:db8:abcd:12::1".parse().unwrap())).bucket_ip();
+        let b = ClientAddr(Some("2001:db8:abcd:12:ffff:ffff:ffff:9".parse().unwrap())).bucket_ip();
+        let c = ClientAddr(Some("2001:db8:abcd:13::1".parse().unwrap())).bucket_ip();
+        assert_eq!(a, "2001:db8:abcd:12::".parse::<IpAddr>().unwrap());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+
+        let mapped: IpAddr = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407));
+        assert_eq!(
+            ClientAddr(Some(mapped)).bucket_ip(),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
     }
 
     #[test]

@@ -465,11 +465,6 @@ struct BaseCountsRow {
     verified_late: i64,
     verified_expired: i64,
     verified_pending: i64,
-}
-
-#[derive(FromRow)]
-struct PaymentCountsRow {
-    paid_verified: i64,
     refunded: i64,
 }
 
@@ -516,21 +511,30 @@ pub async fn load(
              count(*) FILTER (WHERE is_verified_paid AND is_opened)::bigint AS verified_opened_within_ttl,
              count(*) FILTER (WHERE is_verified_paid AND is_late)::bigint AS verified_late,
              count(*) FILTER (WHERE is_verified_paid AND is_expired)::bigint AS verified_expired,
-             count(*) FILTER (WHERE is_verified_paid AND is_pending)::bigint AS verified_pending
+             count(*) FILTER (WHERE is_verified_paid AND is_pending)::bigint AS verified_pending,
+             count(*) FILTER (WHERE is_refunded)::bigint AS refunded
          FROM (
              SELECT
                  (r.base_level = 'SELF_TYPED') AS is_free,
                  (r.base_level = 'VERIFIED' AND (pe.room_id IS NOT NULL OR p_conf.room_id IS NOT NULL)) AS is_verified_paid,
+                 (r.base_level = 'VERIFIED' AND (
+                     re.room_id IS NOT NULL
+                     OR (pe.room_id IS NOT NULL AND p_conf.room_id IS NULL AND EXISTS (
+                         SELECT 1 FROM payments p_ref
+                         WHERE p_ref.room_id = r.id AND p_ref.status = 'REFUNDED'
+                     ))
+                 )) AS is_refunded,
                  s.same_client,
                  (i.room_id IS NOT NULL) AS has_interest,
-                 (s.created_at IS NOT NULL AND (s.created_at - r.created_at) < interval '7 days') AS is_opened,
-                 (s.created_at IS NOT NULL AND (s.created_at - r.created_at) >= interval '7 days') AS is_late,
-                 (s.created_at IS NULL AND (x.room_id IS NOT NULL OR ($3 - r.created_at) >= interval '7 days')) AS is_expired,
-                 (s.created_at IS NULL AND x.room_id IS NULL AND ($3 - r.created_at) < interval '7 days') AS is_pending
+                 (s.created_at IS NOT NULL AND (s.created_at - coalesce(pe.created_at, r.created_at)) < interval '7 days') AS is_opened,
+                 (s.created_at IS NOT NULL AND (s.created_at - coalesce(pe.created_at, r.created_at)) >= interval '7 days') AS is_late,
+                 (s.created_at IS NULL AND (x.room_id IS NOT NULL OR ($3 - coalesce(pe.created_at, r.created_at)) >= interval '7 days')) AS is_expired,
+                 (s.created_at IS NULL AND x.room_id IS NULL AND ($3 - coalesce(pe.created_at, r.created_at)) < interval '7 days') AS is_pending
              FROM rooms r
              LEFT JOIN room_events s ON s.room_id = r.id AND s.event = 'SECOND_SUBMITTED'
              LEFT JOIN room_events x ON x.room_id = r.id AND x.event = 'TTL_EXPIRED'
              LEFT JOIN room_events pe ON pe.room_id = r.id AND pe.event = 'PAYMENT_CONFIRMED'
+             LEFT JOIN room_events re ON re.room_id = r.id AND re.event = 'REFUNDED'
              LEFT JOIN payments p_conf ON p_conf.room_id = r.id AND p_conf.status = 'CONFIRMED'
              LEFT JOIN interest i ON i.room_id = r.id
              WHERE r.created_at >= coalesce($1, '-infinity'::timestamptz)
@@ -571,7 +575,7 @@ pub async fn load(
                SELECT 1 FROM room_events e
                WHERE e.room_id = r.id AND e.event IN ('SECOND_SUBMITTED', 'TTL_EXPIRED')
            )
-         ORDER BY (r.created_at + interval '7 days') - $3 ASC, r.id ASC
+         ORDER BY r.created_at ASC, r.id ASC
          LIMIT $4",
     )
     .bind(since)
@@ -579,29 +583,6 @@ pub async fn load(
     .bind(now)
     .bind(PENDING_LISTED as i64)
     .fetch_all(pool);
-
-    let pay_fut = sqlx::query_as::<_, PaymentCountsRow>(
-        "SELECT
-             count(*) FILTER (WHERE pe.room_id IS NOT NULL OR p_conf.room_id IS NOT NULL)::bigint AS paid_verified,
-             count(*) FILTER (
-                 WHERE re.room_id IS NOT NULL
-                    OR (pe.room_id IS NOT NULL AND p_ref.room_id IS NOT NULL AND p_conf.room_id IS NULL)
-             )::bigint AS refunded
-         FROM rooms r
-         LEFT JOIN room_events pe ON pe.room_id = r.id AND pe.event = 'PAYMENT_CONFIRMED'
-         LEFT JOIN room_events re ON re.room_id = r.id AND re.event = 'REFUNDED'
-         LEFT JOIN payments p_conf ON p_conf.room_id = r.id AND p_conf.status = 'CONFIRMED'
-         LEFT JOIN (
-             SELECT DISTINCT room_id FROM payments
-             WHERE status = 'REFUNDED'
-         ) p_ref ON p_ref.room_id = r.id
-         WHERE r.base_level = 'VERIFIED'
-           AND r.created_at >= coalesce($1, '-infinity'::timestamptz)
-           AND r.created_at < coalesce($2, 'infinity'::timestamptz)",
-    )
-    .bind(since)
-    .bind(until)
-    .fetch_one(pool);
 
     let event_counts_fut = sqlx::query_as::<_, VerifiedEventCountsRow>(
         "SELECT
@@ -710,7 +691,6 @@ pub async fn load(
         base,
         median_hours,
         pending_rows,
-        pay,
         event_counts,
         auth_a,
         auth_b,
@@ -720,7 +700,6 @@ pub async fn load(
         base_fut,
         median_fut,
         pending_fut,
-        pay_fut,
         event_counts_fut,
         auth_a_fut,
         auth_b_fut,
@@ -759,8 +738,8 @@ pub async fn load(
             pending: base.verified_pending as u64,
         },
         phase1: VerifiedStats {
-            paid_verified: pay.paid_verified as u64,
-            refunded: pay.refunded as u64,
+            paid_verified: base.verified_created as u64,
+            refunded: base.refunded as u64,
             auth_started: (auth_a.started + auth_b.started) as u64,
             auth_completed: (auth_a.completed + auth_b.completed) as u64,
             auth_failed: AuthFailCounts {

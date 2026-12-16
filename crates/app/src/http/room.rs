@@ -24,7 +24,8 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use crate::config::{
-    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_VERIFIED_PRICE_WON,
+    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_RESULT_RETENTION_DAYS,
+    DEFAULT_VERIFIED_PRICE_WON,
 };
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::{Client, ClientAddr, Marks};
@@ -54,6 +55,7 @@ pub struct RoomsOptions {
     pub verified_checks: BTreeSet<CheckKind>,
     pub verified_price_won: i64,
     pub approvals_per_person: u8,
+    pub result_retention_days: u32,
     pub rate_limiter: Arc<RateLimiter>,
 }
 
@@ -67,6 +69,7 @@ pub struct Rooms {
     verified_checks: Arc<BTreeSet<CheckKind>>,
     verified_price_won: i64,
     approvals_per_person: u8,
+    result_retention_days: u32,
     rate_limiter: Arc<RateLimiter>,
 }
 
@@ -91,6 +94,7 @@ impl Rooms {
                 verified_checks,
                 verified_price_won: DEFAULT_VERIFIED_PRICE_WON,
                 approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
+                result_retention_days: DEFAULT_RESULT_RETENTION_DAYS,
                 rate_limiter: Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
             },
         )
@@ -110,6 +114,7 @@ impl Rooms {
             verified_checks: Arc::new(options.verified_checks),
             verified_price_won: options.verified_price_won,
             approvals_per_person: options.approvals_per_person,
+            result_retention_days: options.result_retention_days,
             rate_limiter: options.rate_limiter,
         }
     }
@@ -118,6 +123,9 @@ impl Rooms {
 pub fn routes(rooms: Rooms) -> Router {
     Router::new()
         .route("/", get(start))
+        .route("/privacy", get(privacy_page))
+        .route("/terms", get(terms_page))
+        .route("/refund", get(refund_page))
         .route("/limited", get(limited_page))
         .route("/static/room.js", get(script))
         .route("/static/room.css", get(style))
@@ -375,6 +383,20 @@ impl Rooms {
 }
 
 // ---- pages ----
+
+#[derive(Template)]
+#[template(path = "privacy.html")]
+struct PrivacyPage {
+    result_retention_days: u32,
+}
+
+#[derive(Template)]
+#[template(path = "terms.html")]
+struct TermsPage;
+
+#[derive(Template)]
+#[template(path = "refund.html")]
+struct RefundPage;
 
 #[derive(Template)]
 #[template(path = "start.html")]
@@ -811,6 +833,23 @@ fn format_count(count: u64) -> String {
 #[derive(Deserialize)]
 struct LimitedQuery {
     kind: Option<String>,
+}
+
+async fn privacy_page(State(rooms): State<Rooms>) -> Response {
+    render(
+        PrivacyPage {
+            result_retention_days: rooms.result_retention_days,
+        },
+        StatusCode::OK,
+    )
+}
+
+async fn terms_page() -> Response {
+    render(TermsPage, StatusCode::OK)
+}
+
+async fn refund_page() -> Response {
+    render(RefundPage, StatusCode::OK)
 }
 
 async fn limited_page(Query(query): Query<LimitedQuery>) -> Response {

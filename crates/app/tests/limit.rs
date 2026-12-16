@@ -205,6 +205,7 @@ impl Server {
                 approvals_per_person: 2,
                 trusted_proxies,
                 enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+                result_retention_days: verify::config::DEFAULT_RESULT_RETENTION_DAYS,
                 rate_limiter: Some(rate_limiter),
             },
         )

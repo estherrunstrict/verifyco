@@ -82,9 +82,34 @@
   let authInFlight = false;
   let pendingRetry = null;
 
+  const COOKIE_ACK_KEY = "verify:cookie_notice_ack";
+
+  function initCookieNotice() {
+    const notice = one("[data-cookie-notice]");
+    if (!notice) return;
+    let acked = false;
+    try {
+      acked = localStorage.getItem(COOKIE_ACK_KEY) === "1";
+    } catch {
+      acked = false;
+    }
+    notice.hidden = acked;
+  }
+
+  function ackCookieNotice() {
+    const notice = one("[data-cookie-notice]");
+    if (notice) notice.hidden = true;
+    try {
+      localStorage.setItem(COOKIE_ACK_KEY, "1");
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+  }
+
   function init() {
     authInFlight = false;
     pendingRetry = null;
+    initCookieNotice();
     restoreFragment();
     if (page() === "checkout") {
       saveFragment();
@@ -955,6 +980,7 @@
     else if (target.dataset.action === "refresh-report") refreshReport(target);
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);
+    else if (target.dataset.action === "ack-cookie") ackCookieNotice();
     else if (target.dataset.copy) copy(target.dataset.copy);
     else if (target.dataset.go) go(target.dataset.go);
     else if (target.hasAttribute("data-keep-hash")) {

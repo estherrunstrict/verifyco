@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}이용약관 · Verify.co{% endblock %}
+{% block body %}data-page="legal"{% endblock %}
+{% block main %}
+<header class="top"><a href="/" class="brand brand-link">Verify<span class="brand-co">.co</span></a><span class="top-title">이용약관</span></header>
+<div class="content gap-18 legal-doc">
+<div class="stack-8">
+<span class="chip chip-indigo">서비스 이용 기준</span>
+<h1 class="h1 h1-md">이용약관</h1>
+<p class="sub">Verify.co 이용 시 적용되는 기본 원칙과 책임 범위를 안내해요.</p>
+</div>
+
+<section class="card gap-10">
+<h2 class="h2">1. 서비스 내용</h2>
+<p class="body-copy">Verify.co는 두 사람이 각자의 경제 지표를 비공개로 입력하거나 공공기관 간편인증으로 확인한 뒤, 합산 구간과 공공기록 체납 여부를 함께 확인하는 참고용 리포트 서비스를 제공해요.</p>
+<ul class="legal-list">
+<li><strong>직접 입력 리포트(무료):</strong> 두 사람이 직접 입력한 값으로 합산 구간을 계산해요.</li>
+<li><strong>간편인증 리포트(유료):</strong> 최근 3개 귀속연도의 소득금액증명·연말정산 카드 및 현금영수증 합계·건강보험료 납부내역과 공공기록 체납 여부(국세·지방세·건강보험료 체납)를 확인해 합산 구간을 계산해요. 신용평가사 정보는 조회하지 않아요.</li>
+</ul>
+</section>
+
+<section class="card gap-10">
+<h2 class="h2">2. 동일 단계 참여 및 비공개 원칙</h2>
+<ul class="legal-list">
+<li>두 사람은 반드시 같은 단계(무료 직접 입력 또는 유료 간편인증과 동일한 공공기록 확인 항목)로 참여해야 리포트가 열려요.</li>
+<li>합산 리포트에는 개별 금액이나 상대방의 개인 백분위가 표시되지 않아요.</li>
+<li>간편인증 리포트의 순자산 구간은 직접 입력한 순자산을 기준으로 계산되며, 공표 통계 기반 추정치가 포함될 수 있어요.</li>
+</ul>
+</section>
+
+<section class="card gap-10">
+<h2 class="h2">3. 이용자의 의무 및 금지 행위</h2>
+<ul class="legal-list">
+<li>타인의 명의로 간편인증을 시도하거나 허위 정보를 입력하는 행위를 금지해요.</li>
+<li>자동화 도구로 반복 요청을 보내 상대방의 입력값을 역추정하거나 서비스 운영을 방해하는 행위를 금지해요.</li>
+<li>본 리포트는 두 사람의 대화를 돕기 위한 참고 자료이며, 법률·세무·금융 자문을 대체하지 않아요.</li>
+</ul>
+</section>
+
+<section class="card gap-10">
+<h2 class="h2">4. 결제, 환불 및 문의</h2>
+<p class="body-copy">유료 리포트의 결제와 자동 환불 기준은 <a href="/refund" class="link">환불정책</a>을 따르며, 개인정보 처리는 <a href="/privacy" class="link">개인정보처리방침</a>을 따라요. 본 약관은 대한민국 법령에 따라 해석돼요.</p>
+</section>
+
+<p class="hint"><a href="/" class="link">처음으로 돌아가기</a></p>
+</div>
+{% endblock %}

@@ -179,6 +179,7 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
             approvals_per_person: config.approvals_per_person,
             trusted_proxies: config.trusted_proxies.clone(),
             enclave_daily_cap: config.enclave_daily_cap,
+            result_retention_days: config.result_retention_days,
             rate_limiter: None,
         },
     );

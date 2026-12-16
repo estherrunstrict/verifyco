@@ -14,7 +14,7 @@ use sqlx::PgPool;
 
 use crate::config::{
     DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_FAKE_WEBHOOK_SECRET,
-    DEFAULT_VERIFIED_PRICE_WON,
+    DEFAULT_RESULT_RETENTION_DAYS, DEFAULT_VERIFIED_PRICE_WON,
 };
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::TrustedProxies;
@@ -32,6 +32,7 @@ pub struct AppServices {
     pub approvals_per_person: u8,
     pub trusted_proxies: TrustedProxies,
     pub enclave_daily_cap: u64,
+    pub result_retention_days: u32,
     pub rate_limiter: Option<Arc<RateLimiter>>,
 }
 
@@ -84,6 +85,7 @@ pub fn app_with_services(
             approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
             trusted_proxies: TrustedProxies::empty(),
             enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            result_retention_days: DEFAULT_RESULT_RETENTION_DAYS,
             rate_limiter: None,
         },
     )
@@ -111,6 +113,7 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
                     verified_checks: services.verified_checks,
                     verified_price_won: services.verified_price_won,
                     approvals_per_person: services.approvals_per_person,
+                    result_retention_days: services.result_retention_days,
                     rate_limiter,
                 },
             )))

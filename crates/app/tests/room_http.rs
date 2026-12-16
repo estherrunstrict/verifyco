@@ -860,6 +860,7 @@ async fn one_address_and_browser_behind_the_proxy_is_marked(pool: PgPool) {
             approvals_per_person: 2,
             trusted_proxies: TrustedProxies::parse("127.0.0.1/32").unwrap(),
             enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            result_retention_days: verify::config::DEFAULT_RESULT_RETENTION_DAYS,
             rate_limiter: None,
         },
     )
@@ -1155,6 +1156,7 @@ async fn serve_verified_with_origin(
             approvals_per_person: approvals,
             trusted_proxies: TrustedProxies::empty(),
             enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            result_retention_days: verify::config::DEFAULT_RESULT_RETENTION_DAYS,
             rate_limiter: None,
         },
     );
@@ -2480,4 +2482,87 @@ async fn held_notice_actions_start_disabled_without_needs_key(pool: PgPool) {
             .body
             .contains(r#"data-action="disclose" data-needs-key"#)
     );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn legal_pages_footer_retention_days_cookie_notice_and_copy_discipline(pool: PgPool) {
+    capture_logs();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let gateway: Arc<dyn PaymentGateway> = Arc::new(FakeGateway::new(pool.clone(), "test-secret"));
+    let app = verify::http::app_with_options(
+        pool.clone(),
+        table(),
+        AppServices {
+            enclave: None,
+            enclave_origin: None,
+            public_origin: None,
+            verified_checks: CheckKind::ALL.into_iter().collect(),
+            gateway,
+            verified_price_won: 9_900,
+            approvals_per_person: 2,
+            trusted_proxies: TrustedProxies::empty(),
+            enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            result_retention_days: 14,
+            rate_limiter: None,
+        },
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let s = Server { addr, pool };
+
+    for (path, expected_heading) in [
+        ("/privacy", "개인정보처리방침"),
+        ("/terms", "이용약관"),
+        ("/refund", "환불정책"),
+    ] {
+        let resp = s.get(path).await;
+        assert_eq!(resp.status, 200, "path {path}");
+        assert!(resp.body.contains(expected_heading), "path {path}");
+        assert!(resp.body.contains(r#"href="/privacy""#), "footer on {path}");
+        assert!(resp.body.contains(r#"href="/terms""#), "footer on {path}");
+        assert!(resp.body.contains(r#"href="/refund""#), "footer on {path}");
+        assert!(resp.body.contains("vc_client"), "cookie notice on {path}");
+        let csp = resp.header("content-security-policy").unwrap();
+        assert!(!csp.contains("tosspayments"), "strict CSP on {path}");
+    }
+
+    let privacy = s.get("/privacy").await;
+    assert!(privacy.body.contains("<strong>14일</strong>"));
+    assert!(privacy.body.contains("CODEF"));
+    assert!(privacy.body.contains("Toss Payments"));
+    assert!(privacy.body.contains("국외로 이전하지"));
+
+    let home = s.get("/").await;
+    assert_eq!(home.status, 200);
+    assert!(home.body.contains(r#"href="/privacy""#));
+    assert!(home.body.contains(r#"href="/terms""#));
+    assert!(home.body.contains(r#"href="/refund""#));
+    assert!(home.body.contains(r#"data-action="ack-cookie""#));
+
+    // Every page template inherits base.html (except the source fragment) and never claims credit-bureau checks.
+    let templates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+    for entry in std::fs::read_dir(&templates_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("html") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines() {
+            for forbidden in ["연체", "카드론", "현금서비스"] {
+                if line.contains(forbidden) {
+                    assert!(
+                        line.contains("보지 않아요") || line.contains("조회하지 않아요"),
+                        "template {name} must not claim {forbidden} as a check: {line}"
+                    );
+                }
+            }
+        }
+        if !matches!(name.as_str(), "base.html" | "source.html" | "level.html") {
+            assert!(
+                text.contains(r#"{% extends "base.html" %}"#),
+                "template {name} must extend base.html to show footer and cookie notice"
+            );
+        }
+    }
 }

@@ -1,0 +1,25 @@
+[Unit]
+Description=Verify.co Stateless Enclave Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=enclave
+Group=enclave
+EnvironmentFile=/etc/verifyco/enclave.env
+ExecStart=/opt/verifyco/current/verify-enclave serve --listen 127.0.0.1:4000 --provider ${ENCLAVE_PROVIDER} --keys ${ENCLAVE_KEYS}
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=verify-enclave
+
+[Install]
+WantedBy=multi-user.target

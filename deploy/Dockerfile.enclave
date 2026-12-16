@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1.7
+
+ARG RUST_IMAGE=rust:1-slim-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
+
+FROM ${RUST_IMAGE} AS builder
+WORKDIR /src
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates/ ./crates/
+COPY tables/ ./tables/
+COPY fixtures/provider/ ./fixtures/provider/
+
+RUN cargo build --release --locked --bin verify-enclave
+
+FROM ${RUNTIME_IMAGE} AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10002 --no-create-home --shell /usr/sbin/nologin enclave
+
+# The percentile table is compiled into verify-enclave; no writable filesystem paths are used.
+COPY --from=builder /src/target/release/verify-enclave /usr/local/bin/verify-enclave
+
+USER enclave
+EXPOSE 4000
+
+ENTRYPOINT ["/usr/local/bin/verify-enclave"]
+CMD ["serve", "--listen", "0.0.0.0:4000", "--provider", "codef"]

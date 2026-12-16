@@ -1,0 +1,22 @@
+# Automatic HTTPS reverse proxy for Verify.co (app + auth enclave origins).
+# Set APP_DOMAIN (e.g. verify.co) and AUTH_DOMAIN (e.g. auth.verify.co) in the environment.
+{
+	email {$ACME_EMAIL:ops@verify.co}
+	admin off
+}
+
+{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+{$AUTH_DOMAIN:auth.localhost} {
+	encode zstd gzip
+	reverse_proxy enclave:4000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

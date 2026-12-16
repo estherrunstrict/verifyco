@@ -79,7 +79,12 @@
     return frag.key && frag.peer ? location.origin + "/r/" + frag.peer + "#" + frag.key : null;
   }
 
+  let authInFlight = false;
+  let pendingRetry = null;
+
   function init() {
+    authInFlight = false;
+    pendingRetry = null;
     restoreFragment();
     if (page() === "checkout") saveFragment();
     const frag = fragment();
@@ -112,7 +117,8 @@
 
   async function create(button) {
     const level = button.dataset.level || "SELF_TYPED";
-    button.disabled = true;
+    const buttons = all('[data-action="create"]');
+    for (const btn of buttons) btn.disabled = true;
     const error = one("[data-create-error]");
     const errorBody = one("[data-create-error-body]");
     if (error) error.hidden = true;
@@ -141,19 +147,24 @@
       location.assign(target + "#" + room.key + "." + room.token_b);
     } catch {
       if (error) error.hidden = false;
-      button.disabled = false;
+      for (const btn of buttons) btn.disabled = false;
     }
   }
 
   function syncConsent() {
     const button = one('[data-action="start-auth"]');
     if (!button) return;
+    if (authInFlight) {
+      button.disabled = true;
+      return;
+    }
     const boxes = all("[data-consent-item]");
     const allChecked = boxes.length > 0 && boxes.every((b) => b.checked);
     button.disabled = !(allChecked && Boolean(fragment().key));
   }
 
   async function startAuth(button) {
+    if (authInFlight) return;
     const errorBox = one("[data-auth-start-error]");
     const errorText = one("[data-auth-start-error-text]");
     if (errorBox) errorBox.hidden = true;
@@ -162,6 +173,7 @@
       syncConsent();
       return;
     }
+    authInFlight = true;
     saveFragment();
     button.disabled = true;
     try {
@@ -194,6 +206,7 @@
       if (errorText) errorText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
       if (errorBox) errorBox.hidden = false;
     }
+    authInFlight = false;
     syncConsent();
   }
 
@@ -219,72 +232,187 @@
 
     const partnerToken = parseReturnToken(location.hash);
     const saved = readSavedFragment();
-    clearSavedFragment();
 
     if (!saved || !saved.key) {
+      clearSavedFragment();
       history.replaceState(null, "", location.pathname);
       if (loading) loading.hidden = true;
       if (noKey) noKey.hidden = false;
       return;
     }
 
+    function showReturnError(title, body, onRetry) {
+      if (loading) loading.hidden = true;
+      if (errTitle) errTitle.textContent = title;
+      if (errBody) errBody.textContent = body;
+      if (errBox) errBox.hidden = false;
+      if (retry) {
+        pendingRetry = onRetry;
+        if (onRetry) retry.dataset.action = "retry-return";
+        else delete retry.dataset.action;
+        retry.hidden = false;
+        retry.disabled = false;
+      }
+    }
+
     const restoredHash = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
     if (!partnerToken) {
+      clearSavedFragment();
       history.replaceState(null, "", location.pathname + restoredHash);
-      if (loading) loading.hidden = true;
-      if (errTitle) errTitle.textContent = "인증 결과를 찾지 못했어요";
-      if (errBody) errBody.textContent = "간편인증을 다시 진행해 주세요.";
-      if (errBox) errBox.hidden = false;
-      if (retry) retry.hidden = false;
+      showReturnError("인증 결과를 찾지 못했어요", "간편인증을 다시 진행해 주세요.", null);
       return;
     }
 
     const isReverify = document.body.dataset.returnReverify === "true";
     const endpoint = "/api/r/" + token() + (isReverify ? "/reverify" : "/submit");
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        cache: "no-store",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: saved.key, partner_token: partnerToken }),
-      });
-      if (res.ok) {
-        const out = await res.json();
-        history.replaceState(null, "", location.pathname);
-        if (out.to === "WAITING_FOR_PARTNER") {
-          location.replace("/r/" + token() + "/invite" + restoredHash);
-        } else if (out.to === "OPENED") {
-          location.replace("/r/" + token() + "/report" + restoredHash);
-        } else {
-          location.replace("/r/" + token() + restoredHash);
+
+    async function attemptSubmit() {
+      if (loading) loading.hidden = false;
+      if (errBox) errBox.hidden = true;
+      if (retry) {
+        retry.hidden = true;
+        retry.disabled = true;
+      }
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          cache: "no-store",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ key: saved.key, partner_token: partnerToken }),
+        });
+        if (res.ok) {
+          pendingRetry = null;
+          clearSavedFragment();
+          const out = await res.json();
+          history.replaceState(null, "", location.pathname);
+          if (out.to === "WAITING_FOR_PARTNER") {
+            location.replace("/r/" + token() + "/invite" + restoredHash);
+          } else if (out.to === "OPENED") {
+            location.replace("/r/" + token() + "/report" + restoredHash);
+          } else {
+            location.replace("/r/" + token() + restoredHash);
+          }
+          return;
         }
-        return;
+        const { error } = await res.json().catch(() => ({}));
+        if (error === "token_mismatch") {
+          pendingRetry = null;
+          clearSavedFragment();
+          history.replaceState(null, "", location.pathname);
+          if (loading) loading.hidden = true;
+          if (mismatch) mismatch.hidden = false;
+          return;
+        }
+        if (error === "already_submitted" || error === "closed" || error === "expired") {
+          pendingRetry = null;
+          clearSavedFragment();
+          location.replace("/r/" + token() + restoredHash);
+          return;
+        }
+        if (res.status < 500) {
+          clearSavedFragment();
+          history.replaceState(null, "", location.pathname + restoredHash);
+          showReturnError(
+            "결과를 반영하지 못했어요",
+            SUBMIT_ERRORS[error] || "잠시 후 다시 시도해 주세요.",
+            null,
+          );
+          return;
+        }
+        showReturnError(
+          "결과를 반영하지 못했어요",
+          SUBMIT_ERRORS[error] || "일시적인 오류가 발생했어요. 다시 시도해 주세요.",
+          attemptSubmit,
+        );
+      } catch {
+        showReturnError("연결이 끊겼어요", "다시 시도해 주세요.", attemptSubmit);
       }
-      const { error } = await res.json().catch(() => ({}));
-      history.replaceState(null, "", location.pathname);
-      if (error === "token_mismatch") {
-        if (loading) loading.hidden = true;
-        if (mismatch) mismatch.hidden = false;
-        return;
-      }
-      if (error === "already_submitted" || error === "closed" || error === "expired") {
-        location.replace("/r/" + token() + restoredHash);
-        return;
-      }
-      history.replaceState(null, "", location.pathname + restoredHash);
-      if (loading) loading.hidden = true;
-      if (errTitle) errTitle.textContent = "결과를 반영하지 못했어요";
-      if (errBody) errBody.textContent = SUBMIT_ERRORS[error] || "잠시 후 다시 시도해 주세요.";
-      if (errBox) errBox.hidden = false;
-      if (retry) retry.hidden = false;
-    } catch {
-      history.replaceState(null, "", location.pathname + restoredHash);
-      if (loading) loading.hidden = true;
-      if (errTitle) errTitle.textContent = "연결이 끊겼어요";
-      if (errBody) errBody.textContent = "잠시 후 다시 시도해 주세요.";
-      if (errBox) errBox.hidden = false;
-      if (retry) retry.hidden = false;
     }
+
+    await attemptSubmit();
+  }
+
+  function safeHttpsUrl(raw) {
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === "https:" ? parsed.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function renderSourceBox(el, sourceLine, citation) {
+    if (!el) return;
+    el.textContent = "";
+    const a = citation && citation.attribution;
+    const safeUrl = a ? safeHttpsUrl(a.url) : null;
+    if (!a || !safeUrl) {
+      const span = document.createElement("span");
+      span.className = "source";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.setAttribute("aria-hidden", "true");
+      span.append(dot, document.createTextNode("출처 · " + sourceLine));
+      el.append(span);
+      return;
+    }
+    const leadProducer = (a.producer || "").split("·")[0].trim() || a.producer;
+    const wrap = document.createElement("div");
+    wrap.className = "source source-kosis";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.setAttribute("aria-hidden", "true");
+    const body = document.createElement("div");
+    body.className = "source-body";
+
+    const head = document.createElement("span");
+    head.textContent = "출처 · " + leadProducer + " 「" + a.survey + "」 " + citation.survey_year + " ·";
+
+    const tableLink = document.createElement("a");
+    tableLink.href = safeUrl;
+    tableLink.target = "_blank";
+    tableLink.rel = "noopener noreferrer";
+    tableLink.textContent = "KOSIS " + a.table_id;
+    const sr1 = document.createElement("span");
+    sr1.className = "sr-only";
+    sr1.textContent = " 통계표, 새 창에서 열기";
+    tableLink.append(sr1);
+
+    const details = document.createElement("details");
+    details.className = "source-more";
+    const summary = document.createElement("summary");
+    summary.textContent = "출처 자세히";
+    const dl = document.createElement("dl");
+    dl.className = "source-list";
+
+    const addRow = (term, descNode) => {
+      const dt = document.createElement("dt");
+      dt.textContent = term;
+      const dd = document.createElement("dd");
+      dd.append(descNode);
+      dl.append(dt, dd);
+    };
+    addRow("작성기관", document.createTextNode(a.producer));
+    addRow("조사명", document.createTextNode("「" + a.survey + "」 " + citation.survey_year + "년, " + citation.reference_date + " 기준 자산"));
+    addRow("통계표", document.createTextNode("「" + a.table_title + "」"));
+    addRow("자료갱신일", document.createTextNode(a.compiled_on));
+    addRow("조회일", document.createTextNode(a.read_on));
+
+    const urlLink = document.createElement("a");
+    urlLink.href = safeUrl;
+    urlLink.target = "_blank";
+    urlLink.rel = "noopener noreferrer";
+    urlLink.textContent = a.url;
+    const sr2 = document.createElement("span");
+    sr2.className = "sr-only";
+    sr2.textContent = " 새 창에서 열기";
+    urlLink.append(sr2);
+    addRow("URL", urlLink);
+
+    details.append(summary, dl);
+    body.append(head, tableLink, details);
+    wrap.append(dot, body);
+    el.append(wrap);
   }
 
   function privateSegmentLabel(segment, method) {
@@ -323,8 +451,7 @@
       }
       const pub = one("[data-private-published]");
       if (pub) pub.hidden = pr.method !== "published_scaled";
-      const src = one("[data-private-source]");
-      if (src) src.textContent = "출처 · " + pr.source;
+      renderSourceBox(one("[data-private-source]"), pr.source, pr.citation);
       const card = one("[data-private-card]");
       if (card) card.hidden = false;
 
@@ -402,6 +529,10 @@
           list.append(li);
         }
         card.hidden = false;
+        for (const btn of all("[data-notice-actions] button")) btn.disabled = false;
+      } else {
+        if (errText) errText.textContent = "안내 내용을 불러오지 못했어요. 다시 열어 주세요.";
+        if (errBox) errBox.hidden = false;
       }
     } catch {
       if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
@@ -423,7 +554,7 @@
     const errBox = one("[data-notice-error]");
     const errText = one("[data-notice-error-text]");
     if (errBox) errBox.hidden = true;
-    const buttons = all("[data-notice-actions] button");
+    const buttons = all("[data-notice-actions] button, [data-notice-hold-panel] button");
     for (const btn of buttons) btn.disabled = true;
     try {
       const res = await fetch("/api/r/" + token() + "/disclose", {
@@ -698,6 +829,7 @@
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "keep-hold") keepHold();
     else if (target.dataset.action === "disclose") discloseNotice();
+    else if (target.dataset.action === "retry-return" && pendingRetry) pendingRetry();
     else if (target.dataset.action === "refresh-report") refreshReport(target);
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);

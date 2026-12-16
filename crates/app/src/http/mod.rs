@@ -98,6 +98,7 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
         .rate_limiter
         .unwrap_or_else(|| Arc::new(RateLimiter::new(services.enclave_daily_cap)));
     let trusted_proxies = services.trusted_proxies;
+    let public_origin = services.public_origin.clone();
     room::wrap(
         router(pool.clone())
             .merge(room::routes(room::Rooms::with_options(
@@ -120,7 +121,11 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
             }))
             .merge(funnel::routes(pool)),
         hsts,
+        public_origin,
     )
-    .layer(middleware::from_fn(funnel::client_cookie_layer))
+    .layer(middleware::from_fn_with_state(
+        hsts,
+        funnel::client_cookie_layer,
+    ))
     .layer(Extension(trusted_proxies))
 }

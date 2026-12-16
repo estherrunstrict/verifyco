@@ -2,7 +2,7 @@
 //! partner's interest in the verified Clean Pass. Neither stores anything about a person.
 
 use std::convert::Infallible;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -152,7 +152,11 @@ pub struct ClientAddr(pub Option<IpAddr>);
 
 impl ClientAddr {
     pub fn bucket_ip(self) -> IpAddr {
-        self.0.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        match self.0.map(canonical_ip) {
+            Some(IpAddr::V4(v4)) => IpAddr::V4(v4),
+            Some(IpAddr::V6(v6)) => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & (u128::MAX << 64))),
+            None => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        }
     }
 }
 
@@ -219,16 +223,26 @@ pub fn client_ip(
     if !trusted.contains(peer) {
         return Some(peer);
     }
-    let forwarded = headers
+    for hop in headers
         .get_all("x-forwarded-for")
         .iter()
-        .flat_map(|v| v.as_bytes().split(|&b| b == b','))
+        .rev()
+        .flat_map(|v| v.as_bytes().split(|&b| b == b',').rev())
         .map(<[u8]>::trim_ascii)
-        .rfind(|s| !s.is_empty())
-        .and_then(|s| std::str::from_utf8(s).ok())
-        .and_then(|s| s.parse::<IpAddr>().ok())
-        .map(canonical_ip);
-    Some(forwarded.unwrap_or(peer))
+        .filter(|s| !s.is_empty())
+    {
+        let Ok(text) = std::str::from_utf8(hop) else {
+            return Some(peer);
+        };
+        let Ok(ip) = text.parse::<IpAddr>() else {
+            return Some(peer);
+        };
+        let ip = canonical_ip(ip);
+        if !trusted.contains(ip) {
+            return Some(ip);
+        }
+    }
+    Some(peer)
 }
 
 fn client_cookie(headers: &HeaderMap) -> Option<String> {
@@ -250,23 +264,39 @@ fn client_cookie(headers: &HeaderMap) -> Option<String> {
 
 /// Gives a browser a client cookie with the first page it loads, and renews it with every page
 /// after that, so it lasts 8 days past the browser's last visit.
-pub async fn client_cookie_layer(request: Request, next: Next) -> Response {
-    let wants = request.method() == Method::GET;
-    let known = client_cookie(request.headers());
+pub async fn client_cookie_layer(
+    State(hsts): State<bool>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    let wants = request.method() == Method::GET
+        && !path.starts_with("/api/")
+        && !path.starts_with("/static/");
+    let known = if wants {
+        client_cookie(request.headers())
+    } else {
+        None
+    };
     let mut response = next.run(request).await;
+    if !wants {
+        return response;
+    }
     let is_page = response
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/html"));
-    if wants && is_page {
+    if is_page {
         let id = known.unwrap_or_else(|| {
             let mut id = [0u8; COOKIE_BYTES];
             rand::fill(&mut id);
             id.iter().map(|b| format!("{b:02x}")).collect()
         });
-        let cookie =
-            format!("{COOKIE}={id}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; SameSite=Lax");
+        let secure = if hsts { "; Secure" } else { "" };
+        let cookie = format!(
+            "{COOKIE}={id}; Path=/; Max-Age={COOKIE_MAX_AGE_SECS}; HttpOnly; SameSite=Lax{secure}"
+        );
         if let Ok(value) = HeaderValue::from_str(&cookie) {
             response.headers_mut().append(header::SET_COOKIE, value);
         }

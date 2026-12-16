@@ -38,8 +38,12 @@
 </div>
 <div class="actions">
 {% if verified %}
+{% if other_done %}
 <button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key disabled>내 정보는 비공개로 참여하기</button>
 <p class="hint center">간편인증 30초 · 서류 없음 · 7일 동안 열 수 있어요</p>
+{% else %}
+<p class="hint center">초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요. 잠시 후 다시 열어 주세요.</p>
+{% endif %}
 {% else %}
 <button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key disabled>내 정보는 비공개로 참여하기</button>
 <p class="hint center">직접 입력 1분 · 서류 없음 · 7일 동안 열 수 있어요</p>

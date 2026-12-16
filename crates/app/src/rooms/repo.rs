@@ -198,6 +198,12 @@ pub struct RoomStore {
     combine_timeout: Duration,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthReservation {
+    pub event_id: i64,
+    pub attempts: i64,
+}
+
 impl RoomStore {
     pub fn new(pool: PgPool, compute: Arc<dyn Compute>) -> Self {
         Self {
@@ -1217,14 +1223,14 @@ impl RoomStore {
         Ok(count)
     }
 
-    /// Atomically checks the 3-session cap under the room's row lock and records `AUTH_STARTED`.
-    /// Returns `Ok(None)` when the partner already reached `MAX_AUTH_SESSIONS_PER_PARTNER`.
-    pub async fn record_auth_started(
+    /// Atomically reserves one `AUTH_STARTED` attempt under the room's row lock if below
+    /// `MAX_AUTH_SESSIONS_PER_PARTNER`. Returns `Ok(None)` once the partner hit the cap.
+    pub async fn reserve_auth_started(
         &self,
         room_id: RoomId,
         partner: Partner,
         now: OffsetDateTime,
-    ) -> Result<Option<i64>, RoomError> {
+    ) -> Result<Option<AuthReservation>, RoomError> {
         let mut tx = self.pool.begin().await?;
         let (room, ttl_anchor, _) = lock_room(&mut tx, room_id).await?;
         if room.level.base != BaseLevel::Verified {
@@ -1259,18 +1265,41 @@ impl RoomStore {
             return Ok(None);
         }
         let status = room.status().as_str();
-        sqlx::query(
+        let event_id: i64 = sqlx::query_scalar(
             "INSERT INTO room_events (room_id, event, from_status, to_status, partner, created_at)
-             VALUES ($1, 'AUTH_STARTED', $2, $2, $3, $4)",
+             VALUES ($1, 'AUTH_STARTED', $2, $2, $3, $4)
+             RETURNING id",
         )
         .bind(room_id.0)
         .bind(status)
         .bind(partner.as_str())
         .bind(now)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(Some(started + 1))
+        Ok(Some(AuthReservation {
+            event_id,
+            attempts: started + 1,
+        }))
+    }
+
+    pub async fn release_auth_started(&self, event_id: i64) -> Result<(), RoomError> {
+        sqlx::query("DELETE FROM room_events WHERE id = $1 AND event = 'AUTH_STARTED'")
+            .bind(event_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn record_auth_started(
+        &self,
+        room_id: RoomId,
+        partner: Partner,
+        now: OffsetDateTime,
+    ) -> Result<Option<i64>, RoomError> {
+        self.reserve_auth_started(room_id, partner, now)
+            .await
+            .map(|res| res.map(|r| r.attempts))
     }
 
     /// Records `AUTH_FAILED` idempotently (at most once per `AUTH_STARTED`) and returns total

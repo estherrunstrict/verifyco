@@ -158,28 +158,83 @@ pub fn routes(rooms: Rooms) -> Router {
         .with_state(rooms)
 }
 
-/// Adds the request log, the not-found page, and the security headers to the whole app.
-pub fn wrap(app: Router, hsts: bool) -> Router {
+/// Adds the request log, the not-found page, origin checks, and security headers to the app.
+pub fn wrap(app: Router, hsts: bool, public_origin: Option<String>) -> Router {
     app.route_layer(middleware::from_fn(log_request))
+        .layer(middleware::from_fn_with_state(public_origin, origin_guard))
         .fallback(not_found)
         .layer(middleware::map_response(move |response| {
             security_headers(response, hsts)
         }))
 }
 
+async fn origin_guard(
+    State(public_origin): State<Option<String>>,
+    request: Request,
+    next: middleware::Next,
+) -> Response {
+    if matches!(
+        *request.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
+    ) || request.uri().path() == "/api/pay/webhook"
+    {
+        return next.run(request).await;
+    }
+    let Some(origin) = request.headers().get(header::ORIGIN) else {
+        return next.run(request).await;
+    };
+    let allowed = origin.to_str().ok().is_some_and(|raw| {
+        origin_matches_request(raw, public_origin.as_deref(), request.headers())
+    });
+    if !allowed {
+        return api_error(StatusCode::FORBIDDEN, "forbidden_origin");
+    }
+    next.run(request).await
+}
+
+fn origin_matches_request(
+    raw_origin: &str,
+    public_origin: Option<&str>,
+    headers: &HeaderMap,
+) -> bool {
+    let candidate = raw_origin.trim();
+    if candidate.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    if let Some(expected) = public_origin {
+        return candidate.eq_ignore_ascii_case(expected.trim_end_matches('/'));
+    }
+    let Some((scheme, authority)) = candidate.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    if !is_loopback_host(authority) {
+        return false;
+    }
+    match headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    {
+        Some(host) => is_loopback_host(host) && authority.eq_ignore_ascii_case(host),
+        None => true,
+    }
+}
+
 async fn log_request(request: Request, next: middleware::Next) -> Response {
     let method = request.method().clone();
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .map_or_else(|| "-".to_owned(), |p| p.as_str().to_owned());
+    let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();
     let response = next.run(request).await;
+    let route = route.as_ref().map_or("-", MatchedPath::as_str);
+    let ms = started.elapsed().as_secs_f64() * 1000.0;
     tracing::info!(
         %method,
         route,
         status = response.status().as_u16(),
-        ms = started.elapsed().as_secs_f64() * 1000.0,
+        ms = %format_args!("{ms:.2}"),
         "request"
     );
     response
@@ -1151,9 +1206,6 @@ struct CreateBody {
 }
 
 async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Response {
-    if let Err(hit) = rooms.rate_limiter.check_room_create(addr.bucket_ip()) {
-        return api_limit_response("/api/rooms", hit);
-    }
     let base = if body.is_empty() {
         BaseLevel::SelfTyped
     } else {
@@ -1180,6 +1232,9 @@ async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Re
             VerificationLevel::verified(rooms.verified_checks.iter().copied())
         }
     };
+    if let Err(hit) = rooms.rate_limiter.check_room_create(addr.bucket_ip()) {
+        return api_limit_response("/api/rooms", hit);
+    }
     match rooms.store.create(&level).await {
         Ok(invite) => {
             let token_a = invite.token_a.to_hex();
@@ -1309,19 +1364,30 @@ async fn auth_start(
     let Some(app_origin) = resolve_app_origin(&rooms, &headers) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_host");
     };
-    match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
-        Ok(attempts) if attempts >= MAX_AUTH_SESSIONS_PER_PARTNER => {
-            return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached");
-        }
-        Ok(_) => {}
-        Err(err) => return room_error_response(err),
-    }
     let Some(level) = seat.view.level.to_enclave() else {
         return api_error(StatusCode::CONFLICT, "invalid_level");
     };
-    if let Err(hit) = rooms.rate_limiter.check_enclave_session(addr.bucket_ip()) {
+    if let Some(hit) = rooms.rate_limiter.peek_enclave_session(addr.bucket_ip()) {
         return api_limit_response("/api/r/{token}/auth/start", hit);
     }
+    let reservation = match rooms
+        .store
+        .reserve_auth_started(seat.room_id, seat.partner, now)
+        .await
+    {
+        Ok(Some(res)) => res,
+        Ok(None) => return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
+        Err(err) => return room_error_response(err),
+    };
+    let permit = match rooms.rate_limiter.acquire_enclave_session(addr.bucket_ip()) {
+        Ok(permit) => permit,
+        Err(hit) => {
+            if let Err(err) = rooms.store.release_auth_started(reservation.event_id).await {
+                tracing::error!(error = %err, "releasing auth reservation failed");
+            }
+            return api_limit_response("/api/r/{token}/auth/start", hit);
+        }
+    };
     let ttl_anchor = seat.view.ttl_anchor();
     let room_expires_at = UnixSeconds((ttl_anchor + ROOM_TTL).unix_timestamp());
     let spec = SessionSpec {
@@ -1338,22 +1404,18 @@ async fn auth_start(
     {
         Ok(opened) => opened,
         Err(err) => {
+            rooms.rate_limiter.release_enclave_session(permit);
+            if let Err(rel_err) = rooms.store.release_auth_started(reservation.event_id).await {
+                tracing::error!(error = %rel_err, "releasing failed auth reservation failed");
+            }
             tracing::error!(error = %err, "enclave create_web_session failed");
             return api_error(StatusCode::BAD_GATEWAY, "enclave_unavailable");
         }
     };
-    match rooms
-        .store
-        .record_auth_started(seat.room_id, seat.partner, now)
-        .await
-    {
-        Ok(Some(_)) => Json(json!({
-            "redirect_url": format!("{enclave_origin}/s/{}", opened.session_id),
-        }))
-        .into_response(),
-        Ok(None) => api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
-        Err(err) => room_error_response(err),
-    }
+    Json(json!({
+        "redirect_url": format!("{enclave_origin}/s/{}", opened.session_id),
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]

@@ -138,6 +138,25 @@ impl Config {
         let verified_price_won = parse_price_won(lookup("VERIFIED_PRICE_WON").as_deref())?;
         let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
         let trusted_proxies = parse_trusted_proxies(env, lookup("TRUSTED_PROXIES").as_deref())?;
+        let enclave_origin = match (
+            parse_origin(
+                env,
+                "ENCLAVE_ORIGIN",
+                lookup("ENCLAVE_ORIGIN").as_deref(),
+                false,
+            )?,
+            enclave.as_ref(),
+            env,
+        ) {
+            (Some(origin), _, _) => Some(origin),
+            (None, Some(_), AppEnv::Production) => {
+                return Err(ConfigError::Missing("ENCLAVE_ORIGIN"));
+            }
+            (None, Some(cfg), AppEnv::Development) => {
+                Some(cfg.url.trim().trim_end_matches('/').to_owned())
+            }
+            (None, None, _) => None,
+        };
         let payment = parse_payment_setup(
             env,
             lookup("PAYMENT_GATEWAY").as_deref(),
@@ -158,14 +177,6 @@ impl Config {
             DEFAULT_ENCLAVE_DAILY_CAP,
             "ENCLAVE_DAILY_CAP",
         )?;
-        let enclave_origin = lookup("ENCLAVE_ORIGIN")
-            .map(|v| v.trim().trim_end_matches('/').to_owned())
-            .filter(|v| !v.is_empty())
-            .or_else(|| {
-                enclave
-                    .as_ref()
-                    .map(|e| e.url.trim().trim_end_matches('/').to_owned())
-            });
 
         Ok(Self {
             database_url,
@@ -311,10 +322,15 @@ fn parse_u64(raw: Option<&str>, default: u64, var: &'static str) -> Result<u64, 
     raw.parse().map_err(|_| ConfigError::Invalid { var })
 }
 
-fn parse_public_origin(env: AppEnv, raw: Option<&str>) -> Result<Option<String>, ConfigError> {
+fn parse_origin(
+    env: AppEnv,
+    var: &'static str,
+    raw: Option<&str>,
+    required: bool,
+) -> Result<Option<String>, ConfigError> {
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        if env == AppEnv::Production {
-            return Err(ConfigError::Missing("PUBLIC_ORIGIN"));
+        if required {
+            return Err(ConfigError::Missing(var));
         }
         return Ok(None);
     };
@@ -326,22 +342,29 @@ fn parse_public_origin(env: AppEnv, raw: Option<&str>) -> Result<Option<String>,
                 b' ' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>' | b'\\' | b'@'
             )
     }) {
-        return Err(ConfigError::Invalid {
-            var: "PUBLIC_ORIGIN",
-        });
+        return Err(ConfigError::Invalid { var });
     }
-    let authority = trimmed
-        .strip_prefix("http://")
-        .or_else(|| trimmed.strip_prefix("https://"))
-        .ok_or(ConfigError::Invalid {
-            var: "PUBLIC_ORIGIN",
-        })?;
+    let authority = if let Some(rest) = trimmed.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        if env == AppEnv::Production {
+            return Err(ConfigError::ForbiddenInProduction {
+                var,
+                value: "http://",
+            });
+        }
+        rest
+    } else {
+        return Err(ConfigError::Invalid { var });
+    };
     if authority.is_empty() || authority.contains('/') {
-        return Err(ConfigError::Invalid {
-            var: "PUBLIC_ORIGIN",
-        });
+        return Err(ConfigError::Invalid { var });
     }
     Ok(Some(trimmed.to_owned()))
+}
+
+fn parse_public_origin(env: AppEnv, raw: Option<&str>) -> Result<Option<String>, ConfigError> {
+    parse_origin(env, "PUBLIC_ORIGIN", raw, env == AppEnv::Production)
 }
 
 pub fn parse_trusted_proxies(
@@ -606,6 +629,51 @@ mod tests {
             Err(ConfigError::Invalid {
                 var: "PUBLIC_ORIGIN"
             })
+        );
+        assert_eq!(
+            parse_public_origin(AppEnv::Production, Some("http://verify.co")),
+            Err(ConfigError::ForbiddenInProduction {
+                var: "PUBLIC_ORIGIN",
+                value: "http://",
+            })
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("VERIFY_ENV", "production"),
+                ("PUBLIC_ORIGIN", "https://verify.co"),
+                ("TRUSTED_PROXIES", "127.0.0.1/32"),
+                ("ENCLAVE_URL", "http://127.0.0.1:4000"),
+                ("ENCLAVE_ATTESTATION", "nitro"),
+                ("DATABASE_URL", "postgres://localhost/verify"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Missing("ENCLAVE_ORIGIN")
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("VERIFY_ENV", "production"),
+                ("PUBLIC_ORIGIN", "https://verify.co"),
+                ("TRUSTED_PROXIES", "127.0.0.1/32"),
+                ("ENCLAVE_URL", "http://127.0.0.1:4000"),
+                ("ENCLAVE_ORIGIN", "http://auth.verify.co"),
+                ("ENCLAVE_ATTESTATION", "nitro"),
+                ("DATABASE_URL", "postgres://localhost/verify"),
+            ]))
+            .unwrap_err(),
+            ConfigError::ForbiddenInProduction {
+                var: "ENCLAVE_ORIGIN",
+                value: "http://",
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("ENCLAVE_ORIGIN", "https://auth.verify.co/path"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "ENCLAVE_ORIGIN"
+            }
         );
     }
 

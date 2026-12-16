@@ -73,6 +73,7 @@ main > form, main > .content { flex: 1; }
 .hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .help { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .center { text-align: center; }
+.keep-all { word-break: keep-all; }
 .muted { font-size: 16px; color: var(--muted); }
 .strong { font-size: 16px; font-weight: 700; }
 .tnum { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
@@ -106,6 +107,8 @@ main > form, main > .content { flex: 1; }
 .card-dark-title { font-size: 20px; font-weight: 700; line-height: 1.4; }
 .card-label { font-size: 15px; font-weight: 600; line-height: 1.45; }
 .dark-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--navy-text); }
+.dark-cap-note { margin: 0; font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--lilac); }
+.dark-cap-notice { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--navy-2); border: 1px solid var(--navy-line); font-size: 13px; font-weight: 600; line-height: 1.45; color: #FDE7C8; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .span2 { grid-column: span 2; }
 
@@ -134,6 +137,7 @@ main > form, main > .content { flex: 1; }
 .btn { display: flex; align-items: center; justify-content: center; gap: 8px; height: 56px; width: 100%; border-radius: 16px; border: 0; background: var(--ink); color: #FFFFFF; font: inherit; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; cursor: pointer; }
 a.btn:hover { color: #FFFFFF; }
 .btn:disabled { background: #C5CAD3; color: #FFFFFF; cursor: not-allowed; }
+.card-dark .btn:disabled { background: var(--navy-line); color: var(--navy-text); }
 .btn:focus-visible, .pill:focus-within, .input-wrap:focus-within, .back:focus-visible { outline: 3px solid var(--lilac); outline-offset: 2px; }
 .btn-secondary { height: 52px; background: #E7EAEE; color: var(--ink); font-size: 16px; }
 a.btn-secondary:hover { color: var(--ink); }

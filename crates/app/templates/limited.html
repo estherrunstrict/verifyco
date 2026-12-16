@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Verify.co{% endblock %}
+{% block body %}data-page="limited" data-limit-kind="{{ kind }}"{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<div class="content gap-20">
+<div class="icon-box {{ icon_class }} icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="{{ icon_stroke }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+<div class="stack-8">
+<h1 class="h1">{{ heading }}</h1>
+<p class="lead keep-all">{{ body }}</p>
+</div>
+{% if let Some(extra) = note %}
+<div class="card card-sm">
+<p class="sub keep-all">{{ extra }}</p>
+</div>
+{% endif %}
+</div>
+<div class="actions">
+<a class="btn" href="/">{{ cta }}</a>
+</div>
+{% endblock %}

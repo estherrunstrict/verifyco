@@ -18,8 +18,10 @@ use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
+use verify::config::DEFAULT_ENCLAVE_DAILY_CAP;
 use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
 use verify::http::AppServices;
+use verify::http::funnel::TrustedProxies;
 use verify::payments::fake::FakeGateway;
 use verify::payments::gateway::PaymentGateway;
 use verify::rooms::{AuthFailReason, EngineCompute, Partner, RoomId, RoomStore};
@@ -871,7 +873,37 @@ async fn one_browser_submitting_both_seats_is_marked() {
 /// differ, and another address does not.
 #[tokio::test]
 async fn one_address_and_browser_behind_the_proxy_is_marked() {
-    let s = serve_as(true).await;
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
+    let pool = PgPoolOptions::new()
+        .max_connections(8)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&url)
+        .await
+        .unwrap();
+    verify::migrate(&pool).await.unwrap();
+    capture_logs();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let gateway: Arc<dyn PaymentGateway> = Arc::new(FakeGateway::new(pool.clone(), "test-secret"));
+    let app = verify::http::app_with_options(
+        pool.clone(),
+        table(),
+        AppServices {
+            enclave: None,
+            enclave_origin: None,
+            public_origin: None,
+            verified_checks: CheckKind::ALL.into_iter().collect(),
+            gateway,
+            verified_price_won: 9_900,
+            approvals_per_person: 2,
+            trusted_proxies: TrustedProxies::parse("127.0.0.1/32").unwrap(),
+            enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            rate_limiter: None,
+        },
+    )
+    .into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let s = Server { addr, pool };
     let client = |cookie: &str, ip: &str| {
         format!(
             "Cookie: vc_client={cookie}\r\nX-Forwarded-For: {ip}\r\nUser-Agent: test-phone/1\r\n"
@@ -1154,6 +1186,9 @@ async fn serve_verified_with_origin(
             gateway,
             verified_price_won: price_won,
             approvals_per_person: approvals,
+            trusted_proxies: TrustedProxies::empty(),
+            enclave_daily_cap: DEFAULT_ENCLAVE_DAILY_CAP,
+            rate_limiter: None,
         },
     );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

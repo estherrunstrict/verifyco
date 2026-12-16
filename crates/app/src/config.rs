@@ -4,6 +4,7 @@ use enclave::AttestationPolicy;
 use engine::CheckKind;
 use thiserror::Error;
 
+use crate::http::funnel::TrustedProxies;
 use crate::rooms::state::parse_check_kind;
 
 pub const DEFAULT_RESULT_RETENTION_DAYS: u32 = 7;
@@ -12,6 +13,7 @@ pub const DEFAULT_APPROVALS_PER_PERSON: u8 = 2;
 pub const DEFAULT_FAKE_WEBHOOK_SECRET: &str = "fake-webhook-secret";
 pub const DEFAULT_SWEEP_INTERVAL_SECS: u64 = 5 * 60;
 pub const DEFAULT_REFUND_BACKOFF_MS: u64 = 100;
+pub const DEFAULT_ENCLAVE_DAILY_CAP: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -52,6 +54,8 @@ pub struct Config {
     pub refund_backoff_ms: u64,
     pub public_origin: Option<String>,
     pub enclave_origin: Option<String>,
+    pub trusted_proxies: TrustedProxies,
+    pub enclave_daily_cap: u64,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -132,6 +136,8 @@ impl Config {
         let result_retention_days =
             parse_retention_days(lookup("RESULT_RETENTION_DAYS").as_deref())?;
         let verified_price_won = parse_price_won(lookup("VERIFIED_PRICE_WON").as_deref())?;
+        let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
+        let trusted_proxies = parse_trusted_proxies(env, lookup("TRUSTED_PROXIES").as_deref())?;
         let payment = parse_payment_setup(
             env,
             lookup("PAYMENT_GATEWAY").as_deref(),
@@ -147,7 +153,11 @@ impl Config {
             DEFAULT_REFUND_BACKOFF_MS,
             "REFUND_BACKOFF_MS",
         )?;
-        let public_origin = parse_public_origin(env, lookup("PUBLIC_ORIGIN").as_deref())?;
+        let enclave_daily_cap = parse_u64(
+            lookup("ENCLAVE_DAILY_CAP").as_deref(),
+            DEFAULT_ENCLAVE_DAILY_CAP,
+            "ENCLAVE_DAILY_CAP",
+        )?;
         let enclave_origin = lookup("ENCLAVE_ORIGIN")
             .map(|v| v.trim().trim_end_matches('/').to_owned())
             .filter(|v| !v.is_empty())
@@ -170,6 +180,8 @@ impl Config {
             refund_backoff_ms,
             public_origin,
             enclave_origin,
+            trusted_proxies,
+            enclave_daily_cap,
         })
     }
 
@@ -332,6 +344,21 @@ fn parse_public_origin(env: AppEnv, raw: Option<&str>) -> Result<Option<String>,
     Ok(Some(trimmed.to_owned()))
 }
 
+pub fn parse_trusted_proxies(
+    env: AppEnv,
+    raw: Option<&str>,
+) -> Result<TrustedProxies, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        if env == AppEnv::Production {
+            return Err(ConfigError::Missing("TRUSTED_PROXIES"));
+        }
+        return Ok(TrustedProxies::empty());
+    };
+    TrustedProxies::parse(raw).map_err(|_| ConfigError::Invalid {
+        var: "TRUSTED_PROXIES",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,8 +412,27 @@ mod tests {
 
     #[test]
     fn fake_gateway_is_refused_in_production_and_price_is_validated() {
+        let missing_origin = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PAYMENT_GATEWAY", "fake"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+        ]))
+        .unwrap_err();
+        assert_eq!(missing_origin, ConfigError::Missing("PUBLIC_ORIGIN"));
+
+        let missing_proxies = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PUBLIC_ORIGIN", "https://verify.co"),
+            ("PAYMENT_GATEWAY", "fake"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+        ]))
+        .unwrap_err();
+        assert_eq!(missing_proxies, ConfigError::Missing("TRUSTED_PROXIES"));
+
         let err = Config::from_lookup(map_lookup(&[
             ("VERIFY_ENV", "production"),
+            ("PUBLIC_ORIGIN", "https://verify.co"),
+            ("TRUSTED_PROXIES", "127.0.0.1/32"),
             ("PAYMENT_GATEWAY", "fake"),
             ("DATABASE_URL", "postgres://localhost/verify"),
         ]))
@@ -560,6 +606,68 @@ mod tests {
             Err(ConfigError::Invalid {
                 var: "PUBLIC_ORIGIN"
             })
+        );
+    }
+
+    #[test]
+    fn trusted_proxies_requires_non_empty_in_production_and_parses_cidrs() {
+        assert_eq!(
+            parse_trusted_proxies(AppEnv::Production, None),
+            Err(ConfigError::Missing("TRUSTED_PROXIES"))
+        );
+        assert_eq!(
+            parse_trusted_proxies(AppEnv::Production, Some("   ")),
+            Err(ConfigError::Missing("TRUSTED_PROXIES"))
+        );
+        assert!(
+            parse_trusted_proxies(AppEnv::Development, None)
+                .unwrap()
+                .is_empty()
+        );
+        let parsed = parse_trusted_proxies(
+            AppEnv::Production,
+            Some("127.0.0.1/32, 10.0.0.0/8, ::1/128"),
+        )
+        .unwrap();
+        assert!(parsed.contains("127.0.0.1".parse().unwrap()));
+        assert!(parsed.contains("10.9.8.7".parse().unwrap()));
+        assert!(parsed.contains("::1".parse().unwrap()));
+        assert!(!parsed.contains("203.0.113.1".parse().unwrap()));
+
+        assert_eq!(
+            parse_trusted_proxies(AppEnv::Development, Some("127.0.0.1")),
+            Err(ConfigError::Invalid {
+                var: "TRUSTED_PROXIES"
+            })
+        );
+    }
+
+    #[test]
+    fn enclave_daily_cap_parses_default_zero_and_invalid() {
+        let default_cfg = Config::from_lookup(map_lookup(&[(
+            "DATABASE_URL",
+            "postgres://localhost/verify",
+        )]))
+        .unwrap();
+        assert_eq!(default_cfg.enclave_daily_cap, DEFAULT_ENCLAVE_DAILY_CAP);
+        assert!(default_cfg.trusted_proxies.is_empty());
+
+        let zero_cfg = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("ENCLAVE_DAILY_CAP", "0"),
+        ]))
+        .unwrap();
+        assert_eq!(zero_cfg.enclave_daily_cap, 0);
+
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("ENCLAVE_DAILY_CAP", "-1"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "ENCLAVE_DAILY_CAP"
+            }
         );
     }
 }

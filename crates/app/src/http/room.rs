@@ -23,9 +23,14 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use crate::config::{DEFAULT_APPROVALS_PER_PERSON, DEFAULT_VERIFIED_PRICE_WON};
+use crate::config::{
+    DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_VERIFIED_PRICE_WON,
+};
 use crate::enclave::EnclaveClient;
-use crate::http::funnel::{Client, SubmitProbe};
+use crate::http::funnel::{Client, ClientAddr, SubmitProbe};
+use crate::http::limit::{
+    LimitKind, RateLimiter, api_limit_response, page_limit_response, render_limited_page,
+};
 use crate::http::pay::format_won;
 use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
 use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_expirable, is_overdue};
@@ -48,6 +53,7 @@ pub struct RoomsOptions {
     pub verified_checks: BTreeSet<CheckKind>,
     pub verified_price_won: i64,
     pub approvals_per_person: u8,
+    pub rate_limiter: Arc<RateLimiter>,
 }
 
 #[derive(Clone)]
@@ -60,6 +66,7 @@ pub struct Rooms {
     verified_checks: Arc<BTreeSet<CheckKind>>,
     verified_price_won: i64,
     approvals_per_person: u8,
+    rate_limiter: Arc<RateLimiter>,
 }
 
 impl Rooms {
@@ -83,6 +90,7 @@ impl Rooms {
                 verified_checks,
                 verified_price_won: DEFAULT_VERIFIED_PRICE_WON,
                 approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
+                rate_limiter: Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
             },
         )
     }
@@ -101,6 +109,7 @@ impl Rooms {
             verified_checks: Arc::new(options.verified_checks),
             verified_price_won: options.verified_price_won,
             approvals_per_person: options.approvals_per_person,
+            rate_limiter: options.rate_limiter,
         }
     }
 }
@@ -108,6 +117,7 @@ impl Rooms {
 pub fn routes(rooms: Rooms) -> Router {
     Router::new()
         .route("/", get(start))
+        .route("/limited", get(limited_page))
         .route("/static/room.js", get(script))
         .route("/static/room.css", get(style))
         .route("/static/PretendardVariable.woff2", get(font))
@@ -149,10 +159,12 @@ pub fn routes(rooms: Rooms) -> Router {
 }
 
 /// Adds the request log, the not-found page, and the security headers to the whole app.
-pub fn wrap(app: Router) -> Router {
+pub fn wrap(app: Router, hsts: bool) -> Router {
     app.route_layer(middleware::from_fn(log_request))
         .fallback(not_found)
-        .layer(middleware::map_response(security_headers))
+        .layer(middleware::map_response(move |response| {
+            security_headers(response, hsts)
+        }))
 }
 
 async fn log_request(request: Request, next: middleware::Next) -> Response {
@@ -177,7 +189,9 @@ const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
     frame-ancestors 'none'";
 
-async fn security_headers(mut response: Response) -> Response {
+const HSTS: &str = "max-age=31536000; includeSubDomains";
+
+async fn security_headers(mut response: Response, hsts: bool) -> Response {
     let headers = response.headers_mut();
     headers
         .entry(header::CACHE_CONTROL)
@@ -195,6 +209,12 @@ async fn security_headers(mut response: Response) -> Response {
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(CSP),
     );
+    if hsts {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static(HSTS),
+        );
+    }
     response
 }
 
@@ -279,6 +299,9 @@ impl Rooms {
 #[template(path = "start.html")]
 struct StartPage {
     verified_price_display: String,
+    daily_cap_reached: bool,
+    daily_cap_display: String,
+    daily_remaining_display: String,
 }
 
 #[derive(Template)]
@@ -691,16 +714,45 @@ async fn not_found() -> Response {
     failure_page(Failure::NotFound)
 }
 
+fn format_count(count: u64) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    grouped
+}
+
+#[derive(Deserialize)]
+struct LimitedQuery {
+    kind: Option<String>,
+}
+
+async fn limited_page(Query(query): Query<LimitedQuery>) -> Response {
+    render_limited_page(LimitKind::from_query(query.kind.as_deref()), None)
+}
+
 async fn start(State(rooms): State<Rooms>) -> Response {
+    let cap = rooms.rate_limiter.daily_cap_status();
     render(
         StartPage {
             verified_price_display: format_won(rooms.verified_price_won),
+            daily_cap_reached: cap.is_reached(),
+            daily_cap_display: format_count(cap.cap),
+            daily_remaining_display: format_count(cap.remaining),
         },
         StatusCode::OK,
     )
 }
 
-async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+async fn room_page(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    addr: ClientAddr,
+) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
         Err(f) => return failure_page(f),
@@ -724,7 +776,7 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
             },
             StatusCode::OK,
         ),
-        Stage::Input if verified => render_consent(&rooms, &token, &seat).await,
+        Stage::Input if verified => render_consent(&rooms, &token, &seat, addr, "/r/{token}").await,
         Stage::Input => input(&token, &seat),
         Stage::Waiting => waiting(&token, &seat, now),
         Stage::Held => held(&rooms, &token, &seat).await,
@@ -750,7 +802,11 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
     }
 }
 
-async fn consent_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+async fn consent_page(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    addr: ClientAddr,
+) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
         Err(f) => return failure_page(f),
@@ -764,10 +820,14 @@ async fn consent_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> 
             Partner::B => failure_page(Failure::NotFound),
         },
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Join { other_done } if other_done => render_consent(&rooms, &token, &seat).await,
+        Stage::Join { other_done } if other_done => {
+            render_consent(&rooms, &token, &seat, addr, "/r/{token}/consent").await
+        }
         Stage::Join { .. } => to_room(&token).into_response(),
         Stage::Held if !seat.flagged => to_room(&token).into_response(),
-        Stage::Input | Stage::Held => render_consent(&rooms, &token, &seat).await,
+        Stage::Input | Stage::Held => {
+            render_consent(&rooms, &token, &seat, addr, "/r/{token}/consent").await
+        }
         Stage::Waiting | Stage::Opened => to_room(&token).into_response(),
     }
 }
@@ -776,7 +836,12 @@ async fn render_consent(
     rooms: &Rooms,
     token: &ParticipantToken,
     seat: &ParticipantSeat,
+    addr: ClientAddr,
+    route: &'static str,
 ) -> Response {
+    if let Some(hit) = rooms.rate_limiter.peek_enclave_session(addr.bucket_ip()) {
+        return page_limit_response(route, hit);
+    }
     let attempts = match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
         Ok(n) => n,
         Err(err) => return failure_page(err.into()),
@@ -1073,7 +1138,10 @@ struct CreateBody {
     level: Option<String>,
 }
 
-async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
+async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Response {
+    if let Err(hit) = rooms.rate_limiter.check_room_create(addr.bucket_ip()) {
+        return api_limit_response("/api/rooms", hit);
+    }
     let base = if body.is_empty() {
         BaseLevel::SelfTyped
     } else {
@@ -1093,6 +1161,9 @@ async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
         BaseLevel::Verified => {
             if !rooms.store.supports_verified() {
                 return api_error(StatusCode::SERVICE_UNAVAILABLE, "enclave_unavailable");
+            }
+            if let Err(hit) = rooms.rate_limiter.check_verified_room_cap() {
+                return api_limit_response("/api/rooms", hit);
             }
             VerificationLevel::verified(rooms.verified_checks.iter().copied())
         }
@@ -1184,6 +1255,7 @@ fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
 async fn auth_start(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
+    addr: ClientAddr,
     headers: HeaderMap,
     body: Result<Json<AuthStartBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
@@ -1227,6 +1299,9 @@ async fn auth_start(
     let Some(level) = seat.view.level.to_enclave() else {
         return api_error(StatusCode::CONFLICT, "invalid_level");
     };
+    if let Err(hit) = rooms.rate_limiter.check_enclave_session(addr.bucket_ip()) {
+        return api_limit_response("/api/r/{token}/auth/start", hit);
+    }
     let room_expires_at = UnixSeconds((seat.view.ttl_anchor() + ROOM_TTL).unix_timestamp());
     let spec = SessionSpec {
         room_id: enclave::RoomId::from_bytes(*seat.room_id.0.as_bytes()),

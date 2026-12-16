@@ -45,7 +45,7 @@
 <div class="actions">
 {% if !limit_reached %}
 <button type="button" class="btn" data-action="start-auth" data-needs-key disabled>동의하고 간편인증 시작</button>
-<p class="hint center">남은 시도 {{ remaining_attempts }}회 · 독립 보안 화면으로 이동해요</p>
+<p class="hint center">남은 시도 {{ remaining_attempts }}회 · 독립 보안 화면으로 이동해요 · <a href="/privacy" class="link">개인정보처리방침</a> · <a href="/refund" class="link">환불정책</a></p>
 {% endif %}
 </div>
 {% endblock %}

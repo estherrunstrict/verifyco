@@ -13,6 +13,9 @@ use time::OffsetDateTime;
 use verify::cli::bench::BenchTarget;
 use verify::config::Config;
 use verify::enclave::{EnclaveClient, HttpEnclave};
+use verify::payments;
+use verify::payments::gateway::PaymentGateway;
+use verify::payments::refund::{RefundPolicy, sweep_due};
 use verify::rooms::{DispatchCompute, EngineCompute, RoomStore};
 
 #[derive(Parser)]
@@ -39,6 +42,8 @@ enum Command {
     Table(verify::cli::table::TableArgs),
     /// Print the invite funnel: rooms created, opened within 7 days, the accept rate, and more.
     Stats(verify::cli::stats::StatsArgs),
+    /// Inspect payments and retry failed refunds.
+    Refunds(verify::cli::refunds::RefundsArgs),
     /// Drive, verify tokens against, and benchmark the enclave stand-in.
     Enclave(verify::cli::enclave::EnclaveArgs),
     /// Time a code path.
@@ -70,6 +75,7 @@ async fn main() -> ExitCode {
         | Command::Migrate
         | Command::Room(_)
         | Command::Stats(_)
+        | Command::Refunds(_)
         | Command::Bench { .. } => {}
     }
     let config = match Config::from_env() {
@@ -84,9 +90,13 @@ async fn main() -> ExitCode {
         Command::Migrate => migrate(&config).await,
         Command::Room(args) => verify::cli::room::run(&config, args).await,
         Command::Stats(args) => verify::cli::stats::run(&config, args).await,
+        Command::Refunds(args) => verify::cli::refunds::run(&config, args).await,
         Command::Bench {
             target: BenchTarget::Room { rooms, level },
         } => verify::cli::room::bench(&config, rooms, level).await,
+        Command::Bench {
+            target: BenchTarget::Pay { webhooks },
+        } => verify::cli::refunds::bench_pay(&config, webhooks).await,
         Command::Engine(_) | Command::Table(_) | Command::Enclave(_) | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }
@@ -133,13 +143,27 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         }
         None => None,
     };
+    let gateway = payments::build_gateway(&config.payment, &pool);
     let compute = Arc::new(DispatchCompute::new(
         Arc::new(EngineCompute::new(table.clone())),
         enclave.clone(),
     ));
     let store = RoomStore::new(pool.clone(), compute);
-    tokio::spawn(sweep(store, config.result_retention()));
-    let app = verify::http::app_with_enclave(pool, table, enclave, config.verified_checks.clone());
+    tokio::spawn(sweep(
+        store,
+        gateway.clone(),
+        config.result_retention(),
+        config.sweep_interval(),
+        RefundPolicy::with_backoff(config.refund_backoff()),
+    ));
+    let app = verify::http::app_with_services(
+        pool,
+        table,
+        enclave,
+        config.verified_checks.clone(),
+        gateway,
+        config.verified_price_won,
+    );
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");
@@ -151,10 +175,14 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-const SWEEP_EVERY: Duration = Duration::from_secs(5 * 60);
-
-async fn sweep(store: RoomStore, retention: time::Duration) {
-    let mut tick = tokio::time::interval(SWEEP_EVERY);
+async fn sweep(
+    store: RoomStore,
+    gateway: Arc<dyn PaymentGateway>,
+    retention: time::Duration,
+    interval: Duration,
+    refund_policy: RefundPolicy,
+) {
+    let mut tick = tokio::time::interval(interval);
     loop {
         tick.tick().await;
         let now = OffsetDateTime::now_utc();
@@ -162,6 +190,15 @@ async fn sweep(store: RoomStore, retention: time::Duration) {
             Ok(0) => {}
             Ok(expired) => tracing::info!(expired, "expired overdue rooms"),
             Err(err) => tracing::error!(error = %err, "expiring overdue rooms failed"),
+        }
+        match sweep_due(store.pool(), gateway.as_ref(), &refund_policy, now).await {
+            Ok(report) if report.refunded == 0 && report.failed == 0 => {}
+            Ok(report) => tracing::info!(
+                refunded = report.refunded,
+                failed = report.failed,
+                "processed due refunds"
+            ),
+            Err(err) => tracing::error!(error = %err, "processing due refunds failed"),
         }
         match store.sweep_retention(now, retention).await {
             Ok(0) => {}

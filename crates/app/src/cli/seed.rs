@@ -6,6 +6,8 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use crate::config::Config;
+use crate::rooms::VerificationLevel;
 use crate::rooms::state::ROOM_TTL;
 
 /// Rooms per insert.
@@ -30,6 +32,12 @@ pub struct SeedArgs {
     /// Only the first partner submits, and the room expires 7 days after creation.
     #[arg(long)]
     expired: bool,
+    /// Seed paid verified rooms with CONFIRMED payments.
+    #[arg(long, conflicts_with_all = ["opened_after_hours", "expired"])]
+    paid: bool,
+    /// Seed overdue waiting rooms (8 days old, not yet expired) for `verify room expire`.
+    #[arg(long, conflicts_with_all = ["opened_after_hours", "expired", "created_hours_ago"])]
+    overdue: bool,
     /// Seed even though the database holds rooms that people used.
     #[arg(long)]
     force: bool,
@@ -50,8 +58,18 @@ fn hours(h: f64) -> Duration {
 
 impl SeedArgs {
     fn rooms(&self, now: OffsetDateTime) -> Result<Vec<SeedRoom>, String> {
+        if self.overdue {
+            return Ok(vec![
+                SeedRoom {
+                    created: now - (ROOM_TTL + Duration::days(1)),
+                    second_after: None,
+                    expired: false,
+                };
+                self.count
+            ]);
+        }
         let outcome_given = self.opened_after_hours.is_some() || self.waiting || self.expired;
-        if !outcome_given {
+        if !outcome_given && !self.paid {
             if self.created_hours_ago.is_some() {
                 return Err(
                     "--created-hours-ago needs --opened-after-hours, --waiting, or --expired"
@@ -201,8 +219,141 @@ pub async fn insert_seed(pool: &PgPool, rooms: &[SeedRoom]) -> Result<Vec<Uuid>,
     Ok(ids)
 }
 
+pub async fn insert_overdue_seed(
+    pool: &PgPool,
+    rooms: &[SeedRoom],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let mut ids = Vec::with_capacity(rooms.len());
+    for batch in rooms.chunks(SEED_BATCH) {
+        let mut tx = pool.begin().await?;
+        let mut room_ids = Vec::with_capacity(batch.len());
+        let mut created = Vec::with_capacity(batch.len());
+        for room in batch {
+            room_ids.push(Uuid::new_v4());
+            created.push(room.created);
+        }
+        sqlx::query(
+            "INSERT INTO rooms (id, status, base_level, key_check, created_at, updated_at)
+             SELECT id, 'CREATED', 'SELF_TYPED', decode(repeat('00', 28), 'hex'),
+                    created_at, created_at
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS t (id, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&created)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO room_events (room_id, event, from_status, to_status, created_at)
+             SELECT id, 'ROOM_CREATED', NULL, 'CREATED', created_at
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS t (id, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&created)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        ids.extend(room_ids);
+    }
+    Ok(ids)
+}
+
+pub async fn insert_paid_seed(
+    pool: &PgPool,
+    rooms: &[SeedRoom],
+    price_won: i64,
+    checks: &[&str],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let mut ids = Vec::with_capacity(rooms.len());
+    for batch in rooms.chunks(SEED_BATCH) {
+        let mut tx = pool.begin().await?;
+        let mut room_ids = Vec::with_capacity(batch.len());
+        let mut created = Vec::with_capacity(batch.len());
+        let mut pay_ids = Vec::with_capacity(batch.len());
+        let mut pay_keys = Vec::with_capacity(batch.len());
+        let mut ev_room = Vec::with_capacity(batch.len() * 2);
+        let mut ev_kind = Vec::with_capacity(batch.len() * 2);
+        let mut ev_from: Vec<Option<&str>> = Vec::with_capacity(batch.len() * 2);
+        let mut ev_to = Vec::with_capacity(batch.len() * 2);
+        let mut ev_at = Vec::with_capacity(batch.len() * 2);
+        for room in batch {
+            let room_id = Uuid::new_v4();
+            let pay_id = Uuid::new_v4();
+            room_ids.push(room_id);
+            created.push(room.created);
+            pay_ids.push(pay_id);
+            pay_keys.push(format!("seed-pk-{pay_id}"));
+
+            ev_room.push(room_id);
+            ev_kind.push("ROOM_CREATED");
+            ev_from.push(None);
+            ev_to.push("PENDING_PAYMENT");
+            ev_at.push(room.created);
+
+            ev_room.push(room_id);
+            ev_kind.push("PAYMENT_CONFIRMED");
+            ev_from.push(Some("PENDING_PAYMENT"));
+            ev_to.push("CREATED");
+            ev_at.push(room.created);
+        }
+        sqlx::query(
+            "INSERT INTO rooms (id, status, base_level, checks, key_check, created_at, paid_at, updated_at)
+             SELECT id, 'CREATED', 'VERIFIED', $3::text[], decode(repeat('00', 28), 'hex'),
+                    created_at, created_at, created_at
+             FROM unnest($1::uuid[], $2::timestamptz[]) AS t (id, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&created)
+        .bind(checks)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO room_events (room_id, event, from_status, to_status, created_at)
+             SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])",
+        )
+        .bind(&ev_room)
+        .bind(&ev_kind)
+        .bind(&ev_from)
+        .bind(&ev_to)
+        .bind(&ev_at)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO payments (id, room_id, provider, payment_key, amount_won, status, created_at, updated_at)
+             SELECT pay_id, room_id, 'fake', pay_key, $5, 'CONFIRMED', created_at, created_at
+             FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::timestamptz[])
+                 AS t (pay_id, room_id, pay_key, created_at)",
+        )
+        .bind(&pay_ids)
+        .bind(&room_ids)
+        .bind(&pay_keys)
+        .bind(&created)
+        .bind(price_won)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO fake_gateway_calls (operation, room_id, payment_key, amount_won, outcome, created_at)
+             SELECT 'confirm', room_id, pay_key, $4, 'ok', created_at
+             FROM unnest($1::uuid[], $2::text[], $3::timestamptz[])
+                 AS t (room_id, pay_key, created_at)",
+        )
+        .bind(&room_ids)
+        .bind(&pay_keys)
+        .bind(&created)
+        .bind(price_won)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        ids.extend(room_ids);
+    }
+    Ok(ids)
+}
+
 /// Seeds the rooms `args` describe and prints their ids.
-pub async fn seed(pool: &PgPool, args: &SeedArgs) -> Result<(), Box<dyn std::error::Error>> {
+pub async fn seed(
+    pool: &PgPool,
+    config: &Config,
+    args: &SeedArgs,
+) -> Result<(), Box<dyn std::error::Error>> {
     let used: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM participants)")
         .fetch_one(pool)
         .await?;
@@ -214,7 +365,15 @@ pub async fn seed(pool: &PgPool, args: &SeedArgs) -> Result<(), Box<dyn std::err
         );
     }
     let rooms = args.rooms(OffsetDateTime::now_utc())?;
-    let ids = insert_seed(pool, &rooms).await?;
+    let ids = if args.paid {
+        let level = VerificationLevel::verified(config.verified_checks.iter().copied());
+        let checks = level.check_names();
+        insert_paid_seed(pool, &rooms, config.verified_price_won, &checks).await?
+    } else if args.overdue {
+        insert_overdue_seed(pool, &rooms).await?
+    } else {
+        insert_seed(pool, &rooms).await?
+    };
     println!("seeded {} rooms", ids.len());
     for id in ids.iter().take(IDS_LISTED) {
         println!("  {id}");
@@ -237,6 +396,8 @@ mod tests {
                 opened_after_hours: opened,
                 waiting,
                 expired,
+                paid: false,
+                overdue: false,
                 force: false,
             };
         let opened = args(Some(72.0), Some(5.0), false, false)

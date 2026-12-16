@@ -7,9 +7,52 @@
   const MAX_MAN = 100000000; // 1조 won, the engine's largest amount, in 만 원.
 
   // "#<key>" for partner B, "#<key>.<token_b>" for partner A, who copies B's link from it.
-  function fragment() {
-    const [key = "", peer = ""] = location.hash.slice(1).split(".");
+  function parseHash(raw) {
+    const [key = "", peer = ""] = (raw || "").replace(/^#/, "").split(".");
     return { key: HEX64.test(key) ? key : null, peer: HEX64.test(peer) ? peer : null };
+  }
+
+  function fragment() {
+    return parseHash(location.hash);
+  }
+
+  function fragStorageKey() {
+    const tok = token();
+    return tok ? "verify:frag:" + tok : null;
+  }
+
+  function saveFragment() {
+    const key = fragStorageKey();
+    const frag = fragment();
+    if (!key || !frag.key) return;
+    const serialized = "#" + frag.key + (frag.peer ? "." + frag.peer : "");
+    try {
+      sessionStorage.setItem(key, serialized);
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+  }
+
+  function restoreFragment() {
+    const key = fragStorageKey();
+    if (!key) return;
+    try {
+      if (!fragment().key) {
+        const saved = sessionStorage.getItem(key);
+        if (saved) {
+          const frag = parseHash(saved);
+          if (frag.key) {
+            const normalized = "#" + frag.key + (frag.peer ? "." + frag.peer : "");
+            history.replaceState(null, "", location.pathname + location.search + normalized);
+          }
+        }
+      }
+      if (page() !== "checkout") {
+        sessionStorage.removeItem(key);
+      }
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
   }
 
   const page = () => document.body.dataset.page;
@@ -22,6 +65,8 @@
   }
 
   function init() {
+    restoreFragment();
+    if (page() === "checkout") saveFragment();
     const frag = fragment();
     for (const el of all("[data-needs-key]")) {
       if (el === document.body) continue;
@@ -273,6 +318,19 @@
   });
 
   document.addEventListener("submit", (event) => {
+    const checkout = event.target.closest('[data-form="checkout"]');
+    if (checkout) {
+      const button = one('button[type="submit"]', checkout);
+      if (button) {
+        if (button.disabled) {
+          event.preventDefault();
+          return;
+        }
+        button.disabled = true;
+      }
+      saveFragment();
+      return;
+    }
     const form = event.target.closest('[data-form="submit"]');
     if (!form) return;
     event.preventDefault();

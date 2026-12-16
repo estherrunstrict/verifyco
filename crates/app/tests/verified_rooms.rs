@@ -17,7 +17,10 @@ use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
+use verify::config::{DEFAULT_FAKE_WEBHOOK_SECRET, DEFAULT_VERIFIED_PRICE_WON};
 use verify::enclave::{CombineInput, EnclaveClient, EnclaveError, OpenedSession};
+use verify::payments::confirm::{ConfirmInput, confirm_payment};
+use verify::payments::fake::FakeGateway;
 use verify::rooms::{
     ComputeError, DispatchCompute, EngineCompute, Partner, ReportRead, RoomError, RoomId,
     RoomStatus, RoomStore, Submission, VerificationLevel,
@@ -229,6 +232,22 @@ fn make_store(pool: PgPool, enclave: Arc<InProcessEnclave>) -> RoomStore {
     RoomStore::new(pool, compute)
 }
 
+async fn pay_room(pool: &PgPool, room_id: RoomId) {
+    let gateway = FakeGateway::new(pool.clone(), DEFAULT_FAKE_WEBHOOK_SECRET);
+    confirm_payment(
+        pool,
+        &gateway,
+        DEFAULT_VERIFIED_PRICE_WON,
+        ConfirmInput {
+            room_id,
+            payment_key: format!("test-pk-{}", room_id.0),
+            amount_won: DEFAULT_VERIFIED_PRICE_WON,
+        },
+    )
+    .await
+    .unwrap();
+}
+
 async fn sealed_count(pool: &PgPool, room_id: RoomId) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM sealed_inputs WHERE room_id = $1")
         .bind(room_id.0)
@@ -355,6 +374,7 @@ async fn partner_b_cannot_submit_before_a_and_opening_deletes_both_sealed_tokens
     let store = make_store(pool.clone(), enclave.clone());
     let level = VerificationLevel::verified_all_checks();
     let invite = store.create(&level).await.unwrap();
+    pay_room(&pool, invite.room_id).await;
 
     let token_a = enclave
         .mint_token(
@@ -476,6 +496,7 @@ async fn hold_keeps_both_tokens_and_expiry_deletes_tokens_and_notices(pool: PgPo
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite.room_id).await;
 
     let token_a = enclave
         .mint_token(
@@ -527,6 +548,7 @@ async fn hold_keeps_both_tokens_and_expiry_deletes_tokens_and_notices(pool: PgPo
         events(&pool, invite.room_id).await,
         [
             "ROOM_CREATED",
+            "PAYMENT_CONFIRMED",
             "FIRST_SUBMITTED",
             "SECOND_SUBMITTED",
             "HOLD_REQUIRED"
@@ -547,11 +569,16 @@ async fn hold_keeps_both_tokens_and_expiry_deletes_tokens_and_notices(pool: PgPo
         );
     }
 
-    sqlx::query("UPDATE rooms SET created_at = created_at - interval '7 days' WHERE id = $1")
-        .bind(invite.room_id.0)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE rooms
+         SET created_at = created_at - interval '7 days',
+             paid_at = paid_at - interval '7 days'
+         WHERE id = $1",
+    )
+    .bind(invite.room_id.0)
+    .execute(&pool)
+    .await
+    .unwrap();
     let expired = store.expire_due(OffsetDateTime::now_utc()).await.unwrap();
     assert_eq!(expired, 1);
 
@@ -582,10 +609,12 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite.room_id).await;
     let other_room = store
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, other_room.room_id).await;
 
     let token_a = enclave
         .mint_token(
@@ -716,7 +745,7 @@ async fn token_for_another_room_or_partner_or_check_set_is_refused_without_chang
     assert_eq!(view.sealed_by, BTreeSet::from([Partner::A]));
     assert_eq!(
         events(&pool, invite.room_id).await,
-        ["ROOM_CREATED", "FIRST_SUBMITTED"]
+        ["ROOM_CREATED", "PAYMENT_CONFIRMED", "FIRST_SUBMITTED"]
     );
 }
 
@@ -734,6 +763,7 @@ async fn concurrent_second_submits_combine_once_for_both_open_and_held(pool: PgP
             .create(&VerificationLevel::verified_all_checks())
             .await
             .unwrap();
+        pay_room(&pool, invite.room_id).await;
         let token_a = enclave
             .mint_token(
                 invite.room_id,
@@ -811,6 +841,7 @@ async fn combine_timeout_rolls_back_so_partner_can_retry(pool: PgPool) {
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite.room_id).await;
     let token_a = slow_enclave
         .mint_token(
             invite.room_id,
@@ -869,7 +900,7 @@ async fn combine_timeout_rolls_back_so_partner_can_retry(pool: PgPool) {
     assert_eq!(sealed_count(&pool, invite.room_id).await, 1);
     assert_eq!(
         events(&pool, invite.room_id).await,
-        ["ROOM_CREATED", "FIRST_SUBMITTED"]
+        ["ROOM_CREATED", "PAYMENT_CONFIRMED", "FIRST_SUBMITTED"]
     );
 
     let retry_store = slow_store.with_combine_timeout(Duration::from_secs(2));
@@ -896,6 +927,7 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite.room_id).await;
     let tok_a = enclave
         .mint_token(
             invite.room_id,
@@ -985,6 +1017,7 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite2.room_id).await;
     let tok_a2 = enclave
         .mint_token(
             invite2.room_id,
@@ -1042,6 +1075,7 @@ async fn both_flagged_hold_disclose_and_reverify_flows(pool: PgPool) {
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite3.room_id).await;
     let tok_a3 = enclave
         .mint_token(
             invite3.room_id,
@@ -1173,8 +1207,9 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
     assert_eq!(early_invite.status, 303);
     assert_eq!(
         early_invite.header("location"),
-        Some(format!("/r/{tok_a_hex}").as_str())
+        Some(format!("/r/{tok_a_hex}/checkout").as_str())
     );
+    pay_room(&pool, room_id).await;
 
     let wrong_body = s
         .send(
@@ -1347,6 +1382,7 @@ async fn http_verified_hold_disclose_reverify_level_mismatch_and_invite_gating(p
         .await
         .json();
     let room_id2 = RoomId(Uuid::parse_str(created2["room_id"].as_str().unwrap()).unwrap());
+    pay_room(&pool, room_id2).await;
     let a2 = created2["token_a"].as_str().unwrap();
     let b2 = created2["token_b"].as_str().unwrap();
     let k2 = created2["key"].as_str().unwrap();
@@ -1425,6 +1461,7 @@ async fn report_token_expiry_refresh_limit_tamper_and_retention_sweep(pool: PgPo
         .await
         .json();
     let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+    pay_room(&pool, room_id).await;
     let a = created["token_a"].as_str().unwrap().to_owned();
     let b = created["token_b"].as_str().unwrap().to_owned();
     let k = created["key"].as_str().unwrap().to_owned();
@@ -1570,6 +1607,7 @@ async fn cross_room_report_token_transplant_is_refused(pool: PgPool) {
 
     let open_room = async |store: &RoomStore| {
         let inv = store.create(&level).await.unwrap();
+        pay_room(&pool, inv.room_id).await;
         let pa = enclave
             .mint_token(
                 inv.room_id,
@@ -1712,6 +1750,7 @@ async fn expired_cross_room_report_token_is_rejected_before_expiry_or_refresh(po
 
     let open_room = async || {
         let inv = store.create(&level).await.unwrap();
+        pay_room(&pool, inv.room_id).await;
         let pa = enclave
             .mint_token(
                 inv.room_id,
@@ -1789,6 +1828,7 @@ async fn disclose_and_reverify_on_already_expired_room_return_410_expired(pool: 
         .await
         .json();
     let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+    pay_room(&pool, room_id).await;
     let a = created["token_a"].as_str().unwrap().to_owned();
     let b = created["token_b"].as_str().unwrap().to_owned();
     let k = created["key"].as_str().unwrap().to_owned();
@@ -1826,11 +1866,16 @@ async fn disclose_and_reverify_on_already_expired_room_return_410_expired(pool: 
     )
     .await;
 
-    sqlx::query("UPDATE rooms SET created_at = created_at - interval '8 days' WHERE id = $1")
-        .bind(room_id.0)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE rooms
+         SET created_at = created_at - interval '8 days',
+             paid_at = paid_at - interval '8 days'
+         WHERE id = $1",
+    )
+    .bind(room_id.0)
+    .execute(&pool)
+    .await
+    .unwrap();
     let store = make_store(pool.clone(), enclave.clone());
     assert_eq!(
         store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
@@ -1880,6 +1925,7 @@ async fn sweep_retention_clears_orphaned_participant_private_results(pool: PgPoo
         .create(&VerificationLevel::verified_all_checks())
         .await
         .unwrap();
+    pay_room(&pool, invite.room_id).await;
     let pa = enclave
         .mint_token(
             invite.room_id,
@@ -1955,6 +2001,7 @@ async fn concurrent_first_submits_do_not_overwrite_accepted_partner_token(pool: 
             .await
             .json();
         let room_id = RoomId(Uuid::parse_str(created["room_id"].as_str().unwrap()).unwrap());
+        pay_room(&pool, room_id).await;
         let a = created["token_a"].as_str().unwrap().to_owned();
         let b = created["token_b"].as_str().unwrap().to_owned();
         let k = created["key"].as_str().unwrap().to_owned();

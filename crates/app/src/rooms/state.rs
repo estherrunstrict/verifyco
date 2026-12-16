@@ -12,6 +12,7 @@ pub const ROOM_TTL: Duration = Duration::days(7);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoomStatus {
+    PendingPayment,
     Created,
     WaitingForPartner,
     Held,
@@ -290,6 +291,7 @@ impl FromStr for HoldState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomPhase {
+    PendingPayment,
     Created,
     WaitingForPartner { sealed_by: Partner },
     Held(HoldState),
@@ -300,6 +302,7 @@ pub enum RoomPhase {
 impl RoomPhase {
     pub fn status(&self) -> RoomStatus {
         match self {
+            RoomPhase::PendingPayment => RoomStatus::PendingPayment,
             RoomPhase::Created => RoomStatus::Created,
             RoomPhase::WaitingForPartner { .. } => RoomStatus::WaitingForPartner,
             RoomPhase::Held(_) => RoomStatus::Held,
@@ -310,7 +313,10 @@ impl RoomPhase {
 
     pub fn sealed_by(&self) -> BTreeSet<Partner> {
         match self {
-            RoomPhase::Created | RoomPhase::Opened | RoomPhase::Expired => BTreeSet::new(),
+            RoomPhase::PendingPayment
+            | RoomPhase::Created
+            | RoomPhase::Opened
+            | RoomPhase::Expired => BTreeSet::new(),
             RoomPhase::WaitingForPartner { sealed_by } => BTreeSet::from([*sealed_by]),
             RoomPhase::Held(_) => BTreeSet::from([Partner::A, Partner::B]),
         }
@@ -330,6 +336,11 @@ impl RoomPhase {
         hold_state: Option<HoldState>,
     ) -> Result<Self, String> {
         match (status, hold_state) {
+            (RoomStatus::PendingPayment, None)
+                if base == BaseLevel::Verified && sealed_by.is_empty() =>
+            {
+                Ok(RoomPhase::PendingPayment)
+            }
             (RoomStatus::Created, None) if sealed_by.is_empty() => Ok(RoomPhase::Created),
             (RoomStatus::WaitingForPartner, None) if sealed_by.len() == 1 => {
                 let partner = *sealed_by.iter().next().expect("len == 1");
@@ -375,6 +386,7 @@ impl Room {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RoomEvent {
+    PaymentConfirmed,
     FirstSubmitted {
         by: Partner,
         level: VerificationLevel,
@@ -397,6 +409,7 @@ pub enum RoomEvent {
 impl RoomEvent {
     pub fn kind(&self) -> EventKind {
         match self {
+            RoomEvent::PaymentConfirmed => EventKind::PaymentConfirmed,
             RoomEvent::FirstSubmitted { .. } => EventKind::FirstSubmitted,
             RoomEvent::SecondSubmitted { .. } => EventKind::SecondSubmitted,
             RoomEvent::Disclosed { .. } => EventKind::Disclosed,
@@ -410,6 +423,7 @@ impl RoomEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     RoomCreated,
+    PaymentConfirmed,
     FirstSubmitted,
     SecondSubmitted,
     HoldRequired,
@@ -417,6 +431,7 @@ pub enum EventKind {
     Reverified,
     ReportRefreshed,
     TtlExpired,
+    Refunded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -428,11 +443,13 @@ pub struct RecordedEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
+    SetPaidAt,
     SealInput,
     StoreOpenResults,
     StoreHoldNotices,
     DeleteSealedInputs,
     ClearNotices,
+    MarkRefundDue,
     RecordEvent(RecordedEvent),
 }
 
@@ -595,6 +612,33 @@ pub fn transition(room: &Room, event: &RoomEvent) -> Result<Transition, Transiti
         event: event.kind(),
     };
     match (&room.phase, event) {
+        (RoomPhase::PendingPayment, RoomEvent::PaymentConfirmed)
+            if room.level.base == BaseLevel::Verified =>
+        {
+            Ok(Transition::Direct {
+                next: RoomPhase::Created,
+                effects: vec![
+                    Effect::SetPaidAt,
+                    Effect::RecordEvent(RecordedEvent {
+                        event: EventKind::PaymentConfirmed,
+                        from: RoomStatus::PendingPayment,
+                        to: RoomStatus::Created,
+                    }),
+                ],
+            })
+        }
+        (RoomPhase::PendingPayment, RoomEvent::TtlExpired)
+            if room.level.base == BaseLevel::Verified =>
+        {
+            Ok(Transition::Direct {
+                next: RoomPhase::Expired,
+                effects: vec![Effect::RecordEvent(RecordedEvent {
+                    event: EventKind::TtlExpired,
+                    from: RoomStatus::PendingPayment,
+                    to: RoomStatus::Expired,
+                })],
+            })
+        }
         (RoomPhase::Created, RoomEvent::FirstSubmitted { by, .. })
             if room.level.base == BaseLevel::SelfTyped || *by == Partner::A =>
         {
@@ -683,18 +727,21 @@ pub fn transition(room: &Room, event: &RoomEvent) -> Result<Transition, Transiti
         (
             RoomPhase::Created | RoomPhase::WaitingForPartner { .. } | RoomPhase::Held(_),
             RoomEvent::TtlExpired,
-        ) => Ok(Transition::Direct {
-            next: RoomPhase::Expired,
-            effects: vec![
-                Effect::DeleteSealedInputs,
-                Effect::ClearNotices,
-                Effect::RecordEvent(RecordedEvent {
-                    event: EventKind::TtlExpired,
-                    from,
-                    to: RoomStatus::Expired,
-                }),
-            ],
-        }),
+        ) => {
+            let mut effects = vec![Effect::DeleteSealedInputs, Effect::ClearNotices];
+            if room.level.base == BaseLevel::Verified {
+                effects.push(Effect::MarkRefundDue);
+            }
+            effects.push(Effect::RecordEvent(RecordedEvent {
+                event: EventKind::TtlExpired,
+                from,
+                to: RoomStatus::Expired,
+            }));
+            Ok(Transition::Direct {
+                next: RoomPhase::Expired,
+                effects,
+            })
+        }
         _ => Err(not_allowed()),
     }
 }
@@ -702,7 +749,10 @@ pub fn transition(room: &Room, event: &RoomEvent) -> Result<Transition, Transiti
 pub fn is_expirable(status: RoomStatus) -> bool {
     matches!(
         status,
-        RoomStatus::Created | RoomStatus::WaitingForPartner | RoomStatus::Held
+        RoomStatus::PendingPayment
+            | RoomStatus::Created
+            | RoomStatus::WaitingForPartner
+            | RoomStatus::Held
     )
 }
 
@@ -742,6 +792,7 @@ macro_rules! named {
 }
 
 named!(RoomStatus {
+    PendingPayment => "PENDING_PAYMENT",
     Created => "CREATED",
     WaitingForPartner => "WAITING_FOR_PARTNER",
     Held => "HELD",
@@ -766,6 +817,7 @@ named!(Module {
 
 named!(EventKind {
     RoomCreated => "ROOM_CREATED",
+    PaymentConfirmed => "PAYMENT_CONFIRMED",
     FirstSubmitted => "FIRST_SUBMITTED",
     SecondSubmitted => "SECOND_SUBMITTED",
     HoldRequired => "HOLD_REQUIRED",
@@ -773,6 +825,7 @@ named!(EventKind {
     Reverified => "REVERIFIED",
     ReportRefreshed => "REPORT_REFRESHED",
     TtlExpired => "TTL_EXPIRED",
+    Refunded => "REFUNDED",
 });
 
 #[cfg(test)]
@@ -795,7 +848,11 @@ mod tests {
     }
 
     fn events_for(level: &VerificationLevel) -> Vec<RoomEvent> {
-        let mut out = vec![RoomEvent::TtlExpired, RoomEvent::ReportRefreshed];
+        let mut out = vec![
+            RoomEvent::PaymentConfirmed,
+            RoomEvent::TtlExpired,
+            RoomEvent::ReportRefreshed,
+        ];
         for by in Partner::ALL {
             out.push(RoomEvent::FirstSubmitted {
                 by: *by,
@@ -900,6 +957,7 @@ mod tests {
     fn verified_exhaustive_transition_matrix() {
         let level = VerificationLevel::verified_all_checks();
         let mut phases = vec![
+            RoomPhase::PendingPayment,
             RoomPhase::Created,
             RoomPhase::WaitingForPartner {
                 sealed_by: Partner::A,
@@ -917,6 +975,7 @@ mod tests {
             for event in &events {
                 let r = verified_room(phase.clone());
                 let expected_ok = match (phase, event) {
+                    (RoomPhase::PendingPayment, RoomEvent::PaymentConfirmed) => true,
                     (RoomPhase::Created, RoomEvent::FirstSubmitted { by: Partner::A, .. }) => true,
                     (
                         RoomPhase::WaitingForPartner {
@@ -930,7 +989,8 @@ mod tests {
                     }
                     (RoomPhase::Opened, RoomEvent::ReportRefreshed) => true,
                     (
-                        RoomPhase::Created
+                        RoomPhase::PendingPayment
+                        | RoomPhase::Created
                         | RoomPhase::WaitingForPartner { .. }
                         | RoomPhase::Held(_),
                         RoomEvent::TtlExpired,
@@ -941,6 +1001,16 @@ mod tests {
                 if expected_ok {
                     allowed += 1;
                     assert!(got.is_ok(), "{r:?} {event:?} should be allowed: {got:?}");
+                    if matches!(event, RoomEvent::TtlExpired)
+                        && let Ok(Transition::Direct { effects, .. }) = &got
+                    {
+                        let marks_refund = effects.contains(&Effect::MarkRefundDue);
+                        assert_eq!(
+                            marks_refund,
+                            !matches!(phase, RoomPhase::PendingPayment),
+                            "{phase:?}"
+                        );
+                    }
                 } else {
                     assert_eq!(
                         got,
@@ -953,7 +1023,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(allowed, 2 + 2 + 21 + 1);
+        assert_eq!(allowed, 2 + 2 + 2 + 21 + 1);
     }
 
     #[test]

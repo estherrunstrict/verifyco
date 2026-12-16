@@ -123,8 +123,15 @@ pub struct RoomView {
     pub sealed_by: BTreeSet<Partner>,
     pub results_stored: i64,
     pub created_at: OffsetDateTime,
+    pub paid_at: Option<OffsetDateTime>,
     pub opened_at: Option<OffsetDateTime>,
     pub events: Vec<EventRow>,
+}
+
+impl RoomView {
+    pub fn ttl_anchor(&self) -> OffsetDateTime {
+        self.paid_at.unwrap_or(self.created_at)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,7 +193,7 @@ impl RoomStore {
     }
 
     /// Creates a room that asks `level` of both partners. The key is generated here and returned,
-    /// never stored.
+    /// never stored. Verified rooms start in `PENDING_PAYMENT`.
     pub async fn create(&self, level: &VerificationLevel) -> Result<Invite, RoomError> {
         let invite = Invite {
             room_id: RoomId(Uuid::new_v4()),
@@ -194,12 +201,17 @@ impl RoomStore {
             token_a: ParticipantToken::generate(),
             token_b: ParticipantToken::generate(),
         };
+        let initial_status = match level.base {
+            BaseLevel::SelfTyped => RoomStatus::Created,
+            BaseLevel::Verified => RoomStatus::PendingPayment,
+        };
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO rooms (id, base_level, checks, modules, key_check)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO rooms (id, status, base_level, checks, modules, key_check)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(invite.room_id.0)
+        .bind(initial_status.as_str())
         .bind(level.base.as_str())
         .bind(level.check_names())
         .bind(level.module_names())
@@ -222,12 +234,12 @@ impl RoomStore {
             invite.room_id,
             EventKind::RoomCreated,
             None,
-            RoomStatus::Created,
+            initial_status,
             OffsetDateTime::now_utc(),
         )
         .await?;
         tx.commit().await?;
-        tracing::debug!(room = %invite.room_id.0, level = %level, "room created");
+        tracing::debug!(room = %invite.room_id.0, level = %level, status = %initial_status, "room created");
         Ok(invite)
     }
 
@@ -290,6 +302,12 @@ impl RoomStore {
             RoomStatus::Held | RoomStatus::Opened | RoomStatus::Expired
         ) {
             return Err(RoomError::Closed(room.status()));
+        }
+        if room.status() == RoomStatus::PendingPayment {
+            return Err(RoomError::Rejected(TransitionError::NotAllowed {
+                from: RoomStatus::PendingPayment,
+                event: EventKind::FirstSubmitted,
+            }));
         }
         if submission.base_level() != room.level.base {
             return Err(RoomError::Rejected(TransitionError::LevelMismatch {
@@ -460,7 +478,7 @@ impl RoomStore {
     ) -> Result<PrivateNotice, RoomError> {
         let row: Option<PrivateReadRow> = sqlx::query_as(
             "SELECT r.status, r.base_level, r.checks, r.modules, r.hold_state,
-                    r.created_at, r.key_check, p.sealed_private
+                    r.created_at, r.paid_at, r.key_check, p.sealed_private
              FROM participants p
              JOIN rooms r ON r.id = p.room_id
              WHERE p.token_hash = $1 AND p.room_id = $2 AND p.partner = $3",
@@ -483,15 +501,17 @@ impl RoomStore {
                 event: EventKind::HoldRequired,
             }));
         }
-        if status == RoomStatus::Expired
-            || (is_expirable(status) && is_overdue(row.created_at, now))
-        {
+        let ttl_anchor = row.paid_at.unwrap_or(row.created_at);
+        if status == RoomStatus::Expired || (is_expirable(status) && is_overdue(ttl_anchor, now)) {
             if status != RoomStatus::Expired {
                 let _ = self.expire_room(room_id, now).await?;
             }
             return Err(RoomError::Expired);
         }
-        if matches!(status, RoomStatus::Created | RoomStatus::WaitingForPartner) {
+        if matches!(
+            status,
+            RoomStatus::PendingPayment | RoomStatus::Created | RoomStatus::WaitingForPartner
+        ) {
             return Err(RoomError::NotReady);
         }
         let Some(packed) = row.sealed_private else {
@@ -527,7 +547,7 @@ impl RoomStore {
         now: OffsetDateTime,
     ) -> Result<ReportRead, RoomError> {
         let row: Option<ReportReadRow> = sqlx::query_as(
-            "SELECT status, base_level, checks, modules, shared_report, report_token, created_at
+            "SELECT status, base_level, checks, modules, shared_report, report_token, created_at, paid_at
              FROM rooms WHERE id = $1",
         )
         .bind(room_id.0)
@@ -539,16 +559,17 @@ impl RoomStore {
         let status: RoomStatus = decode(&row.status)?;
         let level = VerificationLevel::from_parts(&row.base_level, &row.checks, &row.modules)
             .map_err(RoomError::Unreadable)?;
-        if status == RoomStatus::Expired
-            || (is_expirable(status) && is_overdue(row.created_at, now))
-        {
+        let ttl_anchor = row.paid_at.unwrap_or(row.created_at);
+        if status == RoomStatus::Expired || (is_expirable(status) && is_overdue(ttl_anchor, now)) {
             if status != RoomStatus::Expired {
                 let _ = self.expire_room(room_id, now).await?;
             }
             return Ok(ReportRead::Expired);
         }
         match status {
-            RoomStatus::Created | RoomStatus::WaitingForPartner => Ok(ReportRead::Waiting),
+            RoomStatus::PendingPayment | RoomStatus::Created | RoomStatus::WaitingForPartner => {
+                Ok(ReportRead::Waiting)
+            }
             RoomStatus::Held => Ok(ReportRead::Held),
             RoomStatus::Expired => Ok(ReportRead::Expired),
             RoomStatus::Opened => match level.base {
@@ -644,14 +665,16 @@ impl RoomStore {
         Ok(verified)
     }
 
-    /// Expires every room still `CREATED`, `WAITING_FOR_PARTNER`, or `HELD` `ROOM_TTL` after
-    /// creation, deleting all sealed inputs and clearing stored notices.
+    /// Expires every room still `PENDING_PAYMENT`, `CREATED`, `WAITING_FOR_PARTNER`, or `HELD`
+    /// `ROOM_TTL` after `coalesce(paid_at, created_at)`, deleting all sealed inputs, clearing
+    /// stored notices, and setting `REFUND_DUE` on paid rooms in the same transaction.
     pub async fn expire_due(&self, now: OffsetDateTime) -> Result<u64, RoomError> {
         let mut tx = self.pool.begin().await?;
         let due: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM rooms
-             WHERE status IN ('CREATED', 'WAITING_FOR_PARTNER', 'HELD') AND created_at <= $1
-             ORDER BY created_at FOR UPDATE SKIP LOCKED",
+             WHERE status IN ('PENDING_PAYMENT', 'CREATED', 'WAITING_FOR_PARTNER', 'HELD')
+               AND coalesce(paid_at, created_at) <= $1
+             ORDER BY coalesce(paid_at, created_at) FOR UPDATE SKIP LOCKED",
         )
         .bind(now - ROOM_TTL)
         .fetch_all(&mut *tx)
@@ -659,7 +682,7 @@ impl RoomStore {
         for id in &due {
             let room_id = RoomId(*id);
             let (room, _, _) = lock_room(&mut tx, room_id).await?;
-            self.apply_direct(
+            apply_direct_in(
                 &mut tx,
                 RoomRef {
                     id: room_id,
@@ -681,22 +704,11 @@ impl RoomStore {
         now: OffsetDateTime,
     ) -> Result<bool, RoomError> {
         let mut tx = self.pool.begin().await?;
-        let (room, created_at, _) = lock_room(&mut tx, room_id).await?;
-        if !is_expirable(room.status()) || !is_overdue(created_at, now) {
-            return Ok(false);
+        let expired = expire_room_in(&mut tx, room_id, now).await?;
+        if expired {
+            tx.commit().await?;
         }
-        self.apply_direct(
-            &mut tx,
-            RoomRef {
-                id: room_id,
-                room: &room,
-                now,
-            },
-            &RoomEvent::TtlExpired,
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok(expired)
     }
 
     /// Clears `shared_report`, `report_token`, `private_result`, and `sealed_private` on `OPENED`
@@ -752,7 +764,7 @@ impl RoomStore {
 
     pub async fn show(&self, room_id: RoomId) -> Result<Option<RoomView>, RoomError> {
         let row: Option<ShowRow> = sqlx::query_as(
-            "SELECT r.status, r.base_level, r.checks, r.modules, r.created_at, r.opened_at,
+            "SELECT r.status, r.base_level, r.checks, r.modules, r.created_at, r.paid_at, r.opened_at,
                 (SELECT count(*) FROM participants p
                  WHERE p.room_id = r.id
                    AND (p.private_result IS NOT NULL OR p.sealed_private IS NOT NULL))
@@ -769,6 +781,7 @@ impl RoomStore {
             checks,
             modules,
             created_at,
+            paid_at,
             opened_at,
             results_stored,
         }) = row
@@ -799,6 +812,7 @@ impl RoomStore {
             sealed_by,
             results_stored,
             created_at,
+            paid_at,
             opened_at,
             events: events
                 .into_iter()
@@ -820,13 +834,7 @@ impl RoomStore {
         target: RoomRef<'_>,
         event: &RoomEvent,
     ) -> Result<SubmitOutcome, RoomError> {
-        let Transition::Direct { next, effects } = transition(target.room, event)? else {
-            return Err(RoomError::Unreadable(
-                "direct transition unexpectedly required combine".into(),
-            ));
-        };
-        self.apply_effects_and_update(tx, target, &next, &effects, None, None)
-            .await
+        apply_direct_in(tx, target, event).await
     }
 
     async fn run_event(
@@ -931,136 +939,238 @@ impl RoomStore {
         submitter: Option<Submitter<'_>>,
         combine_result: Option<(&Outcome, &RoomKey)>,
     ) -> Result<SubmitOutcome, RoomError> {
-        let RoomRef {
-            id: room_id,
-            room,
-            now,
-        } = target;
-        let missing = || RoomError::Unreadable("a room effect ran without required data".into());
-        let mut shared_report: Option<SharedReport> = None;
-        let mut report_token: Option<String> = None;
-        let mut opened_at: Option<OffsetDateTime> = None;
+        apply_effects_and_update_in(tx, target, next, effects, submitter, combine_result).await
+    }
+}
 
-        for effect in effects {
-            match *effect {
-                Effect::SealInput => {
-                    let s = submitter.as_ref().ok_or_else(missing)?;
-                    let sealed = seal::seal(
-                        s.key,
-                        &associated_data(room_id, s.partner, &room.level),
-                        &s.submission.to_seal_bytes(),
-                    );
-                    store_sealed(tx, room_id, s.partner, &sealed).await?;
-                }
-                Effect::StoreOpenResults => {
-                    let (outcome, key) = combine_result.ok_or_else(missing)?;
-                    let Outcome::Open(computed) = outcome else {
-                        return Err(missing());
-                    };
-                    opened_at = Some(now);
-                    match computed {
-                        Computed::SelfTyped {
+pub async fn confirm_room_payment_in(
+    tx: &mut Transaction<'_, Postgres>,
+    room_id: RoomId,
+    now: OffsetDateTime,
+) -> Result<SubmitOutcome, RoomError> {
+    let (room, _, _) = lock_room(tx, room_id).await?;
+    apply_direct_in(
+        tx,
+        RoomRef {
+            id: room_id,
+            room: &room,
+            now,
+        },
+        &RoomEvent::PaymentConfirmed,
+    )
+    .await
+}
+
+pub async fn expire_room_in(
+    tx: &mut Transaction<'_, Postgres>,
+    room_id: RoomId,
+    now: OffsetDateTime,
+) -> Result<bool, RoomError> {
+    let (room, ttl_anchor, _) = lock_room(tx, room_id).await?;
+    if !is_expirable(room.status()) || !is_overdue(ttl_anchor, now) {
+        return Ok(false);
+    }
+    apply_direct_in(
+        tx,
+        RoomRef {
+            id: room_id,
+            room: &room,
+            now,
+        },
+        &RoomEvent::TtlExpired,
+    )
+    .await?;
+    Ok(true)
+}
+
+pub async fn record_expired_refund_event_once_in(
+    tx: &mut Transaction<'_, Postgres>,
+    room_id: RoomId,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let paid_expired: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM rooms
+            WHERE id = $1 AND status = 'EXPIRED' AND paid_at IS NOT NULL
+         )",
+    )
+    .bind(room_id.0)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !paid_expired {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO room_events (room_id, event, from_status, to_status, created_at)
+         VALUES ($1, 'REFUNDED', 'EXPIRED', 'EXPIRED', $2)
+         ON CONFLICT (room_id, event) WHERE event IN ('PAYMENT_CONFIRMED', 'REFUNDED') DO NOTHING",
+    )
+    .bind(room_id.0)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn apply_direct_in(
+    tx: &mut Transaction<'_, Postgres>,
+    target: RoomRef<'_>,
+    event: &RoomEvent,
+) -> Result<SubmitOutcome, RoomError> {
+    let Transition::Direct { next, effects } = transition(target.room, event)? else {
+        return Err(RoomError::Unreadable(
+            "direct transition unexpectedly required combine".into(),
+        ));
+    };
+    apply_effects_and_update_in(tx, target, &next, &effects, None, None).await
+}
+
+async fn apply_effects_and_update_in(
+    tx: &mut Transaction<'_, Postgres>,
+    target: RoomRef<'_>,
+    next: &RoomPhase,
+    effects: &[Effect],
+    submitter: Option<Submitter<'_>>,
+    combine_result: Option<(&Outcome, &RoomKey)>,
+) -> Result<SubmitOutcome, RoomError> {
+    let RoomRef {
+        id: room_id,
+        room,
+        now,
+    } = target;
+    let missing = || RoomError::Unreadable("a room effect ran without required data".into());
+    let mut shared_report: Option<SharedReport> = None;
+    let mut report_token: Option<String> = None;
+    let mut opened_at: Option<OffsetDateTime> = None;
+    let mut paid_at: Option<OffsetDateTime> = None;
+
+    for effect in effects {
+        match *effect {
+            Effect::SetPaidAt => {
+                paid_at = Some(now);
+            }
+            Effect::SealInput => {
+                let s = submitter.as_ref().ok_or_else(missing)?;
+                let sealed = seal::seal(
+                    s.key,
+                    &associated_data(room_id, s.partner, &room.level),
+                    &s.submission.to_seal_bytes(),
+                );
+                store_sealed(tx, room_id, s.partner, &sealed).await?;
+            }
+            Effect::StoreOpenResults => {
+                let (outcome, key) = combine_result.ok_or_else(missing)?;
+                let Outcome::Open(computed) = outcome else {
+                    return Err(missing());
+                };
+                opened_at = Some(now);
+                match computed {
+                    Computed::SelfTyped {
+                        private_a,
+                        private_b,
+                        shared,
+                    } => {
+                        store_plaintext_private_results(tx, room_id, private_a, private_b).await?;
+                        shared_report = Some((**shared).clone());
+                    }
+                    Computed::Verified {
+                        private_a,
+                        private_b,
+                        report_token: token,
+                    } => {
+                        store_sealed_private_results(
+                            tx,
+                            room_id,
+                            &room.level,
+                            key,
                             private_a,
                             private_b,
-                            shared,
-                        } => {
-                            store_plaintext_private_results(tx, room_id, private_a, private_b)
-                                .await?;
-                            shared_report = Some((**shared).clone());
-                        }
-                        Computed::Verified {
-                            private_a,
-                            private_b,
-                            report_token: token,
-                        } => {
-                            store_sealed_private_results(
-                                tx,
-                                room_id,
-                                &room.level,
-                                key,
-                                private_a,
-                                private_b,
-                            )
-                            .await?;
-                            report_token = Some(token.as_str().to_owned());
-                        }
+                        )
+                        .await?;
+                        report_token = Some(token.as_str().to_owned());
                     }
                 }
-                Effect::StoreHoldNotices => {
-                    let (outcome, key) = combine_result.ok_or_else(missing)?;
-                    let Outcome::Held {
-                        private_a,
-                        private_b,
-                        ..
-                    } = outcome
-                    else {
-                        return Err(missing());
-                    };
-                    store_sealed_private_results(
-                        tx,
-                        room_id,
-                        &room.level,
-                        key,
-                        private_a,
-                        private_b,
-                    )
+            }
+            Effect::StoreHoldNotices => {
+                let (outcome, key) = combine_result.ok_or_else(missing)?;
+                let Outcome::Held {
+                    private_a,
+                    private_b,
+                    ..
+                } = outcome
+                else {
+                    return Err(missing());
+                };
+                store_sealed_private_results(tx, room_id, &room.level, key, private_a, private_b)
                     .await?;
-                }
-                Effect::DeleteSealedInputs => {
-                    sqlx::query("DELETE FROM sealed_inputs WHERE room_id = $1")
-                        .bind(room_id.0)
-                        .execute(&mut **tx)
-                        .await?;
-                }
-                Effect::ClearNotices => {
-                    sqlx::query(
-                        "UPDATE participants
-                         SET private_result = NULL, sealed_private = NULL
-                         WHERE room_id = $1",
-                    )
+            }
+            Effect::DeleteSealedInputs => {
+                sqlx::query("DELETE FROM sealed_inputs WHERE room_id = $1")
                     .bind(room_id.0)
                     .execute(&mut **tx)
                     .await?;
-                }
-                Effect::RecordEvent(RecordedEvent { event, from, to }) => {
-                    record_event(tx, room_id, event, Some(from), to, now).await?;
-                }
+            }
+            Effect::ClearNotices => {
+                sqlx::query(
+                    "UPDATE participants
+                     SET private_result = NULL, sealed_private = NULL
+                     WHERE room_id = $1",
+                )
+                .bind(room_id.0)
+                .execute(&mut **tx)
+                .await?;
+            }
+            Effect::MarkRefundDue => {
+                sqlx::query(
+                    "UPDATE payments
+                     SET status = 'REFUND_DUE', updated_at = $2
+                     WHERE room_id = $1 AND status = 'CONFIRMED'",
+                )
+                .bind(room_id.0)
+                .bind(now)
+                .execute(&mut **tx)
+                .await?;
+            }
+            Effect::RecordEvent(RecordedEvent { event, from, to }) => {
+                record_event(tx, room_id, event, Some(from), to, now).await?;
             }
         }
-
-        if !effects.is_empty() || next != &room.phase {
-            sqlx::query(
-                "UPDATE rooms
-                 SET status = $2,
-                     hold_state = $3,
-                     shared_report = coalesce($4, shared_report),
-                     report_token = coalesce($5, report_token),
-                     opened_at = coalesce($6, opened_at),
-                     updated_at = $7
-                 WHERE id = $1",
-            )
-            .bind(room_id.0)
-            .bind(next.status().as_str())
-            .bind(next.hold_state().map(HoldState::as_str))
-            .bind(shared_report.map(sqlx::types::Json))
-            .bind(report_token)
-            .bind(opened_at)
-            .bind(now)
-            .execute(&mut **tx)
-            .await?;
-        }
-
-        tracing::debug!(
-            room = %room_id.0,
-            from = %room.status(),
-            to = %next.status(),
-            "room transition"
-        );
-        Ok(SubmitOutcome {
-            from: room.status(),
-            to: next.status(),
-        })
     }
+
+    if !effects.is_empty() || next != &room.phase {
+        sqlx::query(
+            "UPDATE rooms
+             SET status = $2,
+                 hold_state = $3,
+                 shared_report = coalesce($4, shared_report),
+                 report_token = coalesce($5, report_token),
+                 opened_at = coalesce($6, opened_at),
+                 paid_at = coalesce($7, paid_at),
+                 updated_at = $8
+             WHERE id = $1",
+        )
+        .bind(room_id.0)
+        .bind(next.status().as_str())
+        .bind(next.hold_state().map(HoldState::as_str))
+        .bind(shared_report.map(sqlx::types::Json))
+        .bind(report_token)
+        .bind(opened_at)
+        .bind(paid_at)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    tracing::debug!(
+        room = %room_id.0,
+        from = %room.status(),
+        to = %next.status(),
+        "room transition"
+    );
+    Ok(SubmitOutcome {
+        from: room.status(),
+        to: next.status(),
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -1070,6 +1180,7 @@ struct ShowRow {
     checks: Vec<String>,
     modules: Vec<String>,
     created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
     opened_at: Option<OffsetDateTime>,
     results_stored: i64,
 }
@@ -1082,6 +1193,7 @@ struct LockedRow {
     modules: Vec<String>,
     hold_state: Option<String>,
     created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
     key_check: Vec<u8>,
     report_token: Option<String>,
 }
@@ -1094,6 +1206,7 @@ struct PrivateReadRow {
     modules: Vec<String>,
     hold_state: Option<String>,
     created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
     key_check: Vec<u8>,
     sealed_private: Option<Vec<u8>>,
 }
@@ -1107,6 +1220,7 @@ struct ReportReadRow {
     shared_report: Option<sqlx::types::Json<SharedReport>>,
     report_token: Option<String>,
     created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
 }
 
 fn verify_stored_report_payload(
@@ -1209,7 +1323,7 @@ async fn lock_room_with_report(
     room_id: RoomId,
 ) -> Result<(Room, OffsetDateTime, Vec<u8>, Option<String>), RoomError> {
     let row: Option<LockedRow> = sqlx::query_as(
-        "SELECT status, base_level, checks, modules, hold_state, created_at, key_check, report_token
+        "SELECT status, base_level, checks, modules, hold_state, created_at, paid_at, key_check, report_token
          FROM rooms WHERE id = $1 FOR UPDATE",
     )
     .bind(room_id.0)
@@ -1222,6 +1336,7 @@ async fn lock_room_with_report(
         modules,
         hold_state,
         created_at,
+        paid_at,
         key_check,
         report_token,
     } = row.ok_or(RoomError::UnknownToken)?;
@@ -1240,7 +1355,12 @@ async fn lock_room_with_report(
     let hold_state: Option<HoldState> = hold_state.as_deref().map(decode).transpose()?;
     let phase = RoomPhase::from_db(level.base, status, sealed_by, hold_state)
         .map_err(RoomError::Unreadable)?;
-    Ok((Room { level, phase }, created_at, key_check, report_token))
+    Ok((
+        Room { level, phase },
+        paid_at.unwrap_or(created_at),
+        key_check,
+        report_token,
+    ))
 }
 
 async fn store_sealed(

@@ -4,6 +4,7 @@ pub mod cli;
 pub mod config;
 pub mod enclave;
 pub mod http;
+pub mod payments;
 pub mod rooms;
 pub mod table {
     pub mod build;

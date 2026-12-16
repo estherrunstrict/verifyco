@@ -35,12 +35,17 @@ pub enum BenchTarget {
         #[arg(long, default_value = "SELF_TYPED")]
         level: BaseLevel,
     },
+    /// Send signed payment webhooks and report p95 latency. Needs DATABASE_URL.
+    Pay {
+        #[arg(long, default_value_t = 1000)]
+        webhooks: usize,
+    },
 }
 
 impl BenchTarget {
     /// Whether the target reads DATABASE_URL, so `main` loads the config first.
     pub fn needs_database(&self) -> bool {
-        matches!(self, BenchTarget::Room { .. })
+        matches!(self, BenchTarget::Room { .. } | BenchTarget::Pay { .. })
     }
 }
 
@@ -58,8 +63,8 @@ pub fn run(target: &BenchTarget) -> ExitCode {
                 .map_or_else(|| PathBuf::from(DEFAULT_FIXTURE), PathBuf::clone);
             engine(&fixture, table.as_deref(), *runs)
         }
-        BenchTarget::Room { .. } => {
-            eprintln!("verify bench: bench room runs from main with a database");
+        BenchTarget::Room { .. } | BenchTarget::Pay { .. } => {
+            eprintln!("verify bench: database benchmark runs from main");
             ExitCode::FAILURE
         }
     }

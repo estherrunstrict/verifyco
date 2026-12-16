@@ -156,6 +156,7 @@ async fn security_headers(mut response: Response) -> Response {
 /// Where a partner stands in their room, which decides the page they see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
+    PendingPayment,
     Join { other_done: bool },
     Input,
     Waiting,
@@ -166,9 +167,12 @@ enum Stage {
 
 fn seat_stage(seat: &ParticipantSeat, now: OffsetDateTime) -> Stage {
     if seat.view.status == RoomStatus::Expired
-        || (is_expirable(seat.view.status) && is_overdue(seat.view.created_at, now))
+        || (is_expirable(seat.view.status) && is_overdue(seat.view.ttl_anchor(), now))
     {
         return Stage::Expired;
+    }
+    if seat.view.status == RoomStatus::PendingPayment {
+        return Stage::PendingPayment;
     }
     if seat.view.status == RoomStatus::Opened {
         return Stage::Opened;
@@ -186,7 +190,7 @@ fn seat_stage(seat: &ParticipantSeat, now: OffsetDateTime) -> Stage {
 }
 
 fn days_left(seat: &ParticipantSeat, now: OffsetDateTime) -> i64 {
-    let left = (seat.view.created_at + ROOM_TTL - now).whole_seconds();
+    let left = (seat.view.ttl_anchor() + ROOM_TTL - now).whole_seconds();
     ((left + 86_399) / 86_400).clamp(1, ROOM_TTL.whole_days())
 }
 
@@ -398,6 +402,10 @@ fn failure_page(failure: Failure) -> Response {
     }
 }
 
+fn to_checkout(token: &ParticipantToken) -> Redirect {
+    Redirect::to(&format!("/r/{}/checkout", token.to_hex()))
+}
+
 fn to_room(token: &ParticipantToken) -> Redirect {
     Redirect::to(&format!("/r/{}", token.to_hex()))
 }
@@ -424,6 +432,10 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
     };
     let now = OffsetDateTime::now_utc();
     match seat_stage(&seat, now) {
+        Stage::PendingPayment => match seat.partner {
+            Partner::A => to_checkout(&token).into_response(),
+            Partner::B => failure_page(Failure::NotFound),
+        },
         Stage::Join { other_done } => render(
             JoinPage {
                 token: token.to_hex(),
@@ -447,7 +459,9 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Join { .. } | Stage::Input => input(&token, &seat),
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Waiting | Stage::Held | Stage::Opened => to_room(&token).into_response(),
+        Stage::PendingPayment | Stage::Waiting | Stage::Held | Stage::Opened => {
+            to_room(&token).into_response()
+        }
     }
 }
 
@@ -471,11 +485,8 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     if seat.partner != Partner::A {
         return failure_page(Failure::NotFound);
     }
-    let stage = seat_stage(&seat, OffsetDateTime::now_utc());
-    if seat.view.level.base == BaseLevel::Verified && stage == Stage::Input {
-        return to_room(&token).into_response();
-    }
-    match stage {
+    match seat_stage(&seat, OffsetDateTime::now_utc()) {
+        Stage::PendingPayment => to_checkout(&token).into_response(),
         Stage::Expired => rooms.ended(&seat).await,
         Stage::Opened | Stage::Held => to_room(&token).into_response(),
         stage => render(
@@ -496,6 +507,7 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     };
     let now = OffsetDateTime::now_utc();
     match seat_stage(&seat, now) {
+        Stage::PendingPayment => to_room(&token).into_response(),
         Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&seat).await,
         Stage::Join { .. } | Stage::Input | Stage::Waiting | Stage::Held => {
@@ -595,18 +607,22 @@ async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
         }
     };
     match rooms.store.create(&level).await {
-        Ok(invite) => (
-            StatusCode::CREATED,
-            Json(json!({
+        Ok(invite) => {
+            let token_a = invite.token_a.to_hex();
+            let mut payload = json!({
                 "room_id": invite.room_id.0.to_string(),
-                "token_a": invite.token_a.to_hex(),
+                "token_a": token_a,
                 "token_b": invite.token_b.to_hex(),
                 "key": invite.key.to_hex(),
                 "level": level.base.as_str(),
                 "checks": level.check_names(),
-            })),
-        )
-            .into_response(),
+            });
+            if level.base == BaseLevel::Verified {
+                payload["status"] = json!("PENDING_PAYMENT");
+                payload["checkout_path"] = json!(format!("/r/{token_a}/checkout"));
+            }
+            (StatusCode::CREATED, Json(payload)).into_response()
+        }
         Err(err) => {
             tracing::error!(error = %err, "room create failed");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal")
@@ -620,6 +636,7 @@ async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Respon
         Err(f) => return api_failure(f),
     };
     let status = match seat_stage(&seat, OffsetDateTime::now_utc()) {
+        Stage::PendingPayment => "PENDING_PAYMENT",
         Stage::Opened => "OPENED",
         Stage::Held => "HELD",
         Stage::Expired => "EXPIRED",
@@ -663,6 +680,7 @@ async fn submit(
         Err(f) => return api_failure(f),
     };
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
+        Stage::PendingPayment => return api_error(StatusCode::CONFLICT, "payment_required"),
         Stage::Waiting => return api_error(StatusCode::CONFLICT, "already_submitted"),
         Stage::Held | Stage::Opened => return api_error(StatusCode::CONFLICT, "closed"),
         Stage::Expired => return api_error(StatusCode::GONE, "expired"),

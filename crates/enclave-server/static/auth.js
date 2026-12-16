@@ -9,11 +9,51 @@
   function setError(form, name, message) {
     const box = one('[data-field="' + name + '"]', form);
     const text = one('[data-error-for="' + name + '"]', form);
-    if (box) box.classList.toggle("has-error", Boolean(message));
-    if (text) {
-      text.hidden = !message;
-      if (message) text.textContent = message;
+    const hasErr = Boolean(message);
+    if (box) {
+      box.classList.toggle("has-error", hasErr);
+      for (const ctrl of box.querySelectorAll("input")) {
+        if (hasErr) {
+          ctrl.setAttribute("aria-invalid", "true");
+          if (text && text.id) ctrl.setAttribute("aria-describedby", text.id);
+        } else {
+          ctrl.removeAttribute("aria-invalid");
+          ctrl.removeAttribute("aria-describedby");
+        }
+      }
     }
+    if (text) {
+      text.hidden = !hasErr;
+      if (hasErr) text.textContent = message;
+    }
+  }
+
+  function formatManWon(man) {
+    if (man === 0) return "0원";
+    const sign = man < 0 ? "-" : "";
+    const abs = Math.abs(man);
+    const jo = Math.floor(abs / 100000000);
+    const eok = Math.floor((abs % 100000000) / 10000);
+    const rem = abs % 10000;
+    const parts = [];
+    if (jo > 0) parts.push(jo.toLocaleString("ko-KR") + "조");
+    if (eok > 0) parts.push(eok.toLocaleString("ko-KR") + "억");
+    if (rem > 0) parts.push(rem.toLocaleString("ko-KR") + "만");
+    return sign + parts.join(" ") + " 원";
+  }
+
+  function updateWonPreview(input) {
+    const preview = one('[data-won-preview="' + input.name + '"]');
+    if (!preview) return;
+    const raw = input.value.trim();
+    const man = raw === "" ? null : readNumber(raw);
+    if (man === null || man < -MAX_MAN || man > MAX_MAN) {
+      preview.hidden = true;
+      preview.textContent = "";
+      return;
+    }
+    preview.textContent = formatManWon(man);
+    preview.hidden = false;
   }
 
   function showBox(sel, textSel, message) {
@@ -85,7 +125,11 @@
 
     if (!ok) {
       const first = one(".has-error", form);
-      if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (first) {
+        first.scrollIntoView({ block: "center", behavior: "smooth" });
+        const ctrl = one("input", first);
+        if (ctrl) ctrl.focus({ preventScroll: true });
+      }
       return;
     }
 
@@ -256,7 +300,9 @@
   function renderPreview(preview) {
     const questionsView = one('[data-view="questions"]');
     const previewView = one('[data-view="preview"]');
+    const stepper = one("[data-stepper]");
     if (questionsView) questionsView.hidden = true;
+    if (stepper) stepper.hidden = true;
     if (previewView) previewView.hidden = false;
     const topTitle = one("[data-top-title]");
     if (topTitle) topTitle.textContent = "내 결과 미리보기";
@@ -305,6 +351,8 @@
     const clearBox = one("[data-preview-clear]");
     if (clearBox) clearBox.hidden = false;
     window.scrollTo(0, 0);
+    const focusTarget = one('[data-view="preview"] [data-focus-target]');
+    if (focusTarget) focusTarget.focus({ preventScroll: true });
   }
 
   async function submitQuestions(form) {
@@ -332,7 +380,11 @@
 
     if (!ok) {
       const first = one(".has-error", form);
-      if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (first) {
+        first.scrollIntoView({ block: "center", behavior: "smooth" });
+        const ctrl = one("input", first);
+        if (ctrl) ctrl.focus({ preventScroll: true });
+      }
       return;
     }
 
@@ -444,6 +496,7 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-won-input]")) updateWonPreview(event.target);
     const box = event.target.closest(".has-error");
     if (box) setError(box.closest("form"), box.dataset.field, "");
   });

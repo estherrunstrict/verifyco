@@ -13,32 +13,40 @@
 <div class="app">
 <main>
 <header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
-<form method="post" class="content gap-20" data-form="identity" novalidate>
+<div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
+<div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
+<span class="stepper-meta">3 / 4</span>
+</div>
+<form method="post" class="content gap-18" data-form="identity" novalidate>
 <div class="stack-8">
-<span class="chip chip-indigo">독립 보안 영역</span>
+<span class="chip chip-indigo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>독립 보안 영역</span>
 <h1 class="h1 h1-md">본인 확인 정보를 입력해 주세요</h1>
 <p class="sub">입력한 정보는 간편인증에만 쓰고 계산이 끝나면 바로 지워요.</p>
 </div>
+<div class="card gap-16">
+<p class="eyebrow">본인 정보</p>
 <div class="field" data-field="name">
 <label class="field-label" for="id-name">이름</label>
 <span class="input-wrap"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
-<p class="field-error" data-error-for="name" hidden></p>
+<p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
 <label class="field-label" for="id-birth">생년월일 (8자리)</label>
 <span class="input-wrap"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
 <p class="help">예: 19930417</p>
-<p class="field-error" data-error-for="birth_date" hidden></p>
+<p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="phone">
 <label class="field-label" for="id-phone">휴대폰 번호</label>
 <span class="input-wrap"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
 <p class="help">숫자만 입력해 주세요</p>
-<p class="field-error" data-error-for="phone" hidden></p>
+<p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
 </div>
+</div>
+<div class="card gap-16">
 <fieldset class="choice" data-field="carrier">
 <legend class="field-label">통신사</legend>
-<div class="pills">
+<div class="pills pills-grid-3">
 <label class="pill"><input type="radio" name="carrier" value="skt">SKT</label>
 <label class="pill"><input type="radio" name="carrier" value="kt">KT</label>
 <label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+</label>
@@ -46,16 +54,17 @@
 <label class="pill"><input type="radio" name="carrier" value="kt_mvno">KT 알뜰폰</label>
 <label class="pill"><input type="radio" name="carrier" value="lg_uplus_mvno">LG U+ 알뜰폰</label>
 </div>
-<p class="field-error" data-error-for="carrier" hidden>통신사를 골라 주세요</p>
+<p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="method">
 <legend class="field-label">간편인증 수단</legend>
-<div class="pills">
+<div class="pills pills-grid-2">
 <label class="pill"><input type="radio" name="method" value="kakao">카카오</label>
 <label class="pill"><input type="radio" name="method" value="pass">PASS</label>
 </div>
-<p class="field-error" data-error-for="method" hidden>인증 수단을 골라 주세요</p>
+<p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
 </fieldset>
+</div>
 <div class="alert" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>
 </div>

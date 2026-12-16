@@ -2,15 +2,15 @@
 {% block title %}나만 보는 결과 · Verify.co{% endblock %}
 {% block body %}data-page="private" data-token="{{ token }}"{% if verified %} data-verified="true" data-checks="{{ checks_json }}" data-needs-key{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">나만 보는 결과</span></header>
 <div class="content gap-18">
-<span class="chip chip-ink"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
+<span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
 {% if verified %}
 <div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 나만 보는 결과를 열 수 있어요.</p></div></div>
 <div class="alert" role="alert" data-private-error hidden><div><p class="alert-title" data-private-error-text></p></div></div>
 <div class="card gap-16 pad-24" data-private-card hidden>
 <p class="eyebrow" data-private-segment></p>
-<div class="big"><span class="big-unit">상위</span><span class="big-num" data-private-top></span><span class="big-pct">%</span></div>
+<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num" data-private-top></span><span class="big-pct">%</span></span></div>
 <progress class="meter" max="100" value="0" data-private-meter></progress>
 <div class="meter-ends"><span>하위</span><span>상위</span></div>
 <p class="help">자산은 직접 입력한 금액 기준이에요.</p>
@@ -25,7 +25,7 @@
 {% else %}
 <div class="card gap-16 pad-24">
 <p class="eyebrow">{{ segment }} 중 순자산</p>
-<div class="big"><span class="big-unit">상위</span><span class="big-num">{{ top_percent }}</span><span class="big-pct">%</span></div>
+<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num">{{ top_percent }}</span><span class="big-pct">%</span></span></div>
 <progress class="meter" max="100" value="{{ percentile }}">{{ percentile }}</progress>
 <div class="meter-ends"><span>하위</span><span>상위</span></div>
 {% if published %}<p class="help">추정(공표통계 기반) · 5% 단위로 보여 드려요</p>

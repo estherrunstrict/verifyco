@@ -1827,3 +1827,371 @@ async fn concurrent_canceled_webhook_and_sweep_due_never_deadlock(pool: PgPool) 
         assert_eq!(refund_events, 1);
     }
 }
+
+#[derive(Default)]
+struct MockTossState {
+    payments: std::collections::HashMap<String, (String, i64, String)>,
+    fail_cancel_500: bool,
+    cancel_keys: Vec<String>,
+    cancel_amounts: Vec<i64>,
+    fetch_calls: usize,
+    confirm_calls: usize,
+    saw_auth: bool,
+}
+
+async fn spawn_mock_toss() -> (String, Arc<Mutex<MockTossState>>) {
+    use axum::extract::{Path as AxPath, State as AxState};
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+
+    let state = Arc::new(Mutex::new(MockTossState::default()));
+    let app =
+        Router::new()
+            .route(
+                "/v1/payments/confirm",
+                post(
+                    |AxState(st): AxState<Arc<Mutex<MockTossState>>>,
+                     headers: HeaderMap,
+                     Json(body): Json<Value>| async move {
+                        let mut guard = st.lock().unwrap();
+                        guard.confirm_calls += 1;
+                        if headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .is_some_and(|v| v.starts_with("Basic "))
+                        {
+                            guard.saw_auth = true;
+                        }
+                        let key = body["paymentKey"].as_str().unwrap_or("").to_owned();
+                        let order_id = body["orderId"].as_str().unwrap_or("").to_owned();
+                        let amount = body["amount"].as_i64().unwrap_or(0);
+                        if guard.payments.contains_key(&key) {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({
+                                    "code": "ALREADY_PROCESSED_PAYMENT",
+                                    "message": "already processed"
+                                })),
+                            );
+                        }
+                        guard
+                            .payments
+                            .insert(key.clone(), (order_id.clone(), amount, "DONE".into()));
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "paymentKey": key,
+                                "orderId": order_id,
+                                "status": "DONE",
+                                "totalAmount": amount
+                            })),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/v1/payments/{key}",
+                get(
+                    |AxState(st): AxState<Arc<Mutex<MockTossState>>>,
+                     AxPath(key): AxPath<String>| async move {
+                        let mut guard = st.lock().unwrap();
+                        guard.fetch_calls += 1;
+                        let Some((order_id, amount, status)) = guard.payments.get(&key).cloned()
+                        else {
+                            return (
+                                StatusCode::NOT_FOUND,
+                                Json(json!({ "code": "NOT_FOUND_PAYMENT", "message": "missing" })),
+                            );
+                        };
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "paymentKey": key,
+                                "orderId": order_id,
+                                "status": status,
+                                "totalAmount": amount
+                            })),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/v1/payments/{key}/cancel",
+                post(
+                    |AxState(st): AxState<Arc<Mutex<MockTossState>>>,
+                     AxPath(key): AxPath<String>,
+                     headers: HeaderMap,
+                     Json(body): Json<Value>| async move {
+                        let mut guard = st.lock().unwrap();
+                        if let Some(idem) =
+                            headers.get("idempotency-key").and_then(|v| v.to_str().ok())
+                        {
+                            guard.cancel_keys.push(idem.to_owned());
+                        }
+                        if let Some(amt) = body["cancelAmount"].as_i64() {
+                            guard.cancel_amounts.push(amt);
+                        }
+                        if guard.fail_cancel_500 {
+                            return (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                Json(json!({
+                                    "code": "FAILED_INTERNAL_SYSTEM_PROCESSING",
+                                    "message": "boom"
+                                })),
+                            );
+                        }
+                        let Some((order_id, amount, status)) = guard.payments.get_mut(&key) else {
+                            return (
+                                StatusCode::NOT_FOUND,
+                                Json(json!({ "code": "NOT_FOUND_PAYMENT", "message": "missing" })),
+                            );
+                        };
+                        if status == "CANCELED" {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({
+                                    "code": "ALREADY_CANCELED_PAYMENT",
+                                    "message": "already canceled"
+                                })),
+                            );
+                        }
+                        *status = "CANCELED".into();
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "paymentKey": key,
+                                "orderId": order_id.clone(),
+                                "status": "CANCELED",
+                                "totalAmount": *amount
+                            })),
+                        )
+                    },
+                ),
+            )
+            .with_state(state.clone());
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), state)
+}
+
+async fn spawn_http_with_gateway(
+    pool: PgPool,
+    enclave: Option<Arc<InProcessEnclave>>,
+    gateway: Arc<dyn PaymentGateway>,
+) -> TestServer {
+    capture_logs();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = verify::http::app_with_services(
+        pool,
+        table(),
+        enclave.map(|e| e as Arc<dyn EnclaveClient>),
+        CheckKind::ALL.into_iter().collect(),
+        gateway,
+        PRICE,
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    TestServer { addr }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn toss_gateway_checkout_confirm_cancel_5xx_retry_and_webhook(pool: PgPool) {
+    use verify::payments::toss::{TossGateway, TossSettings};
+
+    let (mock_url, mock_state) = spawn_mock_toss().await;
+    let settings = TossSettings::parse(
+        "test_gsk_mock_secret",
+        "test_gck_mock_client",
+        Some(&mock_url),
+    )
+    .unwrap();
+    let gateway = Arc::new(TossGateway::new(&settings));
+    let enclave = Arc::new(InProcessEnclave::new());
+    let server =
+        spawn_http_with_gateway(pool.clone(), Some(enclave.clone()), gateway.clone()).await;
+
+    // 1. Checkout page renders Toss widget + Toss-scoped CSP; start page keeps strict 'self' CSP.
+    let home = server.json_req("GET", "/", None).await;
+    assert_eq!(home.status, 200);
+    assert!(
+        !home
+            .header("content-security-policy")
+            .unwrap()
+            .contains("tosspayments")
+    );
+
+    let created = server
+        .json_req("POST", "/api/rooms", Some(&json!({"level": "VERIFIED"})))
+        .await;
+    assert_eq!(created.status, 201);
+    let room_json = created.json();
+    let token_a = room_json["token_a"].as_str().unwrap();
+    let checkout_path = room_json["checkout_path"].as_str().unwrap();
+    let room_id: Uuid = sqlx::query_scalar("SELECT id FROM rooms ORDER BY created_at DESC LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let checkout = server.json_req("GET", checkout_path, None).await;
+    assert_eq!(checkout.status, 200);
+    assert!(
+        checkout
+            .body
+            .contains("https://js.tosspayments.com/v2/standard")
+    );
+    assert!(checkout.body.contains("test_gck_mock_client"));
+    assert!(checkout.body.contains("테스트 결제"));
+    let checkout_csp = checkout.header("content-security-policy").unwrap();
+    assert!(checkout_csp.contains("https://js.tosspayments.com"));
+    assert!(checkout_csp.contains("https://toss.im"));
+    assert!(checkout_csp.contains("https://*.toss.im"));
+
+    // 2. Fail redirect keeps room PENDING_PAYMENT and does not reflect untrusted query strings.
+    let fail = server
+        .json_req(
+            "GET",
+            &format!(
+                "/r/{token_a}/checkout/fail?code=USER_CANCEL&message=%3Cscript%3Eevil%3C/script%3E"
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(fail.status, 409);
+    assert!(!fail.body.contains("<script>evil</script>"));
+    let status_after_fail: String = sqlx::query_scalar("SELECT status FROM rooms WHERE id = $1")
+        .bind(room_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status_after_fail, "PENDING_PAYMENT");
+
+    // 3. Success redirect confirms with Toss mock and transitions room to CREATED.
+    let pkey = "toss_pk_happy_1";
+    let success = server
+        .json_req(
+            "GET",
+            &format!(
+                "/r/{token_a}/checkout/success?paymentKey={pkey}&orderId={room_id}&amount={PRICE}"
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(success.status, 303);
+    assert_eq!(success.header("location").unwrap(), format!("/r/{token_a}"));
+    {
+        let st = mock_state.lock().unwrap();
+        assert!(st.saw_auth);
+        assert_eq!(st.confirm_calls, 1);
+    }
+    let (provider, pay_status): (String, String) =
+        sqlx::query_as("SELECT provider, status FROM payments WHERE payment_key = $1")
+            .bind(pkey)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(provider, "toss");
+    assert_eq!(pay_status, "CONFIRMED");
+
+    // 4. Already-processed confirm falls back to GET /v1/payments/{key} idempotently.
+    let direct_confirm = gateway
+        .confirm(ConfirmRequest {
+            room_id: RoomId(room_id),
+            payment_key: pkey.into(),
+            amount_won: PRICE,
+        })
+        .await
+        .unwrap();
+    assert_eq!(direct_confirm.payment_key, pkey);
+    assert_eq!(direct_confirm.amount_won, PRICE);
+
+    // 5. Expire room while Toss /cancel returns 500 -> REFUND_FAILED, then retry -> REFUNDED.
+    let store = RoomStore::new(
+        pool.clone(),
+        Arc::new(DispatchCompute::new(
+            Arc::new(EngineCompute::new(table())),
+            Some(enclave.clone()),
+        )),
+    );
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '8 days' WHERE id = $1")
+        .bind(room_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    mock_state.lock().unwrap().fail_cancel_500 = true;
+    let fast_policy = RefundPolicy {
+        max_attempts: 2,
+        base_backoff: Duration::from_millis(1),
+    };
+    let sweep1 = sweep_due(
+        &pool,
+        gateway.as_ref(),
+        &fast_policy,
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sweep1.failed, 1);
+    let failed_rows = list_payments(&pool, true).await.unwrap();
+    assert_eq!(failed_rows.len(), 1);
+    let pay_id = failed_rows[0].id;
+
+    mock_state.lock().unwrap().fail_cancel_500 = false;
+    let retried = retry_refund(&pool, gateway.as_ref(), pay_id, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    assert!(matches!(retried, RetryOutcome::Refunded { .. }));
+    {
+        let st = mock_state.lock().unwrap();
+        let expected_idem = refund_idempotency_key(pay_id);
+        assert!(st.cancel_keys.iter().all(|k| k == &expected_idem));
+        assert!(st.cancel_amounts.iter().all(|&a| a == PRICE));
+    }
+
+    // 6. Webhook verifies via Toss GET: forged DONE status is ignored when Toss reports ABORTED.
+    let created2 = server
+        .json_req("POST", "/api/rooms", Some(&json!({"level": "VERIFIED"})))
+        .await;
+    assert_eq!(created2.status, 201);
+    let room2_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM rooms ORDER BY created_at DESC LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let forged_key = "toss_pk_forged_1";
+    mock_state.lock().unwrap().payments.insert(
+        forged_key.into(),
+        (room2_id.to_string(), PRICE, "ABORTED".into()),
+    );
+    let forged_body = json!({
+        "eventType": "PAYMENT_STATUS_CHANGED",
+        "createdAt": "2026-12-16T12:00:00+09:00",
+        "data": { "paymentKey": forged_key, "status": "DONE" }
+    });
+    let wh1 = server
+        .json_req("POST", "/api/pay/webhook", Some(&forged_body))
+        .await;
+    assert_eq!(wh1.status, 200);
+    let r2_status: String = sqlx::query_scalar("SELECT status FROM rooms WHERE id = $1")
+        .bind(room2_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(r2_status, "PENDING_PAYMENT");
+
+    // 7. Replaying exact same Toss webhook returns duplicate without another Toss fetch.
+    let fetches_before = mock_state.lock().unwrap().fetch_calls;
+    let wh2 = server
+        .json_req("POST", "/api/pay/webhook", Some(&forged_body))
+        .await;
+    assert_eq!(wh2.status, 200);
+    assert!(wh2.body.contains("duplicate"));
+    assert_eq!(mock_state.lock().unwrap().fetch_calls, fetches_before);
+}

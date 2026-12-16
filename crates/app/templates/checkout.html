@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}결제 · Verify.co{% endblock %}
+{% block scripts %}{% if widget_client_key.is_some() %}<script src="https://js.tosspayments.com/v2/standard" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="checkout" data-token="{{ token }}"{% endblock %}
 {% block main %}
 <header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">결제</span></header>
@@ -8,7 +9,7 @@
 <span class="stepper-meta">1 / 4</span>
 </div>
 <div class="content gap-20">
-{% if is_fake %}<span class="chip chip-indigo">테스트 결제</span>{% endif %}
+{% if is_fake || is_test_key %}<span class="chip chip-indigo">테스트 결제</span>{% endif %}
 <div class="stack-8">
 <h1 class="h1">간편인증 리포트 결제</h1>
 <p class="lead">한 번 결제로 두 분이 같은 단계로 참여해요.</p>
@@ -30,6 +31,13 @@
 {% if let Some(msg) = error_message %}
 <div class="alert" role="alert"><div><p class="alert-title">결제를 마치지 못했어요</p><p class="alert-body">{{ msg }}</p></div></div>
 {% endif %}
+{% if let Some(client_key) = widget_client_key %}
+<div class="card card-widget" id="toss-widget" data-toss-widget data-client-key="{{ client_key }}" data-amount="{{ amount_won }}" data-order-id="{{ room_id }}" data-order-name="Verify.co 간편인증 리포트 (2인)" data-success-path="/r/{{ token }}/checkout/success" data-fail-path="/r/{{ token }}/checkout/fail">
+<div id="payment-method" class="widget-slot"></div>
+<div id="agreement" class="widget-slot"></div>
+<div class="alert" role="alert" data-toss-error hidden><div><p class="alert-title" data-toss-error-text></p></div></div>
+</div>
+{% endif %}
 </div>
 <div class="actions">
 {% if is_fake %}
@@ -41,6 +49,9 @@
 <button type="submit" class="btn">결제</button>
 </form>
 <p class="hint center">테스트 결제예요. 실제로 청구되지 않아요.</p>
+{% else if widget_client_key.is_some() %}
+<button type="button" class="btn" data-action="toss-pay" disabled>{{ amount_display }} 결제하기</button>
+{% if is_test_key %}<p class="hint center">테스트 결제예요. 실제로 청구되지 않아요.</p>{% endif %}
 {% endif %}
 </div>
 {% endblock %}

@@ -2,6 +2,7 @@ pub mod confirm;
 pub mod fake;
 pub mod gateway;
 pub mod refund;
+pub mod toss;
 
 use std::sync::Arc;
 
@@ -15,5 +16,6 @@ pub fn build_gateway(setup: &PaymentSetup, pool: &PgPool) -> Arc<dyn PaymentGate
         PaymentSetup::Fake { webhook_secret } => {
             Arc::new(fake::FakeGateway::new(pool.clone(), webhook_secret.clone()))
         }
+        PaymentSetup::Toss(settings) => Arc::new(toss::TossGateway::new(settings)),
     }
 }

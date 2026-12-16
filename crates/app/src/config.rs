@@ -5,6 +5,7 @@ use engine::CheckKind;
 use thiserror::Error;
 
 use crate::http::funnel::TrustedProxies;
+use crate::payments::toss::TossSettings;
 use crate::rooms::state::parse_check_kind;
 
 pub const DEFAULT_RESULT_RETENTION_DAYS: u32 = 7;
@@ -30,12 +31,16 @@ pub struct EnclaveConfig {
 #[derive(Clone, PartialEq, Eq)]
 pub enum PaymentSetup {
     Fake { webhook_secret: String },
+    Toss(TossSettings),
 }
 
 impl std::fmt::Debug for PaymentSetup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PaymentSetup::Fake { .. } => f.write_str("PaymentSetup::Fake { .. }"),
+            PaymentSetup::Toss(settings) => {
+                f.debug_tuple("PaymentSetup::Toss").field(settings).finish()
+            }
         }
     }
 }
@@ -161,6 +166,9 @@ impl Config {
             env,
             lookup("PAYMENT_GATEWAY").as_deref(),
             lookup("PAYMENT_WEBHOOK_SECRET").as_deref(),
+            lookup("TOSS_SECRET_KEY").as_deref(),
+            lookup("TOSS_CLIENT_KEY").as_deref(),
+            lookup("TOSS_API_BASE").as_deref(),
         )?;
         let sweep_interval_secs = parse_positive_u64(
             lookup("SWEEP_INTERVAL_SECS").as_deref(),
@@ -278,6 +286,9 @@ fn parse_payment_setup(
     env: AppEnv,
     gateway: Option<&str>,
     webhook_secret: Option<&str>,
+    toss_secret_key: Option<&str>,
+    toss_client_key: Option<&str>,
+    toss_api_base: Option<&str>,
 ) -> Result<PaymentSetup, ConfigError> {
     let mode = gateway.map(str::trim).filter(|s| !s.is_empty());
     match mode {
@@ -296,6 +307,43 @@ fn parse_payment_setup(
             Ok(PaymentSetup::Fake {
                 webhook_secret: secret,
             })
+        }
+        Some("toss") => {
+            let secret = toss_secret_key
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or(ConfigError::Missing("TOSS_SECRET_KEY"))?;
+            let client = toss_client_key
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or(ConfigError::Missing("TOSS_CLIENT_KEY"))?;
+            let api_base = toss_api_base.map(str::trim).filter(|s| !s.is_empty());
+            let settings = TossSettings::parse(secret, client, api_base).map_err(|_| {
+                ConfigError::Invalid {
+                    var: "TOSS_API_BASE",
+                }
+            })?;
+            if env == AppEnv::Production {
+                if settings.secret_key.is_test_key() {
+                    return Err(ConfigError::ForbiddenInProduction {
+                        var: "TOSS_SECRET_KEY",
+                        value: "test_*",
+                    });
+                }
+                if settings.client_key.starts_with("test_") {
+                    return Err(ConfigError::ForbiddenInProduction {
+                        var: "TOSS_CLIENT_KEY",
+                        value: "test_*",
+                    });
+                }
+                if settings.api_base.scheme() != "https" {
+                    return Err(ConfigError::ForbiddenInProduction {
+                        var: "TOSS_API_BASE",
+                        value: "http://",
+                    });
+                }
+            }
+            Ok(PaymentSetup::Toss(settings))
         }
         Some(_) => Err(ConfigError::Invalid {
             var: "PAYMENT_GATEWAY",
@@ -737,5 +785,99 @@ mod tests {
                 var: "ENCLAVE_DAILY_CAP"
             }
         );
+    }
+
+    #[test]
+    fn toss_payment_gateway_validates_keys_and_production_rules() {
+        let dev_cfg = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("PAYMENT_GATEWAY", "toss"),
+            ("TOSS_SECRET_KEY", "test_gsk_secret_123"),
+            ("TOSS_CLIENT_KEY", "test_gck_client_123"),
+        ]))
+        .unwrap();
+        assert!(!format!("{dev_cfg:?}").contains("test_gsk_secret_123"));
+        assert!(matches!(dev_cfg.payment, PaymentSetup::Toss(_)));
+
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("PAYMENT_GATEWAY", "toss"),
+                ("TOSS_CLIENT_KEY", "test_gck_client_123"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Missing("TOSS_SECRET_KEY")
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("PAYMENT_GATEWAY", "toss"),
+                ("TOSS_SECRET_KEY", "test_gsk_secret_123"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Missing("TOSS_CLIENT_KEY")
+        );
+
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("VERIFY_ENV", "production"),
+                ("PUBLIC_ORIGIN", "https://verify.co"),
+                ("TRUSTED_PROXIES", "127.0.0.1/32"),
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("PAYMENT_GATEWAY", "toss"),
+                ("TOSS_SECRET_KEY", "test_gsk_secret_123"),
+                ("TOSS_CLIENT_KEY", "live_gck_client_123"),
+            ]))
+            .unwrap_err(),
+            ConfigError::ForbiddenInProduction {
+                var: "TOSS_SECRET_KEY",
+                value: "test_*",
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("VERIFY_ENV", "production"),
+                ("PUBLIC_ORIGIN", "https://verify.co"),
+                ("TRUSTED_PROXIES", "127.0.0.1/32"),
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("PAYMENT_GATEWAY", "toss"),
+                ("TOSS_SECRET_KEY", "live_gsk_secret_123"),
+                ("TOSS_CLIENT_KEY", "test_gck_client_123"),
+            ]))
+            .unwrap_err(),
+            ConfigError::ForbiddenInProduction {
+                var: "TOSS_CLIENT_KEY",
+                value: "test_*",
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("VERIFY_ENV", "production"),
+                ("PUBLIC_ORIGIN", "https://verify.co"),
+                ("TRUSTED_PROXIES", "127.0.0.1/32"),
+                ("DATABASE_URL", "postgres://localhost/verify"),
+                ("PAYMENT_GATEWAY", "toss"),
+                ("TOSS_SECRET_KEY", "live_gsk_secret_123"),
+                ("TOSS_CLIENT_KEY", "live_gck_client_123"),
+                ("TOSS_API_BASE", "http://127.0.0.1:9999"),
+            ]))
+            .unwrap_err(),
+            ConfigError::ForbiddenInProduction {
+                var: "TOSS_API_BASE",
+                value: "http://",
+            }
+        );
+
+        let prod_cfg = Config::from_lookup(map_lookup(&[
+            ("VERIFY_ENV", "production"),
+            ("PUBLIC_ORIGIN", "https://verify.co"),
+            ("TRUSTED_PROXIES", "127.0.0.1/32"),
+            ("DATABASE_URL", "postgres://localhost/verify"),
+            ("PAYMENT_GATEWAY", "toss"),
+            ("TOSS_SECRET_KEY", "live_gsk_secret_123"),
+            ("TOSS_CLIENT_KEY", "live_gck_client_123"),
+        ]))
+        .unwrap();
+        assert!(matches!(prod_cfg.payment, PaymentSetup::Toss(_)));
     }
 }

@@ -1,49 +1,68 @@
-//! The couple calculator pages. The room key never reaches the server in a URL: room.js reads it
-//! from the fragment and sends it in the submit body, and nothing here logs a body.
+//! The couple calculator pages and room JSON APIs. The room key never reaches the server in a
+//! URL: room.js reads it from the fragment and sends it in a POST body, and nothing logs a body.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use askama::Template;
+use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use enclave::PartnerToken;
 use engine::{
-    Citation, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult, SegmentKey, Sex,
-    SharedReport, Tier,
+    CheckKind, Citation, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult,
+    SegmentKey, Sex, SharedReport, Tier,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use uuid::Uuid;
 
+use crate::enclave::EnclaveClient;
 use crate::http::funnel::{Client, SubmitProbe};
-use crate::rooms::compute::MAX_INPUT_BYTES;
-use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_overdue};
+use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
+use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_expirable, is_overdue};
 use crate::rooms::{
-    ComputeError, EngineCompute, ParticipantToken, Partner, PartnerInput, RoomError, RoomId,
-    RoomKey, RoomStatus, RoomStore, RoomView, VerificationLevel,
+    ComputeError, DispatchCompute, EngineCompute, ParticipantSeat, ParticipantToken, Partner,
+    PartnerHold, PartnerInput, ReportRead, RoomError, RoomKey, RoomStatus, RoomStore, Submission,
+    VerificationLevel, VerifiedReport, check_kind_label,
 };
 
-/// A submit body holds the key, the level, and one input, so a few kilobytes over the input cap.
 const SUBMIT_BODY_LIMIT: usize = MAX_INPUT_BYTES + 4 * 1024;
+const KEY_BODY_LIMIT: usize = 2 * 1024;
+const CREATE_BODY_LIMIT: usize = 2 * 1024;
 
-/// The room store and the table the private result is read from. Both use the same table.
 #[derive(Clone)]
 pub struct Rooms {
     store: RoomStore,
     table: Arc<PercentileTable>,
+    verified_checks: Arc<BTreeSet<CheckKind>>,
 }
 
 impl Rooms {
     pub fn new(pool: PgPool, table: PercentileTable) -> Self {
+        Self::with_enclave(pool, table, None, CheckKind::ALL.into_iter().collect())
+    }
+
+    pub fn with_enclave(
+        pool: PgPool,
+        table: PercentileTable,
+        enclave: Option<Arc<dyn EnclaveClient>>,
+        verified_checks: BTreeSet<CheckKind>,
+    ) -> Self {
+        let compute = Arc::new(DispatchCompute::new(
+            Arc::new(EngineCompute::new(table.clone())),
+            enclave,
+        ));
         Self {
-            store: RoomStore::new(pool, Arc::new(EngineCompute::new(table.clone()))),
+            store: RoomStore::new(pool, compute),
             table: Arc::new(table),
+            verified_checks: Arc::new(verified_checks),
         }
     }
 }
@@ -54,7 +73,10 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/room.js", get(script))
         .route("/static/room.css", get(style))
         .route("/static/PretendardVariable.woff2", get(font))
-        .route("/api/rooms", post(create))
+        .route(
+            "/api/rooms",
+            post(create).layer(DefaultBodyLimit::max(CREATE_BODY_LIMIT)),
+        )
         .route("/r/{token}", get(room_page))
         .route("/r/{token}/input", get(input_page))
         .route("/r/{token}/invite", get(invite_page))
@@ -64,6 +86,20 @@ pub fn routes(rooms: Rooms) -> Router {
             "/api/r/{token}/submit",
             post(submit).layer(DefaultBodyLimit::max(SUBMIT_BODY_LIMIT)),
         )
+        .route(
+            "/api/r/{token}/disclose",
+            post(disclose).layer(DefaultBodyLimit::max(KEY_BODY_LIMIT)),
+        )
+        .route(
+            "/api/r/{token}/reverify",
+            post(reverify).layer(DefaultBodyLimit::max(SUBMIT_BODY_LIMIT)),
+        )
+        .route(
+            "/api/r/{token}/private",
+            post(private_api).layer(DefaultBodyLimit::max(KEY_BODY_LIMIT)),
+        )
+        .route("/api/r/{token}/report", get(report_api))
+        .route("/api/r/{token}/report/refresh", post(report_refresh))
         .with_state(rooms)
 }
 
@@ -74,8 +110,6 @@ pub fn wrap(app: Router) -> Router {
         .layer(middleware::map_response(security_headers))
 }
 
-/// One line per request. It names the route pattern, never the path, so no participant token
-/// reaches the log, and it never reads a body, so no room key does.
 async fn log_request(request: Request, next: middleware::Next) -> Response {
     let method = request.method().clone();
     let route = request
@@ -98,7 +132,6 @@ const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
     frame-ancestors 'none'";
 
-/// Pages hold results, so nothing is cached unless a handler says so (the static files do).
 async fn security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers
@@ -123,51 +156,38 @@ async fn security_headers(mut response: Response) -> Response {
 /// Where a partner stands in their room, which decides the page they see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
-    /// Partner B has not submitted. `other_done` is whether A already has.
-    Join {
-        other_done: bool,
-    },
-    /// Partner A has not submitted.
+    Join { other_done: bool },
     Input,
-    /// This partner has submitted and the other has not.
     Waiting,
+    Held,
     Opened,
     Expired,
 }
 
-struct Seat {
-    room_id: RoomId,
-    partner: Partner,
-    view: RoomView,
+fn seat_stage(seat: &ParticipantSeat, now: OffsetDateTime) -> Stage {
+    if seat.view.status == RoomStatus::Expired
+        || (is_expirable(seat.view.status) && is_overdue(seat.view.created_at, now))
+    {
+        return Stage::Expired;
+    }
+    if seat.view.status == RoomStatus::Opened {
+        return Stage::Opened;
+    }
+    if seat.view.status == RoomStatus::Held {
+        return Stage::Held;
+    }
+    let me_done = seat.view.sealed_by.contains(&seat.partner);
+    let other_done = seat.view.sealed_by.contains(&seat.partner.other());
+    match (me_done, seat.partner) {
+        (true, _) => Stage::Waiting,
+        (false, Partner::A) => Stage::Input,
+        (false, Partner::B) => Stage::Join { other_done },
+    }
 }
 
-impl Seat {
-    fn stage(&self, now: OffsetDateTime) -> Stage {
-        let open = matches!(
-            self.view.status,
-            RoomStatus::Created | RoomStatus::WaitingForPartner
-        );
-        if self.view.status == RoomStatus::Expired
-            || (open && is_overdue(self.view.created_at, now))
-        {
-            return Stage::Expired;
-        }
-        if self.view.status == RoomStatus::Opened {
-            return Stage::Opened;
-        }
-        let other_done = self.view.sealed_by.is_some_and(|p| p != self.partner);
-        match (self.view.sealed_by == Some(self.partner), self.partner) {
-            (true, _) => Stage::Waiting,
-            (false, Partner::A) => Stage::Input,
-            (false, Partner::B) => Stage::Join { other_done },
-        }
-    }
-
-    /// Whole days left before the room closes, counting a started day as one.
-    fn days_left(&self, now: OffsetDateTime) -> i64 {
-        let left = (self.view.created_at + ROOM_TTL - now).whole_seconds();
-        ((left + 86_399) / 86_400).clamp(1, ROOM_TTL.whole_days())
-    }
+fn days_left(seat: &ParticipantSeat, now: OffsetDateTime) -> i64 {
+    let left = (seat.view.created_at + ROOM_TTL - now).whole_seconds();
+    ((left + 86_399) / 86_400).clamp(1, ROOM_TTL.whole_days())
 }
 
 #[derive(Debug)]
@@ -183,39 +203,14 @@ impl From<RoomError> for Failure {
     }
 }
 
-impl From<sqlx::Error> for Failure {
-    fn from(err: sqlx::Error) -> Self {
-        tracing::error!(error = %err, "room read failed");
-        Failure::Internal
-    }
-}
-
 impl Rooms {
-    /// The seat a participant token holds. A malformed or unknown token is `NotFound`.
-    async fn seat(&self, token: &str) -> Result<(ParticipantToken, Seat), Failure> {
-        let token = ParticipantToken::parse(token).ok_or(Failure::NotFound)?;
-        let row: Option<(Uuid, String)> =
-            sqlx::query_as("SELECT room_id, partner FROM participants WHERE token_hash = $1")
-                .bind(token.hash().as_bytes())
-                .fetch_optional(self.store.pool())
-                .await?;
-        let (room_id, partner) = row.ok_or(Failure::NotFound)?;
-        let partner: Partner = partner.parse().map_err(|_| Failure::Internal)?;
-        let room_id = RoomId(room_id);
-        let view = self.store.show(room_id).await?.ok_or(Failure::NotFound)?;
-        Ok((
-            token,
-            Seat {
-                room_id,
-                partner,
-                view,
-            },
-        ))
+    async fn seat(&self, raw_token: &str) -> Result<(ParticipantToken, ParticipantSeat), Failure> {
+        let token = ParticipantToken::parse(raw_token).ok_or(Failure::NotFound)?;
+        let seat = self.store.seat(&token).await?.ok_or(Failure::NotFound)?;
+        Ok((token, seat))
     }
 
-    /// The ended page. A room past its time that no sweep has expired yet is expired first, so
-    /// its sealed input is gone before the page says so.
-    async fn ended(&self, seat: &Seat) -> Response {
+    async fn ended(&self, seat: &ParticipantSeat) -> Response {
         if seat.view.status != RoomStatus::Expired
             && let Err(err) = self
                 .store
@@ -226,15 +221,6 @@ impl Rooms {
             return failure_page(Failure::Internal);
         }
         render(ExpiredPage, StatusCode::OK)
-    }
-
-    async fn shared_report(&self, room_id: RoomId) -> Result<SharedReport, Failure> {
-        let report: Option<sqlx::types::Json<SharedReport>> =
-            sqlx::query_scalar("SELECT shared_report FROM rooms WHERE id = $1")
-                .bind(room_id.0)
-                .fetch_one(self.store.pool())
-                .await?;
-        report.map(|r| r.0).ok_or(Failure::Internal)
     }
 }
 
@@ -287,19 +273,14 @@ struct PrivatePage {
     percentile: u8,
     top_percent: u8,
     source: SourceView,
-    /// The table is built from published figures: the percentile is a 5-point estimate.
     published: bool,
     next: Next,
 }
 
-/// Where the private page sends its partner next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Next {
-    /// Partner A submitted first: invite B.
     Invite,
-    /// The other partner has not submitted: wait.
     Wait,
-    /// This submit opened the room.
     Report,
 }
 
@@ -318,7 +299,6 @@ struct ExpiredPage;
 #[template(path = "missing.html")]
 struct MissingPage;
 
-/// The shared report as the page shows it. Every figure is a band from `SharedReport`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ReportView {
     segment: String,
@@ -329,13 +309,9 @@ struct ReportView {
     savings_rate: String,
     negative_savings: bool,
     source: SourceView,
-    /// The table is built from published figures, so the tier is an estimate.
     published: bool,
 }
 
-/// The source line as `source.html` prints it. A result with a KOSIS citation gets one short
-/// line that links to the table, with every other part in a disclosure, so the six required parts
-/// stay on the page in two lines at 390 px. Any other result prints its line whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SourceView {
     Line(String),
@@ -344,8 +320,6 @@ enum SourceView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct KosisSource {
-    /// The first producer of a joint survey, for the short line: "국가데이터처" of
-    /// "국가데이터처·금융감독원·한국은행". The disclosure names them all.
     lead_producer: String,
     citation: Citation,
 }
@@ -431,10 +405,10 @@ fn to_room(token: &ParticipantToken) -> Redirect {
 fn level_label(level: &VerificationLevel) -> &'static str {
     match level.base {
         BaseLevel::SelfTyped => "숫자 직접 입력",
+        BaseLevel::Verified => "간편인증 리포트",
     }
 }
 
-/// Any path no route matches.
 async fn not_found() -> Response {
     failure_page(Failure::NotFound)
 }
@@ -443,14 +417,13 @@ async fn start() -> Response {
     render(StartPage, StatusCode::OK)
 }
 
-/// `/r/<token>`: the page for wherever this partner stands.
 async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
         Err(f) => return failure_page(f),
     };
     let now = OffsetDateTime::now_utc();
-    match seat.stage(now) {
+    match seat_stage(&seat, now) {
         Stage::Join { other_done } => render(
             JoinPage {
                 token: token.to_hex(),
@@ -460,8 +433,8 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
             StatusCode::OK,
         ),
         Stage::Input => input(&token, &seat),
-        Stage::Waiting => waiting(&token, &seat, now),
-        Stage::Opened => report(&rooms, &token, &seat).await,
+        Stage::Waiting | Stage::Held => waiting(&token, &seat, now),
+        Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&seat).await,
     }
 }
@@ -471,14 +444,14 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
         Ok(found) => found,
         Err(f) => return failure_page(f),
     };
-    match seat.stage(OffsetDateTime::now_utc()) {
+    match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Join { .. } | Stage::Input => input(&token, &seat),
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Waiting | Stage::Opened => to_room(&token).into_response(),
+        Stage::Waiting | Stage::Held | Stage::Opened => to_room(&token).into_response(),
     }
 }
 
-fn input(token: &ParticipantToken, seat: &Seat) -> Response {
+fn input(token: &ParticipantToken, seat: &ParticipantSeat) -> Response {
     render(
         InputPage {
             token: token.to_hex(),
@@ -490,7 +463,6 @@ fn input(token: &ParticipantToken, seat: &Seat) -> Response {
     )
 }
 
-/// The invite screen. Only partner A has one: B's link is built in the browser from A's fragment.
 async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
@@ -499,9 +471,13 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     if seat.partner != Partner::A {
         return failure_page(Failure::NotFound);
     }
-    match seat.stage(OffsetDateTime::now_utc()) {
+    let stage = seat_stage(&seat, OffsetDateTime::now_utc());
+    if seat.view.level.base == BaseLevel::Verified && stage == Stage::Input {
+        return to_room(&token).into_response();
+    }
+    match stage {
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Opened => to_room(&token).into_response(),
+        Stage::Opened | Stage::Held => to_room(&token).into_response(),
         stage => render(
             InvitePage {
                 token: token.to_hex(),
@@ -513,50 +489,70 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     }
 }
 
-/// The shared report, or the waiting page until both partners have submitted.
 async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (token, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
         Err(f) => return failure_page(f),
     };
     let now = OffsetDateTime::now_utc();
-    match seat.stage(now) {
-        Stage::Opened => report(&rooms, &token, &seat).await,
+    match seat_stage(&seat, now) {
+        Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&seat).await,
-        Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&token, &seat, now),
+        Stage::Join { .. } | Stage::Input | Stage::Waiting | Stage::Held => {
+            waiting(&token, &seat, now)
+        }
     }
 }
 
-fn waiting(token: &ParticipantToken, seat: &Seat, now: OffsetDateTime) -> Response {
-    let me_done = seat.view.sealed_by == Some(seat.partner);
+fn waiting(token: &ParticipantToken, seat: &ParticipantSeat, now: OffsetDateTime) -> Response {
+    let me_done = seat.view.sealed_by.contains(&seat.partner);
+    let other_done = seat.view.sealed_by.contains(&seat.partner.other());
     render(
         WaitingPage {
             token: token.to_hex(),
             partner_a: seat.partner == Partner::A,
             me_done,
-            other_done: seat.view.sealed_by.is_some() && !me_done,
-            days_left: seat.days_left(now),
+            other_done,
+            days_left: days_left(seat, now),
         },
         StatusCode::OK,
     )
 }
 
-async fn report(rooms: &Rooms, token: &ParticipantToken, seat: &Seat) -> Response {
-    match rooms.shared_report(seat.room_id).await {
-        Ok(shared) => render(
+async fn report(
+    rooms: &Rooms,
+    token: &ParticipantToken,
+    seat: &ParticipantSeat,
+    now: OffsetDateTime,
+) -> Response {
+    match rooms.store.read_report(seat.room_id, now).await {
+        Ok(ReportRead::SelfTyped(shared)) => render(
             ReportPage {
                 token: token.to_hex(),
                 view: ReportView::new(&shared),
             },
             StatusCode::OK,
         ),
-        Err(f) => failure_page(f),
+        Ok(ReportRead::Verified(verified)) => render(
+            ReportPage {
+                token: token.to_hex(),
+                view: ReportView::new(&verified.report),
+            },
+            StatusCode::OK,
+        ),
+        Ok(ReportRead::Expired | ReportRead::TokenExpired | ReportRead::Swept) => {
+            render(ExpiredPage, StatusCode::OK)
+        }
+        Ok(ReportRead::Waiting | ReportRead::Held) => waiting(token, seat, now),
+        Err(err) => {
+            tracing::error!(error = %err, "report page failed");
+            failure_page(Failure::Internal)
+        }
     }
 }
 
 // ---- API ----
 
-/// A JSON error the page turns into a message. The code names no input value.
 fn api_error(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({ "error": code }))).into_response()
 }
@@ -568,15 +564,46 @@ fn api_failure(failure: Failure) -> Response {
     }
 }
 
-/// Creates a room at the phase 0 level. The response carries the key once; it is never stored.
-async fn create(State(rooms): State<Rooms>) -> Response {
-    match rooms.store.create(&VerificationLevel::self_typed()).await {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateBody {
+    level: Option<String>,
+}
+
+async fn create(State(rooms): State<Rooms>, body: Bytes) -> Response {
+    let base = if body.is_empty() {
+        BaseLevel::SelfTyped
+    } else {
+        let Ok(parsed) = serde_json::from_slice::<CreateBody>(&body) else {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+        };
+        match parsed.level.as_deref() {
+            None => BaseLevel::SelfTyped,
+            Some(raw) => match raw.parse::<BaseLevel>() {
+                Ok(level) => level,
+                Err(_) => return api_error(StatusCode::BAD_REQUEST, "invalid_level"),
+            },
+        }
+    };
+    let level = match base {
+        BaseLevel::SelfTyped => VerificationLevel::self_typed(),
+        BaseLevel::Verified => {
+            if !rooms.store.supports_verified() {
+                return api_error(StatusCode::SERVICE_UNAVAILABLE, "enclave_unavailable");
+            }
+            VerificationLevel::verified(rooms.verified_checks.iter().copied())
+        }
+    };
+    match rooms.store.create(&level).await {
         Ok(invite) => (
             StatusCode::CREATED,
             Json(json!({
+                "room_id": invite.room_id.0.to_string(),
                 "token_a": invite.token_a.to_hex(),
                 "token_b": invite.token_b.to_hex(),
                 "key": invite.key.to_hex(),
+                "level": level.base.as_str(),
+                "checks": level.check_names(),
             })),
         )
             .into_response(),
@@ -587,14 +614,14 @@ async fn create(State(rooms): State<Rooms>) -> Response {
     }
 }
 
-/// What the waiting page polls. It names the stage only.
 async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
     let (_, seat) = match rooms.seat(&token).await {
         Ok(found) => found,
         Err(f) => return api_failure(f),
     };
-    let status = match seat.stage(OffsetDateTime::now_utc()) {
+    let status = match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Opened => "OPENED",
+        Stage::Held => "HELD",
         Stage::Expired => "EXPIRED",
         Stage::Join { .. } | Stage::Input | Stage::Waiting => "WAITING",
     };
@@ -602,14 +629,29 @@ async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Respon
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SubmitBody {
     key: String,
-    level: String,
-    input: Value,
+    level: Option<String>,
+    input: Option<Value>,
+    #[serde(alias = "token")]
+    partner_token: Option<String>,
 }
 
-/// One partner's submit. On success it returns this partner's private result page, which is the
-/// only time the percentile is sent: no GET route renders it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyBody {
+    key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReverifyBody {
+    key: String,
+    #[serde(alias = "token")]
+    partner_token: String,
+}
+
 async fn submit(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
@@ -620,11 +662,9 @@ async fn submit(
         Ok(found) => found,
         Err(f) => return api_failure(f),
     };
-    // A partner who already submitted sees their result once; a second submit is refused rather
-    // than replacing the sealed input and sending the percentile again.
-    match seat.stage(OffsetDateTime::now_utc()) {
+    match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Waiting => return api_error(StatusCode::CONFLICT, "already_submitted"),
-        Stage::Opened => return api_error(StatusCode::CONFLICT, "closed"),
+        Stage::Held | Stage::Opened => return api_error(StatusCode::CONFLICT, "closed"),
         Stage::Expired => return api_error(StatusCode::GONE, "expired"),
         Stage::Join { .. } | Stage::Input => {}
     }
@@ -634,39 +674,237 @@ async fn submit(
     let Some(key) = RoomKey::parse(&body.key) else {
         return api_error(StatusCode::FORBIDDEN, "wrong_key");
     };
-    let Some(level) = parse_level(&body.level) else {
-        return api_error(StatusCode::CONFLICT, "level_mismatch");
+    let submission = match (body.input, body.partner_token) {
+        (Some(raw_input), None) => {
+            let Some(raw_level) = body.level.as_deref() else {
+                return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+            };
+            let Some(level) = parse_level(raw_level) else {
+                return api_error(StatusCode::CONFLICT, "level_mismatch");
+            };
+            let Ok(input) = PartnerInput::from_json(raw_input) else {
+                return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+            };
+            Submission::self_typed(level, input)
+        }
+        (None, Some(raw_token)) => {
+            if let Some(raw_level) = body.level.as_deref()
+                && parse_level(raw_level).is_none_or(|l| l.base != BaseLevel::Verified)
+            {
+                return api_error(StatusCode::CONFLICT, "level_mismatch");
+            }
+            if raw_token.is_empty() || raw_token.len() > MAX_TOKEN_BYTES {
+                return api_error(StatusCode::BAD_REQUEST, "invalid_token");
+            }
+            Submission::verified(PartnerToken::from_wire(raw_token))
+        }
+        _ => return api_error(StatusCode::BAD_REQUEST, "invalid_input"),
     };
-    let Ok(input) = PartnerInput::from_json(body.input) else {
-        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
-    };
+
     let probe = SubmitProbe::before(rooms.store.pool(), seat.room_id, &key, &client).await;
     let outcome = match rooms
         .store
-        .submit(seat.room_id, seat.partner, &token, &key, level, &input)
+        .submit(seat.room_id, seat.partner, &token, &key, &submission)
         .await
     {
         Ok(outcome) => outcome,
-        Err(err) => return submit_error(err),
+        Err(err) => return room_error_response(err),
     };
     probe.after(rooms.store.pool(), outcome).await;
-    // Two submits by the same partner can both pass the check above. The later one re-seals the
-    // input (WAITING_FOR_PARTNER -> WAITING_FOR_PARTNER) and gets no percentile, so only one
-    // response ever carries it.
+
     if outcome.from == RoomStatus::WaitingForPartner && outcome.to == RoomStatus::WaitingForPartner
     {
         return api_error(StatusCode::CONFLICT, "already_submitted");
     }
-    let private = match engine::private_result(input.engine(), &rooms.table) {
-        Ok(private) => private,
-        Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+
+    match &submission {
+        Submission::SelfTyped { input, .. } => {
+            let private = match engine::private_result(input.engine(), &rooms.table) {
+                Ok(private) => private,
+                Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+            };
+            let next = match (outcome.to, seat.partner) {
+                (RoomStatus::Opened, _) => Next::Report,
+                (_, Partner::A) => Next::Invite,
+                (_, Partner::B) => Next::Wait,
+            };
+            render(private_page(&token, &private, next), StatusCode::OK)
+        }
+        Submission::Verified(_) => Json(json!({
+            "from": outcome.from.as_str(),
+            "to": outcome.to.as_str(),
+        }))
+        .into_response(),
+    }
+}
+
+async fn disclose(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    body: Result<Json<KeyBody>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
     };
-    let next = match (outcome.to, seat.partner) {
-        (RoomStatus::Opened, _) => Next::Report,
-        (_, Partner::A) => Next::Invite,
-        (_, Partner::B) => Next::Wait,
+    let Ok(Json(body)) = body else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
     };
-    render(private_page(&token, &private, next), StatusCode::OK)
+    let Some(key) = RoomKey::parse(&body.key) else {
+        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+    };
+    match rooms
+        .store
+        .disclose(seat.room_id, seat.partner, &token, &key)
+        .await
+    {
+        Ok(outcome) => Json(json!({
+            "from": outcome.from.as_str(),
+            "to": outcome.to.as_str(),
+        }))
+        .into_response(),
+        Err(err) => room_error_response(err),
+    }
+}
+
+async fn reverify(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    body: Result<Json<ReverifyBody>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
+    };
+    let Ok(Json(body)) = body else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+    };
+    let Some(key) = RoomKey::parse(&body.key) else {
+        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+    };
+    if body.partner_token.is_empty() || body.partner_token.len() > MAX_TOKEN_BYTES {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_token");
+    }
+    let partner_token = PartnerToken::from_wire(body.partner_token);
+    match rooms
+        .store
+        .reverify(seat.room_id, seat.partner, &token, &key, &partner_token)
+        .await
+    {
+        Ok(outcome) => Json(json!({
+            "from": outcome.from.as_str(),
+            "to": outcome.to.as_str(),
+        }))
+        .into_response(),
+        Err(err) => room_error_response(err),
+    }
+}
+
+async fn private_api(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    body: Result<Json<KeyBody>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
+    };
+    let Ok(Json(body)) = body else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+    };
+    let Some(key) = RoomKey::parse(&body.key) else {
+        return api_error(StatusCode::FORBIDDEN, "wrong_key");
+    };
+    match rooms
+        .store
+        .read_private(
+            seat.room_id,
+            seat.partner,
+            &token,
+            &key,
+            OffsetDateTime::now_utc(),
+        )
+        .await
+    {
+        Ok(notice) => {
+            let failed_labels: Vec<&'static str> = notice
+                .private
+                .failed_checks
+                .iter()
+                .copied()
+                .map(check_kind_label)
+                .collect();
+            Json(json!({
+                "status": notice.status.as_str(),
+                "flagged": !matches!(notice.partner_hold, PartnerHold::Clear),
+                "disclosed": notice.partner_hold == PartnerHold::Disclosed,
+                "private": notice.private,
+                "failed_checks": notice.private.failed_checks,
+                "failed_check_labels": failed_labels,
+            }))
+            .into_response()
+        }
+        Err(err) => room_error_response(err),
+    }
+}
+
+async fn report_api(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+    let (_, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
+    };
+    match rooms
+        .store
+        .read_report(seat.room_id, OffsetDateTime::now_utc())
+        .await
+    {
+        Ok(ReportRead::Held) => Json(json!({ "status": "HELD" })).into_response(),
+        Ok(ReportRead::SelfTyped(shared)) => Json(json!({
+            "status": "OPENED",
+            "report": shared,
+        }))
+        .into_response(),
+        Ok(ReportRead::Verified(verified)) => verified_report_json(&verified),
+        Ok(ReportRead::Waiting) => api_error(StatusCode::CONFLICT, "not_opened"),
+        Ok(ReportRead::Expired) => api_error(StatusCode::GONE, "expired"),
+        Ok(ReportRead::TokenExpired) => api_error(StatusCode::GONE, "token_expired"),
+        Ok(ReportRead::Swept) => api_error(StatusCode::GONE, "retention_expired"),
+        Err(err) => room_error_response(err),
+    }
+}
+
+async fn report_refresh(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+    let (_, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
+    };
+    match rooms
+        .store
+        .refresh_report(seat.room_id, OffsetDateTime::now_utc())
+        .await
+    {
+        Ok(verified) => verified_report_json(&verified),
+        Err(err) => room_error_response(err),
+    }
+}
+
+fn verified_report_json(verified: &VerifiedReport) -> Response {
+    let disclosed_labels: Vec<&'static str> = verified
+        .disclosed_checks
+        .iter()
+        .copied()
+        .map(check_kind_label)
+        .collect();
+    Json(json!({
+        "status": "OPENED",
+        "report_token": verified.report_token.as_str(),
+        "report": verified.report,
+        "disclosed_checks": verified.disclosed_checks,
+        "disclosed_check_labels": disclosed_labels,
+        "issued_at": verified.issued_at,
+        "expires_at": verified.expires_at,
+    }))
+    .into_response()
 }
 
 fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -> PrivatePage {
@@ -681,7 +919,6 @@ fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -
     }
 }
 
-/// "SELF_TYPED" or "SELF_TYPED+MODULE", as `VerificationLevel` displays itself.
 fn parse_level(raw: &str) -> Option<VerificationLevel> {
     let mut parts = raw.split('+');
     let base = parts.next()?;
@@ -689,30 +926,64 @@ fn parse_level(raw: &str) -> Option<VerificationLevel> {
     VerificationLevel::from_names(base, &modules).ok()
 }
 
-fn submit_error(err: RoomError) -> Response {
+fn room_error_response(err: RoomError) -> Response {
     let (status, code) = match &err {
         RoomError::UnknownToken => (StatusCode::NOT_FOUND, "not_found"),
         RoomError::WrongKey => (StatusCode::FORBIDDEN, "wrong_key"),
         RoomError::Expired | RoomError::Closed(RoomStatus::Expired) => {
             (StatusCode::GONE, "expired")
         }
+        RoomError::RetentionExpired => (StatusCode::GONE, "retention_expired"),
+        RoomError::NotReady => (StatusCode::CONFLICT, "not_ready"),
         RoomError::Closed(_) => (StatusCode::CONFLICT, "closed"),
+        RoomError::RefreshLimitReached => (StatusCode::TOO_MANY_REQUESTS, "refresh_limit_reached"),
+        RoomError::InvalidReportToken => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "invalid_report_token")
+        }
         RoomError::Rejected(TransitionError::LevelMismatch { .. }) => {
             (StatusCode::CONFLICT, "level_mismatch")
         }
-        RoomError::Rejected(TransitionError::NotAllowed { .. }) => (StatusCode::CONFLICT, "closed"),
+        RoomError::Rejected(TransitionError::NotAllowed {
+            from: RoomStatus::WaitingForPartner,
+            event: crate::rooms::state::EventKind::FirstSubmitted,
+        }) => (StatusCode::CONFLICT, "already_submitted"),
+        RoomError::Rejected(TransitionError::NotAllowed { .. }) => {
+            (StatusCode::CONFLICT, "not_allowed")
+        }
+        RoomError::Rejected(TransitionError::InvalidCombineOutcome) => {
+            (StatusCode::BAD_GATEWAY, "invalid_combine")
+        }
         RoomError::Compute(ComputeError::NoSingleSegment | ComputeError::NoCoupleSegment) => {
             (StatusCode::UNPROCESSABLE_ENTITY, "no_segment")
+        }
+        RoomError::Compute(ComputeError::InvalidToken) => {
+            (StatusCode::BAD_REQUEST, "invalid_token")
+        }
+        RoomError::Compute(ComputeError::TokenExpired) => (StatusCode::GONE, "token_expired"),
+        RoomError::Compute(
+            ComputeError::TokenRoomMismatch | ComputeError::TokenPartnerMismatch,
+        ) => (StatusCode::CONFLICT, "token_mismatch"),
+        RoomError::Compute(ComputeError::EnclaveUnavailable) => {
+            (StatusCode::SERVICE_UNAVAILABLE, "enclave_unavailable")
+        }
+        RoomError::Compute(ComputeError::TimedOut) => {
+            (StatusCode::GATEWAY_TIMEOUT, "enclave_timeout")
+        }
+        RoomError::Compute(ComputeError::EnclaveRejected(_)) => {
+            (StatusCode::BAD_GATEWAY, "enclave_rejected")
+        }
+        RoomError::Compute(ComputeError::EnclaveTransport) => {
+            (StatusCode::BAD_GATEWAY, "enclave_transport")
         }
         RoomError::Input(_) => (StatusCode::BAD_REQUEST, "invalid_input"),
         RoomError::Compute(ComputeError::Other(_))
         | RoomError::Unreadable(_)
         | RoomError::Db(_) => {
-            tracing::error!(error = %err, "submit failed");
+            tracing::error!(error = %err, "room request failed");
             (StatusCode::INTERNAL_SERVER_ERROR, "internal")
         }
     };
-    tracing::info!(code, "submit refused");
+    tracing::info!(code, "room request refused");
     api_error(status, code)
 }
 
@@ -755,9 +1026,6 @@ async fn font() -> Response {
 
 // ---- labels ----
 
-/// The households a result compares with. A published-scaled table has one curve for every
-/// single person, so its label names no sex or age, and its age bands hold all households by
-/// householder age, so its couple label does not say 부부.
 fn segment_label(segment: &SegmentKey, method: Method) -> String {
     match (*segment, method) {
         (SegmentKey::Single { .. }, Method::PublishedScaled) => "1인 가구".to_owned(),
@@ -792,7 +1060,6 @@ fn segment_label(segment: &SegmentKey, method: Method) -> String {
     }
 }
 
-/// A KOSIS age band as KOSIS names it: "29세 이하", "30대", "60세 이상".
 fn age_band(from: u8, to: u8) -> String {
     match (from, to) {
         (..=20, _) => format!("{to}세 이하"),
@@ -811,7 +1078,6 @@ fn tier_name(tier: Tier) -> &'static str {
     }
 }
 
-/// The tier's place among couple households, as the engine's tier floors (40, 70, 90) set it.
 fn tier_range(tier: Tier) -> &'static str {
     match tier {
         Tier::Growth => "하위 40% 구간",
@@ -830,7 +1096,6 @@ fn tier_scale_range(tier: Tier) -> &'static str {
     }
 }
 
-/// A won amount in 만 원 with thousands separators, such as "1,000만". Band edges are whole 만 원.
 fn man(won: i64) -> String {
     let man = won / 10_000;
     let digits = man.unsigned_abs().to_string();
@@ -845,7 +1110,6 @@ fn man(won: i64) -> String {
     format!("{sign}{grouped}만")
 }
 
-/// A won band in 만 원. A line may break after "~" but never between a number and "원".
 fn money_band(band: &MoneyBand) -> String {
     const NBSP: char = '\u{a0}';
     const BREAK: char = '\u{200b}';
@@ -909,8 +1173,6 @@ mod tests {
         assert_eq!(man(-5_000_000), "-500만");
     }
 
-    /// The tier labels name the share of couples above the couple, so they must match where the
-    /// engine puts each tier. Walk every percentile of one synthetic couple segment.
     #[test]
     fn tier_labels_match_the_engine_tiers() {
         let path = concat!(
@@ -942,7 +1204,6 @@ mod tests {
                 cutoffs[reached - 1]
             };
             let report = engine::shared_report(&partner(net), &partner(0), &table).unwrap();
-            // The share of couples at or above this couple, which each label names.
             let top = 100 - reached;
             let (lo, hi, label) = match report.tier {
                 Tier::Growth => (61, 100, "하위 40% 구간"),
@@ -990,7 +1251,11 @@ mod tests {
     fn levels_parse_as_they_display() {
         let level = VerificationLevel::self_typed();
         assert_eq!(parse_level(&level.to_string()), Some(level));
-        assert_eq!(parse_level("VERIFIED"), None);
+        assert_eq!(
+            parse_level("VERIFIED"),
+            Some(VerificationLevel::verified([]))
+        );
+        assert_eq!(parse_level("UNKNOWN"), None);
         assert_eq!(parse_level(""), None);
     }
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use clap::Subcommand;
 
 use super::engine::{evaluate, load};
+use crate::rooms::BaseLevel;
 
 const DEFAULT_FIXTURE: &str = "fixtures/engine/couple-a.json";
 
@@ -31,6 +32,8 @@ pub enum BenchTarget {
     Room {
         #[arg(long, default_value_t = 500)]
         rooms: usize,
+        #[arg(long, default_value = "SELF_TYPED")]
+        level: BaseLevel,
     },
 }
 

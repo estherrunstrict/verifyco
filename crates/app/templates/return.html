@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}간편인증 결과 확인 · Verify.co{% endblock %}
+{% block body %}data-page="return" data-token="{{ token }}"{% if is_error %} data-return-error-mode="true"{% endif %}{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
+<div class="content gap-20">
+{% if is_error %}
+<div class="stack-8">
+<span class="chip chip-danger">인증 미완료</span>
+<h1 class="h1 h1-md">{{ error_title }}</h1>
+<p class="lead lead-15">{{ error_body }}</p>
+</div>
+{% if can_retry %}
+<div class="card gap-12">
+<p class="sub">다시 시도하면 방 상태와 결제 내역은 그대로 이어져요. 남은 시도 횟수는 {{ remaining_attempts }}회예요.</p>
+</div>
+{% else %}
+<div class="alert" role="alert">
+<div>
+<p class="alert-title">시도 횟수를 모두 사용했어요</p>
+<p class="alert-body">간편인증은 한 방에서 최대 {{ max_attempts }}번까지 시도할 수 있어요. 방 상태는 그대로예요.</p>
+</div>
+</div>
+{% endif %}
+{% else %}
+<div class="stack-8" data-return-loading>
+<span class="chip chip-indigo">결과 확인 중</span>
+<h1 class="h1 h1-md">인증 결과를 방에 반영하고 있어요</h1>
+<p class="sub">잠시만 기다려 주세요. 다음 화면으로 자동으로 이동해요.</p>
+</div>
+<div class="alert" role="alert" data-return-no-key hidden>
+<div>
+<p class="alert-title">초대 링크를 다시 열어 주세요</p>
+<p class="alert-body">새 탭에서 열려 방 열쇠를 찾지 못했어요. 처음 받은 초대 링크에서 다시 열어 주세요. 아무 정보도 저장하지 않았어요.</p>
+</div>
+</div>
+<div class="alert" role="alert" data-return-mismatch hidden>
+<div>
+<p class="alert-title">다른 방의 결과예요</p>
+<p class="alert-body">이 인증 결과는 다른 방에 속해 있어요. 아무 정보도 저장하지 않았어요.</p>
+</div>
+</div>
+<div class="alert" role="alert" data-return-error hidden>
+<div>
+<p class="alert-title" data-return-error-title>결과를 반영하지 못했어요</p>
+<p class="alert-body" data-return-error-body>잠시 후 다시 시도해 주세요.</p>
+</div>
+</div>
+{% endif %}
+</div>
+<div class="actions">
+{% if is_error %}
+{% if can_retry %}
+<button type="button" class="btn" data-go="/r/{{ token }}/consent">다시 시도하기</button>
+{% endif %}
+{% else %}
+<button type="button" class="btn btn-secondary" data-go="/r/{{ token }}/consent" data-return-retry hidden>다시 시도하기</button>
+{% endif %}
+</div>
+{% endblock %}

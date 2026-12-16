@@ -156,13 +156,18 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
         config.sweep_interval(),
         RefundPolicy::with_backoff(config.refund_backoff()),
     ));
-    let app = verify::http::app_with_services(
+    let app = verify::http::app_with_options(
         pool,
         table,
-        enclave,
-        config.verified_checks.clone(),
-        gateway,
-        config.verified_price_won,
+        verify::http::AppServices {
+            enclave,
+            enclave_origin: config.enclave_origin.clone(),
+            public_origin: config.public_origin.clone(),
+            verified_checks: config.verified_checks.clone(),
+            gateway,
+            verified_price_won: config.verified_price_won,
+            approvals_per_person: config.approvals_per_person,
+        },
     );
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;

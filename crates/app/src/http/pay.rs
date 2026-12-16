@@ -158,11 +158,11 @@ async fn checkout_page(State(pay): State<PayState>, Path(raw_token): Path<String
     }
     match status {
         RoomStatus::PendingPayment => render_checkout_form(&pay, &tok_hex, row.room_id, None),
-        RoomStatus::Created | RoomStatus::WaitingForPartner => {
-            Redirect::to(&format!("/r/{tok_hex}/invite")).into_response()
-        }
-        RoomStatus::Held | RoomStatus::Opened => {
+        RoomStatus::Created | RoomStatus::Held | RoomStatus::Opened => {
             Redirect::to(&format!("/r/{tok_hex}")).into_response()
+        }
+        RoomStatus::WaitingForPartner => {
+            Redirect::to(&format!("/r/{tok_hex}/invite")).into_response()
         }
         RoomStatus::Expired => render(ExpiredPage, StatusCode::OK),
     }
@@ -330,12 +330,12 @@ async fn confirm_form_response(
 
     match result {
         Ok(Confirmed::Paid { .. } | Confirmed::AlreadyPaid { .. }) => match valid_token {
-            Some(tok) => Redirect::to(&format!("/r/{tok}/invite")).into_response(),
+            Some(tok) => Redirect::to(&format!("/r/{tok}")).into_response(),
             None => Json(json!({ "status": "CONFIRMED" })).into_response(),
         },
         Err(ConfirmError::ExpiredRefunded { .. }) => render(ExpiredPage, StatusCode::GONE),
         Err(ConfirmError::DuplicateRefunded { .. }) => match valid_token {
-            Some(tok) => Redirect::to(&format!("/r/{tok}/invite")).into_response(),
+            Some(tok) => Redirect::to(&format!("/r/{tok}")).into_response(),
             None => api_error(StatusCode::CONFLICT, "already_paid_refunded"),
         },
         Err(ConfirmError::AmountMismatch { .. }) => match valid_token {

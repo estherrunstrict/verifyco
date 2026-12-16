@@ -24,7 +24,37 @@ use super::state::{
 use crate::enclave::EnclaveClient;
 
 pub const MAX_REFRESHES_PER_DAY: i64 = 10;
+pub const MAX_AUTH_SESSIONS_PER_PARTNER: i64 = 3;
 const REFRESH_WINDOW: time::Duration = time::Duration::hours(24);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthFailReason {
+    Cancelled,
+    Timeout,
+    ProviderError,
+    SessionExpired,
+}
+
+impl AuthFailReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuthFailReason::Cancelled => "cancelled",
+            AuthFailReason::Timeout => "timeout",
+            AuthFailReason::ProviderError => "provider_error",
+            AuthFailReason::SessionExpired => "session_expired",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "cancelled" => Some(AuthFailReason::Cancelled),
+            "timeout" | "timed_out" => Some(AuthFailReason::Timeout),
+            "provider_error" => Some(AuthFailReason::ProviderError),
+            "session_expired" => Some(AuthFailReason::SessionExpired),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RoomId(pub Uuid);
@@ -48,6 +78,7 @@ pub struct SubmitOutcome {
 pub struct ParticipantSeat {
     pub room_id: RoomId,
     pub partner: Partner,
+    pub flagged: bool,
     pub view: RoomView,
 }
 
@@ -247,22 +278,29 @@ impl RoomStore {
         &self,
         token: &ParticipantToken,
     ) -> Result<Option<ParticipantSeat>, RoomError> {
-        let row: Option<(Uuid, String)> =
-            sqlx::query_as("SELECT room_id, partner FROM participants WHERE token_hash = $1")
-                .bind(token.hash().as_bytes())
-                .fetch_optional(&self.pool)
-                .await?;
-        let Some((room_id, partner)) = row else {
+        let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT p.room_id, p.partner, r.hold_state
+             FROM participants p
+             JOIN rooms r ON r.id = p.room_id
+             WHERE p.token_hash = $1",
+        )
+        .bind(token.hash().as_bytes())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((room_id, partner, raw_hold)) = row else {
             return Ok(None);
         };
         let room_id = RoomId(room_id);
         let partner: Partner = decode(&partner)?;
+        let hold_state: Option<HoldState> = raw_hold.as_deref().map(decode).transpose()?;
+        let flagged = hold_state.is_some_and(|h| h.is_flagged(partner));
         let Some(view) = self.show(room_id).await? else {
             return Ok(None);
         };
         Ok(Some(ParticipantSeat {
             room_id,
             partner,
+            flagged,
             view,
         }))
     }
@@ -799,7 +837,9 @@ impl RoomStore {
             .collect::<Result<_, _>>()?;
         let events: Vec<(String, Option<String>, String, OffsetDateTime)> = sqlx::query_as(
             "SELECT event, from_status, to_status, created_at FROM room_events
-             WHERE room_id = $1 ORDER BY id",
+             WHERE room_id = $1
+               AND event NOT IN ('AUTH_STARTED', 'AUTH_FAILED')
+             ORDER BY id",
         )
         .bind(room_id.0)
         .fetch_all(&self.pool)
@@ -826,6 +866,125 @@ impl RoomStore {
                 })
                 .collect::<Result<_, RoomError>>()?,
         }))
+    }
+
+    pub async fn auth_attempts(&self, room_id: RoomId, partner: Partner) -> Result<i64, RoomError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count)
+    }
+
+    /// Atomically checks the 3-session cap under the room's row lock and records `AUTH_STARTED`.
+    /// Returns `Ok(None)` when the partner already reached `MAX_AUTH_SESSIONS_PER_PARTNER`.
+    pub async fn record_auth_started(
+        &self,
+        room_id: RoomId,
+        partner: Partner,
+        now: OffsetDateTime,
+    ) -> Result<Option<i64>, RoomError> {
+        let mut tx = self.pool.begin().await?;
+        let (room, ttl_anchor, _) = lock_room(&mut tx, room_id).await?;
+        if room.level.base != BaseLevel::Verified {
+            return Err(RoomError::NotReady);
+        }
+        if is_expirable(room.status()) && is_overdue(ttl_anchor, now) {
+            apply_direct_in(
+                &mut tx,
+                RoomRef {
+                    id: room_id,
+                    room: &room,
+                    now,
+                },
+                &RoomEvent::TtlExpired,
+            )
+            .await?;
+            tx.commit().await?;
+            return Err(RoomError::Expired);
+        }
+        if !can_partner_auth(&room.phase, partner) {
+            return Err(RoomError::Closed(room.status()));
+        }
+        let started: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if started >= MAX_AUTH_SESSIONS_PER_PARTNER {
+            return Ok(None);
+        }
+        let status = room.status().as_str();
+        sqlx::query(
+            "INSERT INTO room_events (room_id, event, from_status, to_status, partner, created_at)
+             VALUES ($1, 'AUTH_STARTED', $2, $2, $3, $4)",
+        )
+        .bind(room_id.0)
+        .bind(status)
+        .bind(partner.as_str())
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(started + 1))
+    }
+
+    /// Records `AUTH_FAILED` idempotently (at most once per `AUTH_STARTED`) and returns total
+    /// `AUTH_STARTED` count for `(room_id, partner)`.
+    pub async fn record_auth_failed(
+        &self,
+        room_id: RoomId,
+        partner: Partner,
+        reason: AuthFailReason,
+        now: OffsetDateTime,
+    ) -> Result<i64, RoomError> {
+        let mut tx = self.pool.begin().await?;
+        let (room, ttl_anchor, _) = lock_room(&mut tx, room_id).await?;
+        let started: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if room.level.base != BaseLevel::Verified
+            || (is_expirable(room.status()) && is_overdue(ttl_anchor, now))
+            || !can_partner_auth(&room.phase, partner)
+        {
+            return Ok(started);
+        }
+        let failed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_FAILED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if failed < started {
+            let status = room.status().as_str();
+            sqlx::query(
+                "INSERT INTO room_events (room_id, event, from_status, to_status, partner, reason, created_at)
+                 VALUES ($1, 'AUTH_FAILED', $2, $2, $3, $4, $5)",
+            )
+            .bind(room_id.0)
+            .bind(status)
+            .bind(partner.as_str())
+            .bind(reason.as_str())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+        Ok(started)
     }
 
     async fn apply_direct(
@@ -1475,6 +1634,17 @@ async fn record_event(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+fn can_partner_auth(phase: &RoomPhase, partner: Partner) -> bool {
+    match phase {
+        RoomPhase::Created => partner == Partner::A,
+        RoomPhase::WaitingForPartner { sealed_by } => {
+            *sealed_by == Partner::A && partner == Partner::B
+        }
+        RoomPhase::Held(hold) => hold.is_flagged(partner),
+        _ => false,
+    }
 }
 
 fn decode<T: std::str::FromStr<Err = String>>(raw: &str) -> Result<T, RoomError> {

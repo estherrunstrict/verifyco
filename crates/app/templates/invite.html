@@ -15,6 +15,7 @@
 <div class="divider"></div>
 <span class="eyebrow">상대도 같은 단계로 참여해요</span>
 <div class="row-wrap"><span class="chip chip-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>{{ level_label }}</span></div>
+{% if let Some(item) = arrears_item %}<p class="help">최근 3년 소득·지출과 {{ item }}를 같은 단계로 마쳐야 리포트가 열려요.</p>{% endif %}
 </div>
 </div>
 <div class="link-box" data-has-peer hidden><label class="field-label" for="invite-link">초대 링크</label><input id="invite-link" class="link-input" readonly data-invite-link></div>

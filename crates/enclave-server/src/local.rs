@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
-use crate::api::{self, EnclaveState};
+use crate::api::{self, EnclaveState, WebSessions};
 
 const EMBEDDED_TABLE: &str = include_str!("../../../tables/kosis-2026.json");
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
@@ -25,7 +25,11 @@ impl Drop for AbortOnDrop {
     }
 }
 
-fn spawn_sweep(sessions: Arc<SessionStore>, period: Duration) -> AbortOnDrop {
+fn spawn_sweep(
+    sessions: Arc<SessionStore>,
+    web_sessions: Arc<WebSessions>,
+    period: Duration,
+) -> AbortOnDrop {
     AbortOnDrop(tokio::spawn(async move {
         let mut interval = tokio::time::interval(period);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -33,6 +37,7 @@ fn spawn_sweep(sessions: Arc<SessionStore>, period: Duration) -> AbortOnDrop {
         loop {
             interval.tick().await;
             let _ = sessions.evict_expired();
+            web_sessions.evict_expired(enclave::UnixSeconds::now());
         }
     }))
 }
@@ -67,7 +72,11 @@ pub async fn serve(listen: SocketAddr, state: Arc<EnclaveState>) -> Result<(), &
     let listener = TcpListener::bind(listen).await.map_err(|_| "bind_failed")?;
     let bound = listener.local_addr().map_err(|_| "bind_failed")?;
     eprintln!("verify-enclave: listening on http://{bound}");
-    let _sweep = spawn_sweep(Arc::clone(&state.sessions), SWEEP_INTERVAL);
+    let _sweep = spawn_sweep(
+        Arc::clone(&state.sessions),
+        Arc::clone(&state.web_sessions),
+        SWEEP_INTERVAL,
+    );
 
     loop {
         tokio::select! {
@@ -128,7 +137,11 @@ mod tests {
             .unwrap();
         assert_eq!(sessions.active_count(), 1);
 
-        let sweep = spawn_sweep(Arc::clone(&sessions), Duration::from_millis(20));
+        let sweep = spawn_sweep(
+            Arc::clone(&sessions),
+            Arc::new(WebSessions::new()),
+            Duration::from_millis(20),
+        );
 
         clock.0.store(expires_at.0, Ordering::SeqCst);
         for _ in 0..50 {

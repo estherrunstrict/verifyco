@@ -387,14 +387,23 @@ async fn checkout_page_and_form_confirm_move_room_to_created_and_invite(pool: Pg
     assert_eq!(paid.status, 303);
     assert_eq!(
         paid.header("location"),
-        Some(format!("/r/{tok_a}/invite").as_str())
+        Some(format!("/r/{tok_a}").as_str())
     );
 
-    let invite = s
+    let consent = s
+        .raw("GET", &format!("/r/{tok_a}"), "text/plain", &[], b"")
+        .await;
+    assert_eq!(consent.status, 200);
+    assert!(consent.body.contains("data-page=\"consent\""));
+
+    let early_invite = s
         .raw("GET", &format!("/r/{tok_a}/invite"), "text/plain", &[], b"")
         .await;
-    assert_eq!(invite.status, 200);
-    assert!(invite.body.contains("data-page=\"invite\""));
+    assert_eq!(early_invite.status, 303);
+    assert_eq!(
+        early_invite.header("location"),
+        Some(format!("/r/{tok_a}").as_str())
+    );
 
     let (status, paid_at_set): (String, bool) =
         sqlx::query_as("SELECT status, paid_at IS NOT NULL FROM rooms WHERE id = $1")

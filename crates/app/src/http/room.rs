@@ -7,30 +7,33 @@ use std::time::Instant;
 
 use askama::Template;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use enclave::PartnerToken;
+use enclave::{PartnerToken, SessionSpec, UnixSeconds};
 use engine::{
     CheckKind, Citation, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult,
     SegmentKey, Sex, SharedReport, Tier,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+use crate::config::{DEFAULT_APPROVALS_PER_PERSON, DEFAULT_VERIFIED_PRICE_WON};
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::{Client, SubmitProbe};
+use crate::http::pay::format_won;
 use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
 use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_expirable, is_overdue};
 use crate::rooms::{
-    ComputeError, DispatchCompute, EngineCompute, ParticipantSeat, ParticipantToken, Partner,
-    PartnerHold, PartnerInput, ReportRead, RoomError, RoomKey, RoomStatus, RoomStore, Submission,
-    VerificationLevel, VerifiedReport, check_kind_label,
+    AuthFailReason, ComputeError, DispatchCompute, EngineCompute, MAX_AUTH_SESSIONS_PER_PARTNER,
+    ParticipantSeat, ParticipantToken, Partner, PartnerHold, PartnerInput, ReportRead, RoomError,
+    RoomKey, RoomStatus, RoomStore, Submission, VerificationLevel, VerifiedReport,
+    check_kind_label, check_kind_str,
 };
 
 const SUBMIT_BODY_LIMIT: usize = MAX_INPUT_BYTES + 4 * 1024;
@@ -38,10 +41,25 @@ const KEY_BODY_LIMIT: usize = 2 * 1024;
 const CREATE_BODY_LIMIT: usize = 2 * 1024;
 
 #[derive(Clone)]
+pub struct RoomsOptions {
+    pub enclave: Option<Arc<dyn EnclaveClient>>,
+    pub enclave_origin: Option<String>,
+    pub public_origin: Option<String>,
+    pub verified_checks: BTreeSet<CheckKind>,
+    pub verified_price_won: i64,
+    pub approvals_per_person: u8,
+}
+
+#[derive(Clone)]
 pub struct Rooms {
     store: RoomStore,
     table: Arc<PercentileTable>,
+    enclave: Option<Arc<dyn EnclaveClient>>,
+    enclave_origin: Option<String>,
+    public_origin: Option<String>,
     verified_checks: Arc<BTreeSet<CheckKind>>,
+    verified_price_won: i64,
+    approvals_per_person: u8,
 }
 
 impl Rooms {
@@ -55,14 +73,34 @@ impl Rooms {
         enclave: Option<Arc<dyn EnclaveClient>>,
         verified_checks: BTreeSet<CheckKind>,
     ) -> Self {
+        Self::with_options(
+            pool,
+            table,
+            RoomsOptions {
+                enclave,
+                enclave_origin: None,
+                public_origin: None,
+                verified_checks,
+                verified_price_won: DEFAULT_VERIFIED_PRICE_WON,
+                approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
+            },
+        )
+    }
+
+    pub fn with_options(pool: PgPool, table: PercentileTable, options: RoomsOptions) -> Self {
         let compute = Arc::new(DispatchCompute::new(
             Arc::new(EngineCompute::new(table.clone())),
-            enclave,
+            options.enclave.clone(),
         ));
         Self {
             store: RoomStore::new(pool, compute),
             table: Arc::new(table),
-            verified_checks: Arc::new(verified_checks),
+            enclave: options.enclave,
+            enclave_origin: options.enclave_origin,
+            public_origin: options.public_origin,
+            verified_checks: Arc::new(options.verified_checks),
+            verified_price_won: options.verified_price_won,
+            approvals_per_person: options.approvals_per_person,
         }
     }
 }
@@ -79,9 +117,16 @@ pub fn routes(rooms: Rooms) -> Router {
         )
         .route("/r/{token}", get(room_page))
         .route("/r/{token}/input", get(input_page))
+        .route("/r/{token}/consent", get(consent_page))
+        .route("/r/{token}/return", get(return_page))
+        .route("/r/{token}/private", get(private_verified_page))
         .route("/r/{token}/invite", get(invite_page))
         .route("/r/{token}/report", get(report_page))
         .route("/api/r/{token}/status", get(status))
+        .route(
+            "/api/r/{token}/auth/start",
+            post(auth_start).layer(DefaultBodyLimit::max(KEY_BODY_LIMIT)),
+        )
         .route(
             "/api/r/{token}/submit",
             post(submit).layer(DefaultBodyLimit::max(SUBMIT_BODY_LIMIT)),
@@ -232,14 +277,41 @@ impl Rooms {
 
 #[derive(Template)]
 #[template(path = "start.html")]
-struct StartPage;
+struct StartPage {
+    verified_price_display: String,
+}
 
 #[derive(Template)]
 #[template(path = "join.html")]
 struct JoinPage {
     token: String,
     other_done: bool,
+    verified: bool,
     level_label: &'static str,
+    arrears_item: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "consent.html")]
+struct ConsentPage {
+    token: String,
+    arrears_item: Option<String>,
+    approvals_per_person: u8,
+    max_attempts: i64,
+    remaining_attempts: i64,
+    limit_reached: bool,
+}
+
+#[derive(Template)]
+#[template(path = "return.html")]
+struct ReturnPage {
+    token: String,
+    is_error: bool,
+    error_title: &'static str,
+    error_body: &'static str,
+    can_retry: bool,
+    remaining_attempts: i64,
+    max_attempts: i64,
 }
 
 #[derive(Template)]
@@ -257,6 +329,7 @@ struct InvitePage {
     token: String,
     me_done: bool,
     level_label: &'static str,
+    arrears_item: Option<String>,
 }
 
 #[derive(Template)]
@@ -273,12 +346,20 @@ struct WaitingPage {
 #[template(path = "private.html")]
 struct PrivatePage {
     token: String,
+    verified: bool,
+    checks_json: String,
     segment: String,
     percentile: u8,
     top_percent: u8,
     source: SourceView,
     published: bool,
     next: Next,
+}
+
+#[derive(Serialize)]
+struct CheckDescriptor {
+    code: &'static str,
+    label: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,6 +491,10 @@ fn to_room(token: &ParticipantToken) -> Redirect {
     Redirect::to(&format!("/r/{}", token.to_hex()))
 }
 
+fn to_consent(token: &ParticipantToken) -> Redirect {
+    Redirect::to(&format!("/r/{}/consent", token.to_hex()))
+}
+
 fn level_label(level: &VerificationLevel) -> &'static str {
     match level.base {
         BaseLevel::SelfTyped => "숫자 직접 입력",
@@ -417,12 +502,50 @@ fn level_label(level: &VerificationLevel) -> &'static str {
     }
 }
 
+fn check_short_name(kind: CheckKind) -> &'static str {
+    match kind {
+        CheckKind::NationalTax => "국세",
+        CheckKind::LocalTax => "지방세",
+        CheckKind::HealthInsurance => "건강보험료",
+    }
+}
+
+fn format_arrears_item(checks: &BTreeSet<CheckKind>) -> Option<String> {
+    let names: Vec<&'static str> = CheckKind::ALL
+        .into_iter()
+        .filter(|k| checks.contains(k))
+        .map(check_short_name)
+        .collect();
+    if names.is_empty() {
+        None
+    } else {
+        Some(format!("{} 체납 여부", names.join("·")))
+    }
+}
+
+fn checks_json_for(checks: &BTreeSet<CheckKind>) -> String {
+    let items: Vec<CheckDescriptor> = CheckKind::ALL
+        .into_iter()
+        .filter(|k| checks.contains(k))
+        .map(|k| CheckDescriptor {
+            code: check_kind_str(k),
+            label: check_kind_label(k),
+        })
+        .collect();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
+}
+
 async fn not_found() -> Response {
     failure_page(Failure::NotFound)
 }
 
-async fn start() -> Response {
-    render(StartPage, StatusCode::OK)
+async fn start(State(rooms): State<Rooms>) -> Response {
+    render(
+        StartPage {
+            verified_price_display: format_won(rooms.verified_price_won),
+        },
+        StatusCode::OK,
+    )
 }
 
 async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
@@ -431,6 +554,7 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
         Err(f) => return failure_page(f),
     };
     let now = OffsetDateTime::now_utc();
+    let verified = seat.view.level.base == BaseLevel::Verified;
     match seat_stage(&seat, now) {
         Stage::PendingPayment => match seat.partner {
             Partner::A => to_checkout(&token).into_response(),
@@ -440,10 +564,15 @@ async fn room_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Res
             JoinPage {
                 token: token.to_hex(),
                 other_done,
+                verified,
                 level_label: level_label(&seat.view.level),
+                arrears_item: verified
+                    .then(|| format_arrears_item(&seat.view.level.checks))
+                    .flatten(),
             },
             StatusCode::OK,
         ),
+        Stage::Input if verified => render_consent(&rooms, &token, &seat).await,
         Stage::Input => input(&token, &seat),
         Stage::Waiting | Stage::Held => waiting(&token, &seat, now),
         Stage::Opened => report(&rooms, &token, &seat, now).await,
@@ -456,6 +585,9 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
         Ok(found) => found,
         Err(f) => return failure_page(f),
     };
+    if seat.view.level.base == BaseLevel::Verified {
+        return to_consent(&token).into_response();
+    }
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::Join { .. } | Stage::Input => input(&token, &seat),
         Stage::Expired => rooms.ended(&seat).await,
@@ -463,6 +595,170 @@ async fn input_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Re
             to_room(&token).into_response()
         }
     }
+}
+
+async fn consent_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return failure_page(f),
+    };
+    if seat.view.level.base != BaseLevel::Verified {
+        return to_room(&token).into_response();
+    }
+    match seat_stage(&seat, OffsetDateTime::now_utc()) {
+        Stage::PendingPayment => match seat.partner {
+            Partner::A => to_checkout(&token).into_response(),
+            Partner::B => failure_page(Failure::NotFound),
+        },
+        Stage::Expired => rooms.ended(&seat).await,
+        Stage::Join { other_done } if other_done => render_consent(&rooms, &token, &seat).await,
+        Stage::Join { .. } => to_room(&token).into_response(),
+        Stage::Held if !seat.flagged => to_room(&token).into_response(),
+        Stage::Input | Stage::Held => render_consent(&rooms, &token, &seat).await,
+        Stage::Waiting | Stage::Opened => to_room(&token).into_response(),
+    }
+}
+
+async fn render_consent(
+    rooms: &Rooms,
+    token: &ParticipantToken,
+    seat: &ParticipantSeat,
+) -> Response {
+    let attempts = match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
+        Ok(n) => n,
+        Err(err) => return failure_page(err.into()),
+    };
+    let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
+    render(
+        ConsentPage {
+            token: token.to_hex(),
+            arrears_item: format_arrears_item(&seat.view.level.checks),
+            approvals_per_person: rooms.approvals_per_person,
+            max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
+            remaining_attempts: remaining,
+            limit_reached: attempts >= MAX_AUTH_SESSIONS_PER_PARTNER,
+        },
+        StatusCode::OK,
+    )
+}
+
+#[derive(Deserialize)]
+struct ReturnQuery {
+    e: Option<String>,
+}
+
+async fn return_page(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    Query(query): Query<ReturnQuery>,
+) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return failure_page(f),
+    };
+    if seat.view.level.base != BaseLevel::Verified {
+        return to_room(&token).into_response();
+    }
+    let now = OffsetDateTime::now_utc();
+    match seat_stage(&seat, now) {
+        Stage::PendingPayment => match seat.partner {
+            Partner::A => return to_checkout(&token).into_response(),
+            Partner::B => return failure_page(Failure::NotFound),
+        },
+        Stage::Expired => return rooms.ended(&seat).await,
+        Stage::Waiting | Stage::Opened | Stage::Join { other_done: false } => {
+            return to_room(&token).into_response();
+        }
+        Stage::Held if !seat.flagged => return to_room(&token).into_response(),
+        Stage::Join { other_done: true } | Stage::Input | Stage::Held => {}
+    }
+
+    if let Some(raw_err) = query.e.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let reason = AuthFailReason::parse(raw_err).unwrap_or(AuthFailReason::ProviderError);
+        let attempts = match rooms
+            .store
+            .record_auth_failed(seat.room_id, seat.partner, reason, now)
+            .await
+        {
+            Ok(n) => n,
+            Err(err) => return failure_page(err.into()),
+        };
+        let (error_title, error_body) = match reason {
+            AuthFailReason::Cancelled => (
+                "간편인증을 취소했어요",
+                "인증을 마쳐야 리포트에 참여할 수 있어요.",
+            ),
+            AuthFailReason::Timeout => (
+                "인증 시간이 지났어요",
+                "휴대폰 승인 시간이 지나 인증이 취소됐어요.",
+            ),
+            AuthFailReason::SessionExpired => (
+                "인증 세션이 끝났어요",
+                "시간이 지나 간편인증을 처음부터 다시 시작해야 해요.",
+            ),
+            AuthFailReason::ProviderError => (
+                "인증을 마치지 못했어요",
+                "공공기관 응답을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+            ),
+        };
+        let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
+        return render(
+            ReturnPage {
+                token: token.to_hex(),
+                is_error: true,
+                error_title,
+                error_body,
+                can_retry: attempts < MAX_AUTH_SESSIONS_PER_PARTNER,
+                remaining_attempts: remaining,
+                max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
+            },
+            StatusCode::OK,
+        );
+    }
+
+    render(
+        ReturnPage {
+            token: token.to_hex(),
+            is_error: false,
+            error_title: "",
+            error_body: "",
+            can_retry: false,
+            remaining_attempts: 0,
+            max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
+        },
+        StatusCode::OK,
+    )
+}
+
+async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return failure_page(f),
+    };
+    if seat.view.level.base != BaseLevel::Verified {
+        return to_room(&token).into_response();
+    }
+    let stage = seat_stage(&seat, OffsetDateTime::now_utc());
+    let next = match stage {
+        Stage::Opened => Next::Report,
+        Stage::Held => Next::Wait,
+        Stage::Expired => return rooms.ended(&seat).await,
+        _ => return to_room(&token).into_response(),
+    };
+    render(
+        PrivatePage {
+            token: token.to_hex(),
+            verified: true,
+            checks_json: checks_json_for(&seat.view.level.checks),
+            segment: String::new(),
+            percentile: 0,
+            top_percent: 0,
+            source: SourceView::Line(String::new()),
+            published: false,
+            next,
+        },
+        StatusCode::OK,
+    )
 }
 
 fn input(token: &ParticipantToken, seat: &ParticipantSeat) -> Response {
@@ -485,15 +781,20 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     if seat.partner != Partner::A {
         return failure_page(Failure::NotFound);
     }
+    let verified = seat.view.level.base == BaseLevel::Verified;
     match seat_stage(&seat, OffsetDateTime::now_utc()) {
         Stage::PendingPayment => to_checkout(&token).into_response(),
         Stage::Expired => rooms.ended(&seat).await,
         Stage::Opened | Stage::Held => to_room(&token).into_response(),
+        stage if verified && stage != Stage::Waiting => to_room(&token).into_response(),
         stage => render(
             InvitePage {
                 token: token.to_hex(),
                 me_done: stage == Stage::Waiting,
                 level_label: level_label(&seat.view.level),
+                arrears_item: verified
+                    .then(|| format_arrears_item(&seat.view.level.checks))
+                    .flatten(),
             },
             StatusCode::OK,
         ),
@@ -643,6 +944,129 @@ async fn status(State(rooms): State<Rooms>, Path(token): Path<String>) -> Respon
         Stage::Join { .. } | Stage::Input | Stage::Waiting => "WAITING",
     };
     Json(json!({ "status": status })).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthStartBody {
+    consented: bool,
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let (name, port) = if let Some(rest) = host.strip_prefix("[::1]") {
+        match rest {
+            "" => ("[::1]", None),
+            r => match r.strip_prefix(':') {
+                Some(p) => ("[::1]", Some(p)),
+                None => return false,
+            },
+        }
+    } else if let Some((h, p)) = host.split_once(':') {
+        (h, Some(p))
+    } else {
+        (host, None)
+    };
+    let loopback_name =
+        name == "127.0.0.1" || name == "[::1]" || name.eq_ignore_ascii_case("localhost");
+    let valid_port = match port {
+        None => true,
+        Some(p) => {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n > 0)
+        }
+    };
+    loopback_name && valid_port
+}
+
+fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
+    if let Some(origin) = rooms.public_origin.as_deref() {
+        return Some(origin.trim_end_matches('/').to_owned());
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|h| is_loopback_host(h))?;
+    Some(format!("http://{}", host.to_ascii_lowercase()))
+}
+
+async fn auth_start(
+    State(rooms): State<Rooms>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    body: Result<Json<AuthStartBody>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let (token, seat) = match rooms.seat(&token).await {
+        Ok(found) => found,
+        Err(f) => return api_failure(f),
+    };
+    let Ok(Json(body)) = body else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_input");
+    };
+    if !body.consented {
+        return api_error(StatusCode::BAD_REQUEST, "consent_required");
+    }
+    if seat.view.level.base != BaseLevel::Verified {
+        return api_error(StatusCode::CONFLICT, "not_verified_room");
+    }
+    let now = OffsetDateTime::now_utc();
+    match seat_stage(&seat, now) {
+        Stage::PendingPayment => return api_error(StatusCode::CONFLICT, "payment_required"),
+        Stage::Expired => return api_error(StatusCode::GONE, "expired"),
+        Stage::Opened | Stage::Waiting => return api_error(StatusCode::CONFLICT, "closed"),
+        Stage::Held if !seat.flagged => return api_error(StatusCode::CONFLICT, "closed"),
+        Stage::Join { other_done: false } => return api_error(StatusCode::CONFLICT, "not_ready"),
+        Stage::Join { other_done: true } | Stage::Input | Stage::Held => {}
+    }
+    let (Some(enclave), Some(enclave_origin)) =
+        (rooms.enclave.as_ref(), rooms.enclave_origin.as_deref())
+    else {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "enclave_unavailable");
+    };
+    let Some(app_origin) = resolve_app_origin(&rooms, &headers) else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_host");
+    };
+    match rooms.store.auth_attempts(seat.room_id, seat.partner).await {
+        Ok(attempts) if attempts >= MAX_AUTH_SESSIONS_PER_PARTNER => {
+            return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached");
+        }
+        Ok(_) => {}
+        Err(err) => return room_error_response(err),
+    }
+    let Some(level) = seat.view.level.to_enclave() else {
+        return api_error(StatusCode::CONFLICT, "invalid_level");
+    };
+    let room_expires_at = UnixSeconds((seat.view.ttl_anchor() + ROOM_TTL).unix_timestamp());
+    let spec = SessionSpec {
+        room_id: enclave::RoomId::from_bytes(*seat.room_id.0.as_bytes()),
+        partner: seat.partner.to_enclave(),
+        level,
+        room_expires_at,
+    };
+    let return_url = format!("{app_origin}/r/{}/return", token.to_hex());
+    let opened = match enclave
+        .create_web_session(&spec, &return_url, rooms.approvals_per_person)
+        .await
+    {
+        Ok(opened) => opened,
+        Err(err) => {
+            tracing::error!(error = %err, "enclave create_web_session failed");
+            return api_error(StatusCode::BAD_GATEWAY, "enclave_unavailable");
+        }
+    };
+    match rooms
+        .store
+        .record_auth_started(seat.room_id, seat.partner, now)
+        .await
+    {
+        Ok(Some(_)) => Json(json!({
+            "redirect_url": format!("{enclave_origin}/s/{}", opened.session_id),
+        }))
+        .into_response(),
+        Ok(None) => api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
+        Err(err) => room_error_response(err),
+    }
 }
 
 #[derive(Deserialize)]
@@ -928,6 +1352,8 @@ fn verified_report_json(verified: &VerifiedReport) -> Response {
 fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -> PrivatePage {
     PrivatePage {
         token: token.to_hex(),
+        verified: false,
+        checks_json: "[]".to_owned(),
         segment: segment_label(&private.segment, private.method),
         percentile: private.percentile,
         top_percent: private.top_percent,

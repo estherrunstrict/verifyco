@@ -61,7 +61,7 @@ fn take_home(input: &VerifiedInput) -> Vec<Won> {
         .years
         .as_slice()
         .iter()
-        .map(|y| y.take_home_annual())
+        .map(|y| y.take_home_annual().won())
         .collect()
 }
 
@@ -116,7 +116,7 @@ async fn every_approving_persona_converts_with_its_years_and_checks() {
                 .years
                 .as_slice()
                 .iter()
-                .all(|y| y.take_home_annual() > Won(0)),
+                .all(|y| y.take_home_annual().won() > Won(0)),
             "{persona}"
         );
     }
@@ -130,10 +130,13 @@ async fn steady_take_home_is_exact_to_the_won() {
         .unwrap();
     // 2025: 49,700,000 - 2,110,000 - 211,000 - 1,777,000 - 2,236,500 (4.5%)
     assert_eq!(
-        input.years.as_slice()[2].take_home_annual(),
+        input.years.as_slice()[2].take_home_annual().won(),
         Won(43_365_500)
     );
-    assert_eq!(input.years.as_slice()[2].spending_annual(), Won(18_300_000));
+    assert_eq!(
+        input.years.as_slice()[2].spending_annual().won(),
+        Won(18_300_000)
+    );
     assert_eq!(input.net_assets, NetAssets::new(80_000_000).unwrap());
     assert_eq!(input.allowance_to_parents, AllowanceToParents::Under300k);
 }

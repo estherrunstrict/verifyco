@@ -1,5 +1,6 @@
 use std::fmt;
 
+use serde::Deserialize;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// A value the enclave must not print, serialize, or leave in memory. Its bytes are zeroed on
@@ -37,7 +38,8 @@ impl<T: Zeroize> fmt::Debug for Secret<T> {
 }
 
 /// Who signs in with 간편인증. Kept inside a `Secret`, and zeroed on drop even outside one.
-#[derive(Zeroize, ZeroizeOnDrop)]
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(deny_unknown_fields)]
 pub struct Identity {
     pub name: String,
     pub birth_date: BirthDate,
@@ -48,14 +50,16 @@ pub struct Identity {
     pub carrier: Carrier,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Zeroize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Zeroize)]
+#[serde(deny_unknown_fields)]
 pub struct BirthDate {
     pub year: u16,
     pub month: u8,
     pub day: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Carrier {
     Skt,
     Kt,

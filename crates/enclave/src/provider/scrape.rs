@@ -2,17 +2,14 @@
 //!
 //! Every scrape type zeroes itself on drop, prints no field under `Debug`, and implements no
 //! `Serialize` (decision 3). Only `VerifiedInput` leaves this module, and only into the engine.
-//!
-//! `YearFigures`, `Years`, `Arrears`, `Check`, and `VerifiedInput` copy the shape P1 is building
-//! in `engine` at the same time. They live here until the two branches meet, and then this module
-//! uses the engine's types instead.
 
 use std::fmt;
 
 use engine::{
-    AllowanceToParents, BirthYear, MAX_AMOUNT, NetAssets, OtherTransfers, RentByTransfer, Sex, Won,
+    AllowanceToParents, Arrears, BirthYear, Check, InputError, MAX_AMOUNT, MAX_YEARS, NetAssets,
+    OtherTransfers, RentByTransfer, Sex, VerifiedInput, YearFigures, Years,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use zeroize::{DefaultIsZeroes, Zeroize, ZeroizeOnDrop};
 
 /// The records one 간편인증 session returned. A requested year whose document did not come back
@@ -87,148 +84,21 @@ opaque_debug!(
     ScrapedSex
 );
 
-/// One 귀속 year of the figures the engine reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct YearFigures {
-    year: u16,
-    take_home_annual: Won,
-    /// Card and cash spending together.
-    spending_annual: Won,
-}
-
-impl YearFigures {
-    pub fn new(year: u16, take_home_annual: i64, spending_annual: i64) -> Result<Self, YearsError> {
-        let amount = |won: i64| (0..=MAX_AMOUNT).contains(&won).then_some(Won(won));
-        if !(1900..=2100).contains(&year) {
-            return Err(YearsError::OutOfRange { field: "year" });
-        }
-        Ok(Self {
-            year,
-            take_home_annual: amount(take_home_annual).ok_or(YearsError::OutOfRange {
-                field: "take_home_annual",
-            })?,
-            spending_annual: amount(spending_annual).ok_or(YearsError::OutOfRange {
-                field: "spending_annual",
-            })?,
-        })
+fn check_from_flag(flag: Option<bool>) -> Check {
+    match flag {
+        Some(false) => Check::Clear,
+        Some(true) => Check::Found,
+        None => Check::NotChecked,
     }
-
-    pub fn year(&self) -> u16 {
-        self.year
-    }
-
-    pub fn take_home_annual(&self) -> Won {
-        self.take_home_annual
-    }
-
-    pub fn spending_annual(&self) -> Won {
-        self.spending_annual
-    }
-}
-
-/// One to three years, oldest first, no year twice, inside three consecutive years.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct Years(Vec<YearFigures>);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum YearsError {
-    Empty,
-    TooMany,
-    Repeated(u16),
-    TooFarApart { first: u16, last: u16 },
-    OutOfRange { field: &'static str },
-}
-
-impl fmt::Display for YearsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            YearsError::Empty => f.write_str("years: no year"),
-            YearsError::TooMany => f.write_str("years: more than three"),
-            YearsError::Repeated(year) => write!(f, "years: {year} appears twice"),
-            YearsError::TooFarApart { first, last } => {
-                write!(
-                    f,
-                    "years: {first} and {last} are more than three years apart"
-                )
-            }
-            YearsError::OutOfRange { field } => write!(f, "{field} is out of range"),
-        }
-    }
-}
-
-impl Years {
-    pub const MAX: usize = 3;
-
-    pub fn new(mut years: Vec<YearFigures>) -> Result<Self, YearsError> {
-        if years.is_empty() {
-            return Err(YearsError::Empty);
-        }
-        if years.len() > Self::MAX {
-            return Err(YearsError::TooMany);
-        }
-        years.sort_by_key(|y| y.year);
-        if let Some(pair) = years.windows(2).find(|pair| pair[0].year == pair[1].year) {
-            return Err(YearsError::Repeated(pair[0].year));
-        }
-        let (first, last) = (years[0].year, years[years.len() - 1].year);
-        if usize::from(last - first) >= Self::MAX {
-            return Err(YearsError::TooFarApart { first, last });
-        }
-        Ok(Self(years))
-    }
-
-    pub fn as_slice(&self) -> &[YearFigures] {
-        &self.0
-    }
-}
-
-/// The result of one public-record check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Check {
-    Clear,
-    Found,
-    NotChecked,
-}
-
-impl Check {
-    fn from_flag(flag: Option<bool>) -> Self {
-        match flag {
-            Some(false) => Check::Clear,
-            Some(true) => Check::Found,
-            None => Check::NotChecked,
-        }
-    }
-}
-
-/// The Clean Pass checks for one partner. No amount, no date (decision 7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Arrears {
-    pub national_tax: Check,
-    pub local_tax: Check,
-    pub health_insurance: Check,
 }
 
 /// The three multiple-choice answers the person gives on the enclave page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Answers {
     pub allowance_to_parents: AllowanceToParents,
     pub rent_by_transfer: RentByTransfer,
     pub other_transfers: OtherTransfers,
-}
-
-/// One partner's verified input to the engine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VerifiedInput {
-    pub years: Years,
-    pub net_assets: NetAssets,
-    pub sex: Sex,
-    pub birth_year: BirthYear,
-    pub allowance_to_parents: AllowanceToParents,
-    pub rent_by_transfer: RentByTransfer,
-    pub other_transfers: OtherTransfers,
-    pub arrears: Arrears,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +156,7 @@ fn year_figures(year: &ScrapedYear) -> Result<Option<YearFigures>, ConvertError>
     let local_tax = decided_tax / 10;
     let pension = income * national_pension_employee_bp(year.year) / 10_000;
     let take_home = (income - decided_tax - local_tax - health_paid - pension).max(0);
-    YearFigures::new(year.year, take_home, card_and_cash)
+    YearFigures::new(i64::from(year.year), take_home, card_and_cash)
         .map(Some)
         .map_err(|_| ConvertError::Invalid { field: "year" })
 }
@@ -308,7 +178,7 @@ fn convert(
     answers: Answers,
     net_assets: NetAssets,
 ) -> Result<VerifiedInput, ConvertError> {
-    let mut figures = Vec::with_capacity(Years::MAX);
+    let mut figures = Vec::with_capacity(MAX_YEARS);
     for year in &scrape.years {
         if let Some(found) = year_figures(year)? {
             figures.push(found);
@@ -316,8 +186,8 @@ fn convert(
     }
     let years = match Years::new(figures) {
         Ok(years) => years,
-        Err(YearsError::Empty) => return Err(ConvertError::NoYears),
-        Err(YearsError::OutOfRange { field }) => return Err(ConvertError::Invalid { field }),
+        Err(InputError::NoYears) => return Err(ConvertError::NoYears),
+        Err(InputError::OutOfRange { field, .. }) => return Err(ConvertError::Invalid { field }),
         Err(_) => return Err(ConvertError::Invalid { field: "years" }),
     };
     let sex = match scrape.sex {
@@ -338,9 +208,9 @@ fn convert(
         rent_by_transfer: answers.rent_by_transfer,
         other_transfers: answers.other_transfers,
         arrears: Arrears {
-            national_tax: Check::from_flag(scrape.arrears.national_tax),
-            local_tax: Check::from_flag(scrape.arrears.local_tax),
-            health_insurance: Check::from_flag(scrape.arrears.health_premium),
+            national_tax: check_from_flag(scrape.arrears.national_tax),
+            local_tax: check_from_flag(scrape.arrears.local_tax),
+            health_insurance: check_from_flag(scrape.arrears.health_premium),
         },
     })
 }
@@ -440,7 +310,10 @@ mod tests {
             NetAssets::new(0).unwrap(),
         )
         .unwrap();
-        assert_eq!(input.years.as_slice()[0].take_home_annual(), Won(0));
+        assert_eq!(
+            input.years.as_slice()[0].take_home_annual().won(),
+            engine::Won(0)
+        );
     }
 
     #[test]
@@ -499,23 +372,23 @@ mod tests {
         let fig = |year| YearFigures::new(year, 1, 1).unwrap();
         assert_eq!(
             Years::new(vec![fig(2019), fig(2025)]),
-            Err(YearsError::TooFarApart {
+            Err(InputError::YearsTooFarApart {
                 first: 2019,
                 last: 2025
             })
         );
-        assert_eq!(
+        assert!(matches!(
             YearFigures::new(0, 1, 1),
-            Err(YearsError::OutOfRange { field: "year" })
-        );
-        assert_eq!(Years::new(vec![]), Err(YearsError::Empty));
+            Err(InputError::OutOfRange { field: "year", .. })
+        ));
+        assert_eq!(Years::new(vec![]), Err(InputError::NoYears));
         assert_eq!(
             Years::new(vec![fig(2022), fig(2023), fig(2024), fig(2025)]),
-            Err(YearsError::TooMany)
+            Err(InputError::TooManyYears { given: 4 })
         );
         assert_eq!(
             Years::new(vec![fig(2024), fig(2024)]),
-            Err(YearsError::Repeated(2024))
+            Err(InputError::RepeatedYear { year: 2024 })
         );
         let sorted = Years::new(vec![fig(2025), fig(2023)]).unwrap();
         assert_eq!(sorted.as_slice()[0].year(), 2023);

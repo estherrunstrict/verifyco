@@ -1074,8 +1074,9 @@ The crates below are new in phase 1. An owner measures each on the day it is add
 | Repository | Use | Added in |
 |---|---|---|
 | `RustCrypto/utils` | `zeroize` for secrets and scrape buffers. Measured 2026-12-12: 700 stars, last push 2026-12-11, crates `Apache-2.0 OR MIT` | P2 |
-| `dalek-cryptography/curve25519-dalek` | `ed25519-dalek` for token signatures | P3 |
-| `marshallpierce/rust-base64` | base64url token encoding | P3 |
+| `dalek-cryptography/curve25519-dalek` | `ed25519-dalek` for token signatures. Measured 2026-12-15: 1,227 stars, last push 2026-12-09, crate `BSD-3-Clause` | P3 |
+| `marshallpierce/rust-base64` | base64url token encoding. Measured 2026-12-15: 747 stars, last push 2026-11-19, license `MIT OR Apache-2.0` | P3 |
+| `hyperium/hyper`, `hyperium/hyper-util`, `hyperium/http-body` | Zero-logging HTTP/1.1 enclave server and pooled app enclave client (already in `Cargo.lock` via `axum`). Measured 2026-12-15: `hyper` 16,556 stars (push 2026-12-14), `hyper-util` 186 stars (push 2026-12-11), `http-body` 175 stars (push 2026-11-13), all `MIT` | P3 |
 | `seanmonstar/reqwest`, `rustls/rustls` | HTTPS from the enclave to CODEF, and from the app to Toss | P10, P12 |
 | `aws/aws-nitro-enclaves-nsm-api` | Attestation inside the enclave | P11 |
 | `rust-vsock/tokio-vsock` | vsock listener in the enclave | P11 |

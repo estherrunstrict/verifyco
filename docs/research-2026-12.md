@@ -77,6 +77,14 @@ Three research passes ran on 2026-12-11 to answer the brief's open questions. Ea
 
 **Implication.** Phase 2 targets Kakao PlayMCP first, then one remote MCP server listed for Claude and ChatGPT. Tools are read-only and return bands and the pass result, never amounts or the other partner's percentile.
 
+- **CODEF Sandbox verification (2026-12-16, P10):** Live OAuth2 (`https://oauth.codef.io/oauth/token`) and Sandbox API (`https://sandbox.codef.io`) probes confirmed five `loginType: "5"` (간편인증) endpoints:
+  - `/v1/kr/public/nt/proof-issue/proof-income` (홈택스 소득금액증명, accepts `startYear`/`endYear` multi-year range in 1 call; returns `resPaymentDetailsStatusList` + `resGeneralIncomeTaxList`).
+  - `/v1/kr/public/nt/etc-yearend-tax/income-tax-credit` (홈택스 연말정산간소화 소득세액공제자료, 1 call per `searchYear`; `resDeductibleItem` `"5"` 신용카드, `"6"` 체크카드, `"7"` 현금영수증).
+  - `/v1/kr/public/pp/nhis-insurance-payment/confirmation` (국민건강보험공단 보험료 납부확인서, `startDate`/`endDate` multi-year range in 1 call; `resPaymentList` with `resPayAmt` and `resNotiAmt`). Note: `/v1/kr/public/pp/si4n-nhis-issue/four-insu-paycert` requires joint certificate (`certParamType`), so NHIS arrears check uses `confirmation` (`resNotiAmt > resPayAmt` / `resArrearsAmt`).
+  - `/v1/kr/public/nt/proof-issue/tax-cert-all` (홈택스 국세 납세증명서, `resArrearsList` + `resPaymentTaxStatusCd: "ZZ"`).
+  - `/v1/kr/public/mw/localtax-payment-certificate/inquiry` (정부24 지방세 납세증명, `resRespiteList` + `resArrearsList`).
+  - Call count per partner for 3 years: **7 product calls** (1 `proof-income` + 3 `income-tax-credit` + 1 `nhis-payment` + 1 `national-tax` + 1 `local-tax`, plus 2-way `CF-03002` continuation when phone approval is required). Responses are URL-percent-encoded JSON. Per-call production pricing remains subject to CODEF `정식버전` 별도 상담.
+
 ## Decisions
 
 - 2026-12-11: the Clean Pass uses public records only (국세, 지방세, 건강보험료 arrears). Credit data waits for a licensed partner or a legal opinion. See brief decision 7.

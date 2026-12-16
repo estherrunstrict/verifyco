@@ -1,0 +1,48 @@
+{
+  "result": {
+    "code": "CF-00000",
+    "extraMessage": "",
+    "message": "성공",
+    "transactionId": "sandbox-nhis-3yr"
+  },
+  "data": {
+    "resPaymentList": [
+      { "resYearMonth": "202301", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202302", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202303", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202304", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202305", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202306", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202307", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202308", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202309", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202310", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202311", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202312", "resNotiAmt": "155000", "resPayAmt": "155000" },
+      { "resYearMonth": "202401", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202402", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202403", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202404", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202405", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202406", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202407", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202408", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202409", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202410", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202411", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202412", "resNotiAmt": "165000", "resPayAmt": "165000" },
+      { "resYearMonth": "202501", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202502", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202503", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202504", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202505", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202506", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202507", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202508", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202509", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202510", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202511", "resNotiAmt": "175000", "resPayAmt": "175000" },
+      { "resYearMonth": "202512", "resNotiAmt": "175000", "resPayAmt": "175000" }
+    ]
+  }
+}

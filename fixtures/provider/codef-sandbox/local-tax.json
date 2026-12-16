@@ -1,0 +1,17 @@
+{
+  "result": {
+    "code": "CF-00000",
+    "extraMessage": "",
+    "message": "성공",
+    "transactionId": "61ad74d0b14e5da59e3942df"
+  },
+  "data": {
+    "resReceiptDate": "20261216",
+    "resValidPeriod": "20270115",
+    "resReason": "지방세징수법 시행령 제 7조(납세증명서의 유효기간)",
+    "resIssueOgzNm": "서울특별시 영등포구청장",
+    "resIssueDate": "20261216",
+    "resArrearsList": [],
+    "resRespiteList": []
+  }
+}

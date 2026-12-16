@@ -32,8 +32,11 @@ pub enum EnclaveCommand {
     /// Drive the enclave stand-in as two browsers would and verify the resulting report token.
     Demo {
         /// Two persona names (pass `--persona` twice, e.g. `--persona steady --persona rising`).
-        #[arg(long = "persona", required = true, num_args = 1)]
+        #[arg(long = "persona", required_unless_present = "live", num_args = 1)]
         personas: Vec<String>,
+        /// Run one live provider session (e.g. `--provider codef-sandbox`) without fake approval.
+        #[arg(long)]
+        live: bool,
         #[arg(long, env = "ENCLAVE_URL", default_value = "http://127.0.0.1:4000")]
         enclave_url: String,
         #[arg(long)]
@@ -103,12 +106,14 @@ struct PartnerRun {
     token: PartnerToken,
     header: PartnerHeader,
     finish_elapsed: Duration,
+    years_used: u8,
 }
 
 pub async fn run(args: EnclaveArgs) -> Result<(), Box<dyn std::error::Error>> {
     match args.command {
         EnclaveCommand::Demo {
             personas,
+            live,
             enclave_url,
             room_id,
             checks,
@@ -117,6 +122,30 @@ pub async fn run(args: EnclaveArgs) -> Result<(), Box<dyn std::error::Error>> {
             tokens_only,
             report_out,
         } => {
+            let level = parse_checks(checks.as_deref())?;
+            let room_id =
+                room_id.map_or_else(RoomId::generate, |u| RoomId::from_bytes(*u.as_bytes()));
+            let client = connect_local(&enclave_url).await?;
+
+            if live {
+                let run =
+                    run_live_partner(&client, room_id, Partner::A, level, 150_000_000, disclose_a)
+                        .await?;
+                run.token
+                    .verify_header(client.verifying_key(), UnixSeconds::now())?;
+                if let Some(path) = report_out {
+                    std::fs::write(&path, run.token.as_str())?;
+                }
+                let out = json!({
+                    "room_id": room_id,
+                    "years_used": run.years_used,
+                    "header": run.header,
+                    "partner_token": run.token,
+                });
+                println!("{}", serde_json::to_string_pretty(&out)?);
+                return Ok(());
+            }
+
             if personas.len() != 2 {
                 return Err(format!(
                     "expected exactly two --persona flags, got {}",
@@ -124,10 +153,6 @@ pub async fn run(args: EnclaveArgs) -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .into());
             }
-            let level = parse_checks(checks.as_deref())?;
-            let room_id =
-                room_id.map_or_else(RoomId::generate, |u| RoomId::from_bytes(*u.as_bytes()));
-            let client = connect_local(&enclave_url).await?;
             let run_a = run_browser_partner(
                 &client,
                 PartnerDemo {
@@ -413,6 +438,125 @@ async fn run_browser_partner(
         token: minted.partner_token,
         header: minted.header,
         finish_elapsed,
+        years_used: preview.years_used,
+    })
+}
+
+async fn run_live_partner(
+    client: &HttpEnclave,
+    room_id: RoomId,
+    partner: Partner,
+    level: VerifiedLevel,
+    net_assets: i64,
+    disclose: bool,
+) -> Result<PartnerRun, Box<dyn std::error::Error>> {
+    let now = UnixSeconds::now();
+    let opened = client
+        .create_session(&SessionSpec {
+            room_id,
+            partner,
+            level,
+            room_expires_at: UnixSeconds(now.0 + ROOM_TTL_SECS),
+            room_anchor_at: None,
+        })
+        .await?;
+    let sid = opened.session_id.to_hex();
+    let http = client.http();
+    let base = client.base_url();
+
+    let auth_body = serde_json::to_vec(&json!({
+        "identity": {
+            "name": "홍길동",
+            "birth_date": { "year": 1990, "month": 1, "day": 1 },
+            "phone": "01012345678",
+            "carrier": "skt"
+        },
+        "method": "kakao"
+    }))?;
+    let (status, body) = send_request(
+        http,
+        base,
+        Method::POST,
+        &format!("/v1/sessions/{sid}/auth"),
+        Some(auth_body),
+    )
+    .await?;
+    if status != StatusCode::OK {
+        return Err(parse_rejection(status, &body).into());
+    }
+    let _auth: AuthWire = serde_json::from_slice(&body)?;
+
+    let answers_body = serde_json::to_vec(&json!({
+        "allowance_to_parents": "none",
+        "rent_by_transfer": "500k_to_1m",
+        "other_transfers": "none",
+        "net_assets": net_assets
+    }))?;
+    let (status, body) = send_request(
+        http,
+        base,
+        Method::POST,
+        &format!("/v1/sessions/{sid}/answers"),
+        Some(answers_body),
+    )
+    .await?;
+    if status != StatusCode::OK {
+        return Err(parse_rejection(status, &body).into());
+    }
+
+    let finish_started = Instant::now();
+    let (status, body) = send_request(
+        http,
+        base,
+        Method::POST,
+        &format!("/v1/sessions/{sid}/finish"),
+        Some(b"{}".to_vec()),
+    )
+    .await?;
+    let finish_elapsed = finish_started.elapsed();
+    if status != StatusCode::OK {
+        return Err(parse_rejection(status, &body).into());
+    }
+    let preview: FinishPreview = serde_json::from_slice(&body)?;
+
+    if preview.requires_disclosure {
+        let choice = if disclose {
+            DisclosureChoice::Disclose
+        } else {
+            DisclosureChoice::Hold
+        };
+        let disc_body = serde_json::to_vec(&json!({ "choice": choice }))?;
+        let (status, body) = send_request(
+            http,
+            base,
+            Method::POST,
+            &format!("/v1/sessions/{sid}/disclosure"),
+            Some(disc_body),
+        )
+        .await?;
+        if status != StatusCode::OK {
+            return Err(parse_rejection(status, &body).into());
+        }
+    }
+
+    let (status, body) = send_request(
+        http,
+        base,
+        Method::POST,
+        &format!("/v1/sessions/{sid}/token"),
+        Some(b"{}".to_vec()),
+    )
+    .await?;
+    if status != StatusCode::OK {
+        return Err(parse_rejection(status, &body).into());
+    }
+    let minted: TokenWire = serde_json::from_slice(&body)?;
+
+    Ok(PartnerRun {
+        token: minted.partner_token,
+        header: minted.header,
+        finish_elapsed,
+        years_used: preview.years_used,
     })
 }
 

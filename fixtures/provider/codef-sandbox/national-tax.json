@@ -1,0 +1,20 @@
+{
+  "result": {
+    "code": "CF-00000",
+    "extraMessage": "",
+    "message": "성공",
+    "transactionId": "621828c528e65380b082ddae"
+  },
+  "data": {
+    "resUsePurpose": "납세증명서(기타용)",
+    "resValidPeriod": "20270115",
+    "resReason": "국세징수법시행령 제96조1",
+    "resIssueDate": "20261216",
+    "resUserIdentiyNo": "940309-1******",
+    "resArrearsList": [],
+    "resPaymentTaxStatus": "해당없음",
+    "resIssueOgzNm": "구리세무서",
+    "resRespiteList": [],
+    "resPaymentTaxStatusCd": "ZZ"
+  }
+}

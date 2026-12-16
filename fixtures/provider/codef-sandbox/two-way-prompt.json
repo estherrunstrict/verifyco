@@ -1,0 +1,16 @@
+{
+  "result": {
+    "code": "CF-03002",
+    "extraMessage": "추가 인증이 필요합니다.",
+    "message": "추가 인증이 필요한 거래입니다.",
+    "transactionId": "sandbox-2way-tx-1"
+  },
+  "data": {
+    "continue2Way": true,
+    "method": "simpleAuth",
+    "jobIndex": 0,
+    "threadIndex": 0,
+    "jti": "sandbox-jti-0001",
+    "twoWayTimestamp": 1797400000000
+  }
+}

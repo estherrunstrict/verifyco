@@ -1058,7 +1058,7 @@ Nitro wins because the brief's promise, and the lawyer's display-interface quest
 - **A verified creator who never invites.** Partner A can verify, see their own result, and be refunded at expiry, leaving the CODEF cost with us. Appendix F Q3 asks whether the refund keeps back that cost.
 - **A second certificate for the auth origin.** The operator controls DNS, so they could get another certificate and read identity in transit. P11 adds a CAA record, certificate-transparency watching, and the enclave certificate's fingerprint in the attestation document.
 - **The table lives in the enclave image.** A yearly table update changes PCR0. P11's README covers it as an enclave release.
-- **CODEF cost abuse.** Each session costs CODEF calls. P6 caps sessions per partner, and P9 caps sessions per address and per day.
+- **CODEF cost abuse.** Each session costs CODEF calls (P10 confirmed 7 product calls per partner for 3 귀속 years: 1 `proof-income` + 3 `income-tax-credit` + 1 `nhis-payment` + 1 `national-tax` + 1 `local-tax`; per-call production unit price is 별도 상담 under CODEF `정식버전`, free in Sandbox). P6 caps sessions per partner, and P9 caps sessions per address and per day.
 - **Lost room key on return.** If `sessionStorage` is empty on return, the partner token cannot be sealed. P6 lane 8 shows the recovery, and P13 lane 10 checks the real phones.
 - **Vendor standing.** Our access is only as lawful as CODEF's PIPC 사전협의 and 건보 agreement. G1 asks, and G3 reviews the answer.
 - **PG review.** Toss may question a service that handles income data. G5 starts only with P14's pages online.

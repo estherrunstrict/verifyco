@@ -586,6 +586,7 @@ dependencies = [
  "ed25519-dalek",
  "engine",
  "rand",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",

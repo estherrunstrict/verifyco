@@ -10,13 +10,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use enclave::{DEFAULT_REPORT_TTL_SECS, FakeProvider, Provider, SessionStore};
+use enclave::{
+    CodefConfig, CodefEnv, CodefProvider, DEFAULT_REPORT_TTL_SECS, FakeProvider, Provider,
+    SessionStore,
+};
 
 use crate::api::{EnclaveState, WebSessions};
 use crate::local::KeySource;
 
 enum ProviderKind {
     Fake,
+    CodefSandbox,
+    Codef,
 }
 
 struct ServeArgs {
@@ -26,17 +31,18 @@ struct ServeArgs {
     table: Option<PathBuf>,
     report_ttl_secs: i64,
     app_origin: Option<String>,
+    is_prod: bool,
 }
 
 const MAX_REPORT_TTL_SECS: i64 = 365 * 86_400;
 
 const USAGE: &str = "\
 Usage:
-  verify-enclave serve --provider <fake> [options]
+  verify-enclave serve --provider <fake|codef-sandbox|codef> [options]
 
 Options:
   --listen <addr>        Bind address (default: 127.0.0.1:4000)
-  --provider <name>      Auth provider (fake in development)
+  --provider <name>      Auth provider (fake, codef-sandbox, or codef)
   --keys <spec>          ephemeral (default in dev) or file:<path>
   --table <path>         Percentile table JSON (default: embedded KOSIS table)
   --report-ttl <dur>     Report token TTL e.g. 24h, 7d (default: 24h)
@@ -110,6 +116,8 @@ fn parse_cli(
                 let v = next_val()?;
                 match v.as_str() {
                     "fake" => provider = Some(ProviderKind::Fake),
+                    "codef-sandbox" => provider = Some(ProviderKind::CodefSandbox),
+                    "codef" => provider = Some(ProviderKind::Codef),
                     _ => return Err("unsupported_provider"),
                 }
             }
@@ -159,6 +167,9 @@ fn parse_cli(
         if matches!(provider, ProviderKind::Fake) {
             return Err("fake_provider_forbidden_in_production");
         }
+        if matches!(provider, ProviderKind::CodefSandbox) {
+            return Err("codef_sandbox_forbidden_in_production");
+        }
     }
     Ok(CliCommand::Serve(ServeArgs {
         listen,
@@ -167,6 +178,7 @@ fn parse_cli(
         table,
         report_ttl_secs,
         app_origin,
+        is_prod,
     }))
 }
 
@@ -226,15 +238,53 @@ fn main() -> ExitCode {
         }
     };
 
-    let (provider, dev_fake): (Arc<dyn Provider>, Option<Arc<FakeProvider>>) = match args.provider {
+    struct LoadedProvider {
+        provider: Arc<dyn Provider>,
+        dev_fake: Option<Arc<FakeProvider>>,
+        codef: Option<Arc<CodefProvider>>,
+    }
+
+    let loaded = match args.provider {
         ProviderKind::Fake => {
             let fake = Arc::new(FakeProvider::new());
-            (fake.clone(), Some(fake))
+            LoadedProvider {
+                provider: fake.clone(),
+                dev_fake: Some(fake),
+                codef: None,
+            }
+        }
+        ProviderKind::CodefSandbox | ProviderKind::Codef => {
+            let forced_env =
+                matches!(args.provider, ProviderKind::CodefSandbox).then_some(CodefEnv::Sandbox);
+            let cfg = match CodefConfig::from_env(
+                |name| std::env::var(name).ok(),
+                forced_env,
+                args.is_prod,
+            ) {
+                Ok(cfg) => cfg,
+                Err(code) => {
+                    eprintln!("verify-enclave: {code}");
+                    return ExitCode::from(2);
+                }
+            };
+            let codef = match CodefProvider::new(cfg) {
+                Ok(p) => Arc::new(p),
+                Err(code) => {
+                    eprintln!("verify-enclave: {code}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            LoadedProvider {
+                provider: codef.clone(),
+                dev_fake: None,
+                codef: Some(codef),
+            }
         }
     };
+    let codef_provider = loaded.codef;
 
     let sessions = Arc::new(SessionStore::new(
-        provider,
+        loaded.provider,
         Arc::clone(&table),
         SessionStore::DEFAULT_LIMITS,
     ));
@@ -244,7 +294,7 @@ fn main() -> ExitCode {
         sessions,
         web_sessions: Arc::new(WebSessions::new()),
         report_ttl_secs: args.report_ttl_secs,
-        dev_fake,
+        dev_fake: loaded.dev_fake,
         app_origin: args.app_origin,
     });
 
@@ -260,7 +310,12 @@ fn main() -> ExitCode {
     };
 
     match runtime.block_on(local::serve(args.listen, state)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            if let Some(codef) = codef_provider {
+                eprintln!("verify-enclave: codef_calls={}", codef.call_count());
+            }
+            ExitCode::SUCCESS
+        }
         Err(code) => {
             eprintln!("verify-enclave: {code}");
             ExitCode::FAILURE
@@ -453,5 +508,42 @@ mod tests {
             .err(),
             Some("fake_provider_forbidden_in_production")
         );
+        assert_eq!(
+            parse_cli(
+                [
+                    "serve",
+                    "--provider",
+                    "codef-sandbox",
+                    "--keys",
+                    "file:/tmp/dev.keys",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+                Some("https://verify.co".to_owned()),
+                Some("production".to_owned()),
+            )
+            .err(),
+            Some("codef_sandbox_forbidden_in_production")
+        );
+        assert!(matches!(
+            parse_cli(
+                [
+                    "serve",
+                    "--provider",
+                    "codef",
+                    "--keys",
+                    "file:/tmp/prod.keys",
+                ]
+                .into_iter()
+                .map(str::to_owned),
+                Some("https://verify.co".to_owned()),
+                Some("production".to_owned()),
+            ),
+            Ok(CliCommand::Serve(ServeArgs {
+                provider: ProviderKind::Codef,
+                is_prod: true,
+                ..
+            }))
+        ));
     }
 }

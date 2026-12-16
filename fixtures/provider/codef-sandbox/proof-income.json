@@ -1,0 +1,40 @@
+{
+  "result": {
+    "code": "CF-00000",
+    "extraMessage": "",
+    "message": "성공",
+    "transactionId": "sandbox-income-3yr"
+  },
+  "data": {
+    "resIssueDate": "20261216",
+    "resUserNm": "샌드박스샘플",
+    "resUserIdentiyNo": "940309-1******",
+    "resGeneralIncomeTaxList": [],
+    "resPaymentDetailsStatusList": [
+      {
+        "resAttrYear": "2023",
+        "resType": "근로소득(연말정산)",
+        "resPaidTotalAmt": "52000000",
+        "resIncomeAmt": "52000000",
+        "resTotalTaxAmt": "2100000",
+        "resCompanyNm": "샘플주식회사"
+      },
+      {
+        "resAttrYear": "2024",
+        "resType": "근로소득(연말정산)",
+        "resPaidTotalAmt": "55000000",
+        "resIncomeAmt": "55000000",
+        "resTotalTaxAmt": "2350000",
+        "resCompanyNm": "샘플주식회사"
+      },
+      {
+        "resAttrYear": "2025",
+        "resType": "근로소득(연말정산)",
+        "resPaidTotalAmt": "58000000",
+        "resIncomeAmt": "58000000",
+        "resTotalTaxAmt": "2600000",
+        "resCompanyNm": "샘플주식회사"
+      }
+    ]
+  }
+}

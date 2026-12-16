@@ -1,0 +1,9 @@
+{
+  "result": {
+    "code": "CF-12801",
+    "extraMessage": "사용자가 간편인증을 취소하였습니다.",
+    "message": "간편인증이 취소되었습니다.",
+    "transactionId": "sandbox-2way-cancel"
+  },
+  "data": {}
+}

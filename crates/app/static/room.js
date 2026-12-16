@@ -153,13 +153,15 @@
 
   function syncConsent() {
     const button = one('[data-action="start-auth"]');
+    const master = one("[data-consent-all]");
+    const boxes = all("[data-consent-item]");
+    const allChecked = boxes.length > 0 && boxes.every((b) => b.checked);
+    if (master) master.checked = allChecked;
     if (!button) return;
     if (authInFlight) {
       button.disabled = true;
       return;
     }
-    const boxes = all("[data-consent-item]");
-    const allChecked = boxes.length > 0 && boxes.every((b) => b.checked);
     button.disabled = !(allChecked && Boolean(fragment().key));
   }
 
@@ -627,11 +629,51 @@
   function setError(form, name, message) {
     const box = one('[data-field="' + name + '"]', form);
     const text = one('[data-error-for="' + name + '"]', form);
-    if (box) box.classList.toggle("has-error", Boolean(message));
-    if (text) {
-      text.hidden = !message;
-      if (message) text.textContent = message;
+    const hasErr = Boolean(message);
+    if (box) {
+      box.classList.toggle("has-error", hasErr);
+      for (const ctrl of all("input", box)) {
+        if (hasErr) {
+          ctrl.setAttribute("aria-invalid", "true");
+          if (text && text.id) ctrl.setAttribute("aria-describedby", text.id);
+        } else {
+          ctrl.removeAttribute("aria-invalid");
+          ctrl.removeAttribute("aria-describedby");
+        }
+      }
     }
+    if (text) {
+      text.hidden = !hasErr;
+      if (hasErr) text.textContent = message;
+    }
+  }
+
+  function formatManWon(man) {
+    if (man === 0) return "0원";
+    const sign = man < 0 ? "-" : "";
+    const abs = Math.abs(man);
+    const jo = Math.floor(abs / 100000000);
+    const eok = Math.floor((abs % 100000000) / 10000);
+    const rem = abs % 10000;
+    const parts = [];
+    if (jo > 0) parts.push(jo.toLocaleString("ko-KR") + "조");
+    if (eok > 0) parts.push(eok.toLocaleString("ko-KR") + "억");
+    if (rem > 0) parts.push(rem.toLocaleString("ko-KR") + "만");
+    return sign + parts.join(" ") + " 원";
+  }
+
+  function updateWonPreview(input) {
+    const preview = one('[data-won-preview="' + input.name + '"]');
+    if (!preview) return;
+    const raw = input.value.trim();
+    const man = raw === "" ? null : readNumber(raw);
+    if (man === null || man < -MAX_MAN || man > MAX_MAN) {
+      preview.hidden = true;
+      preview.textContent = "";
+      return;
+    }
+    preview.textContent = formatManWon(man);
+    preview.hidden = false;
   }
 
   function readNumber(raw) {
@@ -667,7 +709,11 @@
     }
     if (!ok) {
       const first = one(".has-error", form);
-      if (first) first.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (first) {
+        first.scrollIntoView({ block: "center", behavior: "smooth" });
+        const ctrl = one("input", first);
+        if (ctrl) ctrl.focus({ preventScroll: true });
+      }
       return null;
     }
     return input;
@@ -727,6 +773,11 @@
     history.replaceState(null, "", "/r/" + token() + location.hash);
     window.scrollTo(0, 0);
     init();
+    const target = one("main [data-focus-target]") || one("main h1");
+    if (target) {
+      if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    }
   }
 
   function shareText(link) {
@@ -842,6 +893,12 @@
   });
 
   document.addEventListener("change", (event) => {
+    if (event.target.matches("[data-consent-all]")) {
+      const checked = event.target.checked;
+      for (const box of all("[data-consent-item]")) box.checked = checked;
+      syncConsent();
+      return;
+    }
     if (event.target.matches("[data-consent-item]")) syncConsent();
   });
 
@@ -866,6 +923,7 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-won-input]")) updateWonPreview(event.target);
     const box = event.target.closest(".has-error");
     if (box) setError(box.closest("form"), box.dataset.field, "");
   });

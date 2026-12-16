@@ -434,6 +434,7 @@ struct InputPage {
 struct InvitePage {
     token: String,
     me_done: bool,
+    verified: bool,
     level_label: &'static str,
     arrears_item: Option<String>,
 }
@@ -1096,6 +1097,7 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
             InvitePage {
                 token: token.to_hex(),
                 me_done: stage == Stage::Waiting,
+                verified,
                 level_label: level_label(&seat.view.level),
                 arrears_item: verified
                     .then(|| format_arrears_item(&seat.view.level.checks))

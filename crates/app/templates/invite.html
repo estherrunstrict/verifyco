@@ -2,11 +2,13 @@
 {% block title %}초대 보내기 · Verify.co{% endblock %}
 {% block body %}data-page="invite" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">초대 보내기</span></header>
 <div class="content gap-20">
+<div class="stack-8">
 {% if me_done %}<span class="chip chip-green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>나는 참여 완료</span>{% endif %}
 <h1 class="h1">이제 상대 차례예요</h1>
 <p class="lead">상대가 참여하면 두 분에게 결과가 동시에 열려요.</p>
+</div>
 <div class="card card-flush">
 <div class="invite-hero"><div class="avatar">나</div><div class="avatar-line"></div><div class="avatar avatar-q">?</div></div>
 <div class="invite-body">
@@ -14,7 +16,7 @@
 <p class="sub">서로의 연봉과 잔고는 공개되지 않아요. 합친 결과만 함께 봐요.</p>
 <div class="divider"></div>
 <span class="eyebrow">상대도 같은 단계로 참여해요</span>
-<div class="row-wrap"><span class="chip chip-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>{{ level_label }}</span></div>
+<div class="row-wrap"><span class="chip chip-indigo">{% if verified %}<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>{% else %}<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>{% endif %}{{ level_label }}</span></div>
 {% if let Some(item) = arrears_item %}<p class="help">최근 3년 소득·지출과 {{ item }}를 같은 단계로 마쳐야 리포트가 열려요.</p>{% endif %}
 </div>
 </div>
@@ -25,8 +27,8 @@
 <div class="actions">
 <button type="button" class="btn" data-copy="message" data-has-peer hidden>초대 메시지 복사</button>
 <button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>링크만 복사</button>
-<button type="button" class="btn btn-secondary" data-action="share" data-has-share hidden>공유하기</button>
-<p class="hint center" data-copied aria-live="polite"></p>
+<button type="button" class="btn btn-outline" data-action="share" data-has-share hidden>공유하기</button>
+<p class="copy-feedback center" data-copied aria-live="polite"></p>
 <button type="button" class="btn btn-text" data-go="/r/{{ token }}/report">결과 기다리기</button>
 </div>
 {% endblock %}

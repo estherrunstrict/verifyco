@@ -33,6 +33,8 @@ pub struct CombineOutput {
     pub report_token: ReportToken,
     pub held: bool,
     pub flagged: Vec<Partner>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disclosed: Vec<Partner>,
     pub private_a: PrivateResult,
     pub private_b: PrivateResult,
 }
@@ -136,9 +138,21 @@ pub fn combine(
         flagged.push(Partner::B);
     }
 
-    let a_ready = !a_flagged || a.disclosure == DisclosureChoice::Disclose || disclosures.a;
-    let b_ready = !b_flagged || b.disclosure == DisclosureChoice::Disclose || disclosures.b;
+    let a_disclosed = a_flagged && (a.disclosure == DisclosureChoice::Disclose || disclosures.a);
+    let b_disclosed = b_flagged && (b.disclosure == DisclosureChoice::Disclose || disclosures.b);
+    let a_ready = !a_flagged || a_disclosed;
+    let b_ready = !b_flagged || b_disclosed;
     let held = !(a_ready && b_ready);
+
+    let mut disclosed = Vec::new();
+    if held {
+        if a_disclosed {
+            disclosed.push(Partner::A);
+        }
+        if b_disclosed {
+            disclosed.push(Partner::B);
+        }
+    }
 
     // Always validate couple report computability (segment + year span) so a held room cannot fail
     // unexpectedly later when disclosed.
@@ -178,6 +192,7 @@ pub fn combine(
         report_token,
         held,
         flagged,
+        disclosed,
         private_a,
         private_b,
     })

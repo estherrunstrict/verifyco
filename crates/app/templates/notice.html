@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}본인만 보는 안내 · Verify.co{% endblock %}
+{% block body %}data-page="notice" data-token="{{ token }}" data-needs-key{% endblock %}
+{% block main %}
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">본인만 보는 안내</span></header>
+<div class="content gap-18">
+<span class="chip chip-amber"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9 6-.3.8-1.2 2.3-2.7 3.6M6.4 7.6C4.6 8.9 3.4 10.7 3 12c.5 1.5 4 6 9 6 1.5 0 2.8-.4 4-1"/></svg>나만 보는 안내</span>
+<h1 class="h1 h1-md">공유하기 전에<br>먼저 알려 드려요</h1>
+<div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 본인만 보는 안내를 열 수 있어요.</p></div></div>
+<div class="alert" role="alert" data-notice-error hidden><div><p class="alert-title" data-notice-error-text></p></div></div>
+<div class="card gap-12" data-notice-card hidden>
+<p class="eyebrow">확인된 항목</p>
+<ul class="notice-list" data-notice-items></ul>
+<p class="help">금액과 날짜는 표시하지 않아요.</p>
+</div>
+<p class="lead lead-15">상대에게는 '대기 중'이라고만 보여요. 어떻게 할지 먼저 정해 주세요.</p>
+<div class="card card-amber gap-12" data-notice-hold-panel hidden>
+<p class="item">지금은 리포트를 보류해 둘게요</p>
+<p class="sub">두 분이 먼저 이야기를 나누고 정리한 뒤, 간편인증을 다시 진행하면 새 결과로 리포트를 열 수 있어요.</p>
+{% if can_reverify %}
+<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key>간편인증 다시 진행하기</button>
+<p class="hint center">남은 시도 {{ remaining_attempts }}회 · 상대에게는 계속 '대기 중'으로만 보여요</p>
+{% else %}
+<p class="note">간편인증 시도 횟수({{ max_attempts }}회)를 모두 사용했어요. 지금 상태 그대로 공개하거나 방 만료를 기다릴 수 있어요.</p>
+{% endif %}
+</div>
+</div>
+<div class="actions" data-notice-actions>
+<button type="button" class="btn" data-action="keep-hold" data-needs-key disabled>직접 이야기한 뒤 다시 진행하기</button>
+<button type="button" class="btn btn-secondary" data-action="disclose" data-needs-key disabled>지금 상태 그대로 공개하고 진행하기</button>
+</div>
+{% endblock %}

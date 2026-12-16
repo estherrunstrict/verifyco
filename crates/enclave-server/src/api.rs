@@ -29,6 +29,7 @@ struct WebMeta {
     return_url: Option<String>,
     approvals_per_person: u8,
     handle: Option<String>,
+    failed_checks: Vec<CheckKind>,
     expires_at: UnixSeconds,
 }
 
@@ -56,6 +57,13 @@ impl WebSessions {
         let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(meta) = guard.get_mut(id) {
             meta.handle = Some(handle);
+        }
+    }
+
+    fn set_failed_checks(&self, id: &SessionId, failed_checks: Vec<CheckKind>) {
+        let mut guard = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(meta) = guard.get_mut(id) {
+            meta.failed_checks = failed_checks;
         }
     }
 
@@ -99,6 +107,13 @@ struct ApprovePage {
 struct QuestionsPage {
     session_id: String,
     checks_json: String,
+}
+
+#[derive(Template)]
+#[template(path = "notice.html")]
+struct NoticePage {
+    session_id: String,
+    failed_checks: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -350,6 +365,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                         return_url: req.return_url,
                         approvals_per_person,
                         handle: None,
+                        failed_checks: Vec::new(),
                         expires_at,
                     },
                 );
@@ -448,7 +464,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             "finish" => {
                 drop(body);
                 match state.sessions.finish(&sid).await {
-                    Ok(preview) => json_reply(StatusCode::OK, &preview),
+                    Ok(preview) => {
+                        if preview.requires_disclosure {
+                            state.web_sessions.set_failed_checks(
+                                &sid,
+                                preview.private_result.failed_checks.clone(),
+                            );
+                        }
+                        json_reply(StatusCode::OK, &preview)
+                    }
                     Err(err) => {
                         let return_url = is_terminal_error(err)
                             .then(|| state.web_sessions.take_return_url(&sid))
@@ -519,6 +543,7 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
     };
     let meta = state.web_sessions.get(&sid);
     let sid_hex = sid.to_hex();
+    let has_failed_checks = meta.as_ref().is_some_and(|m| !m.failed_checks.is_empty());
 
     match sub {
         None => match snapshot.phase {
@@ -528,16 +553,22 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
                 redirect(&format!("/s/{sid_hex}/approve"))
             }
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
+            SessionPhase::ReadyToMint if has_failed_checks => {
+                redirect(&format!("/s/{sid_hex}/notice"))
+            }
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
         },
         Some("approve") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
+            SessionPhase::ReadyToMint if has_failed_checks => {
+                redirect(&format!("/s/{sid_hex}/notice"))
+            }
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => redirect(&format!("/s/{sid_hex}/questions")),
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
                 let approvals_per_person = meta
@@ -572,10 +603,36 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                     }
                 }
             }
+            SessionPhase::AwaitingDisclosure => redirect(&format!("/s/{sid_hex}/notice")),
+            SessionPhase::ReadyToMint if has_failed_checks => {
+                redirect(&format!("/s/{sid_hex}/notice"))
+            }
             SessionPhase::Collecting { approved: true }
             | SessionPhase::Finishing
-            | SessionPhase::AwaitingDisclosure
             | SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level),
+        },
+        Some("notice") => match snapshot.phase {
+            SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
+            SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                redirect(&format!("/s/{sid_hex}/approve"))
+            }
+            SessionPhase::Collecting { approved: true } | SessionPhase::Finishing => {
+                redirect(&format!("/s/{sid_hex}/questions"))
+            }
+            SessionPhase::AwaitingDisclosure | SessionPhase::ReadyToMint => {
+                let failed_checks: Vec<&'static str> = meta
+                    .as_ref()
+                    .map(|m| m.failed_checks.iter().copied().map(check_label).collect())
+                    .unwrap_or_default();
+                if failed_checks.is_empty() {
+                    redirect(&format!("/s/{sid_hex}/questions"))
+                } else {
+                    render_template(NoticePage {
+                        session_id: sid_hex,
+                        failed_checks,
+                    })
+                }
+            }
         },
         Some(_) => session_ended_page(StatusCode::NOT_FOUND),
     }
@@ -930,6 +987,7 @@ mod tests {
                 "국세",
                 "지방세",
                 "건강보험료",
+                "체납",
             ] {
                 assert!(
                     !text.contains(banned),
@@ -939,7 +997,7 @@ mod tests {
             }
             seen += 1;
         }
-        assert_eq!(seen, 3);
+        assert_eq!(seen, 4);
     }
 
     #[test]
@@ -972,7 +1030,7 @@ mod tests {
         .render()
         .unwrap();
         let q_html = QuestionsPage {
-            session_id: sid,
+            session_id: sid.clone(),
             checks_json: serde_json::to_string(&vec![CheckItem {
                 code: "national_tax",
                 label: "국세 체납",
@@ -981,14 +1039,27 @@ mod tests {
         }
         .render()
         .unwrap();
+        let notice_html = NoticePage {
+            session_id: sid,
+            failed_checks: vec![check_label(CheckKind::LocalTax)],
+        }
+        .render()
+        .unwrap();
 
-        for html in [&id_html, &approve_html, &q_html] {
+        for html in [&id_html, &approve_html, &q_html, &notice_html] {
             assert!(!html.contains("http://") && !html.contains("https://"));
         }
         assert!(approve_html.contains("휴대폰에서 인증을 승인해 주세요"));
         assert!(approve_html.contains("총 3번 승인해 주세요"));
         assert!(q_html.contains("카드와 현금영수증 지출은 이미 불러왔어요"));
         assert!(q_html.contains("직접 입력"));
+        assert!(notice_html.contains("지방세 체납"));
+        assert!(notice_html.contains("대기 중"));
+        assert!(notice_html.contains("직접 이야기한 뒤 다시 진행하기"));
+        assert!(notice_html.contains("지금 상태 그대로 공개하고 진행하기"));
+        for absent in ["국세", "건강보험료", "연체", "카드론"] {
+            assert!(!notice_html.contains(absent));
+        }
     }
 
     #[test]
@@ -1259,5 +1330,100 @@ mod tests {
             post_session(prod_addr, &format!("http://127.0.0.1:3000/r/{tok}/return")).await;
         assert_eq!(denied_status, 400);
         prod_srv.abort();
+    }
+
+    #[tokio::test]
+    async fn ready_to_mint_with_failed_checks_redirects_root_and_questions_to_notice() {
+        use enclave::{BirthDate, Carrier, EnclaveKeys, Provider};
+        use engine::{AllowanceToParents, OtherTransfers, RentByTransfer};
+
+        let table = Arc::new(crate::local::load_table(None).unwrap());
+        let fake = Arc::new(FakeProvider::new());
+        let provider: Arc<dyn Provider> = fake.clone();
+        let state = EnclaveState {
+            keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+            table: Arc::clone(&table),
+            sessions: Arc::new(SessionStore::new(
+                provider,
+                table,
+                SessionStore::DEFAULT_LIMITS,
+            )),
+            web_sessions: Arc::new(WebSessions::new()),
+            report_ttl_secs: 3600,
+            dev_fake: Some(fake.clone()),
+            app_origin: None,
+        };
+        let now = UnixSeconds::now();
+        let (sid, expires_at) = state
+            .sessions
+            .create(SessionSpec {
+                room_id: RoomId::generate(),
+                partner: Partner::A,
+                level: VerifiedLevel::all_checks(),
+                room_expires_at: UnixSeconds(now.0 + 3600),
+            })
+            .unwrap();
+        state.web_sessions.insert(
+            sid.clone(),
+            WebMeta {
+                return_url: None,
+                approvals_per_person: 2,
+                handle: None,
+                failed_checks: Vec::new(),
+                expires_at,
+            },
+        );
+        let identity = Identity {
+            name: "테스트 national-tax".to_owned(),
+            birth_date: BirthDate {
+                year: 1994,
+                month: 4,
+                day: 17,
+            },
+            phone: "01012345678".to_owned(),
+            carrier: Carrier::Kt,
+        };
+        let handle = state
+            .sessions
+            .start_auth(&sid, Secret::new(identity), AuthMethod::Kakao)
+            .await
+            .unwrap();
+        assert!(fake.approve(&handle));
+        state
+            .sessions
+            .set_answers(
+                &sid,
+                Answers {
+                    allowance_to_parents: AllowanceToParents::None,
+                    rent_by_transfer: RentByTransfer::None,
+                    other_transfers: OtherTransfers::None,
+                },
+                NetAssets::new(150_000_000).unwrap(),
+            )
+            .unwrap();
+        let preview = state.sessions.finish(&sid).await.unwrap();
+        assert!(preview.requires_disclosure);
+        state
+            .web_sessions
+            .set_failed_checks(&sid, preview.private_result.failed_checks);
+        state
+            .sessions
+            .set_disclosure(&sid, DisclosureChoice::Hold)
+            .unwrap();
+
+        let sid_hex = sid.to_hex();
+        let expected_location = format!("/s/{sid_hex}/notice");
+        for subpath in [sid_hex.clone(), format!("{sid_hex}/questions")] {
+            let resp = handle_page(&state, &subpath);
+            assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+            assert_eq!(
+                resp.headers()
+                    .get(header::LOCATION)
+                    .and_then(|v| v.to_str().ok()),
+                Some(expected_location.as_str())
+            );
+        }
+        let notice_resp = handle_page(&state, &format!("{sid_hex}/notice"));
+        assert_eq!(notice_resp.status(), StatusCode::OK);
     }
 }

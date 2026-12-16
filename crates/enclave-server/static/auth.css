@@ -13,6 +13,9 @@
   --gray-soft: #EEF0F3;
   --danger: #B42318;
   --danger-soft: #FEF3F2;
+  --amber: #9A4A12;
+  --amber-soft: #FBEFE4;
+  --amber-line: #F1D9C3;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
 }
 
@@ -61,6 +64,10 @@ main > form, main > .content { flex: 1; }
 .chip-gray { background: var(--gray-soft); color: var(--muted); }
 .chip-ink { background: var(--ink); color: #FFFFFF; }
 .chip-danger { background: var(--danger-soft); color: var(--danger); }
+.chip-amber { background: var(--amber-soft); color: var(--amber); }
+
+.notice-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.notice-item { padding: 12px 14px; border-radius: 12px; background: var(--amber-soft); border: 1px solid var(--amber-line); color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.45; }
 
 .row { display: flex; align-items: center; gap: 10px; }
 .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

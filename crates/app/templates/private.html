@@ -13,6 +13,7 @@
 <div class="big"><span class="big-unit">상위</span><span class="big-num" data-private-top></span><span class="big-pct">%</span></div>
 <progress class="meter" max="100" value="0" data-private-meter></progress>
 <div class="meter-ends"><span>하위</span><span>상위</span></div>
+<p class="help">자산은 직접 입력한 금액 기준이에요.</p>
 <p class="help" data-private-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
 <p class="note" data-private-source></p>
 </div>
@@ -39,6 +40,7 @@
 {% match next %}
 {% when Next::Invite %}<button type="button" class="btn" data-go="/r/{{ token }}/invite">상대 초대하기</button>
 {% when Next::Wait %}<button type="button" class="btn" data-go="/r/{{ token }}/report">결과 기다리기</button>
+{% when Next::Notice %}<button type="button" class="btn" data-go="/r/{{ token }}">안내 확인하기</button>
 {% when Next::Report %}<button type="button" class="btn" data-go="/r/{{ token }}/report" data-action="to-report">함께 보는 리포트 보기</button>
 {% endmatch %}
 </div>

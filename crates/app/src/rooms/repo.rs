@@ -79,6 +79,7 @@ pub struct ParticipantSeat {
     pub room_id: RoomId,
     pub partner: Partner,
     pub flagged: bool,
+    pub partner_hold: PartnerHold,
     pub view: RoomView,
 }
 
@@ -278,8 +279,16 @@ impl RoomStore {
         &self,
         token: &ParticipantToken,
     ) -> Result<Option<ParticipantSeat>, RoomError> {
-        let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
-            "SELECT p.room_id, p.partner, r.hold_state
+        let row: Option<SeatRow> = sqlx::query_as(
+            "SELECT p.room_id, p.partner, r.hold_state,
+                    r.status, r.base_level, r.checks, r.modules, r.created_at, r.paid_at, r.opened_at,
+                    (SELECT count(*) FROM participants p2
+                     WHERE p2.room_id = r.id
+                       AND (p2.private_result IS NOT NULL OR p2.sealed_private IS NOT NULL))
+                        + (r.shared_report IS NOT NULL OR r.report_token IS NOT NULL)::int
+                        AS results_stored,
+                    COALESCE(ARRAY(SELECT partner FROM sealed_inputs WHERE room_id = r.id), ARRAY[]::text[])
+                        AS sealed_partners
              FROM participants p
              JOIN rooms r ON r.id = p.room_id
              WHERE p.token_hash = $1",
@@ -287,20 +296,20 @@ impl RoomStore {
         .bind(token.hash().as_bytes())
         .fetch_optional(&self.pool)
         .await?;
-        let Some((room_id, partner, raw_hold)) = row else {
+        let Some(row) = row else {
             return Ok(None);
         };
-        let room_id = RoomId(room_id);
+        let (room_id, partner, raw_hold, show_row) = row.into_parts();
         let partner: Partner = decode(&partner)?;
         let hold_state: Option<HoldState> = raw_hold.as_deref().map(decode).transpose()?;
+        let partner_hold = hold_state.map_or(PartnerHold::Clear, |h| h.for_partner(partner));
         let flagged = hold_state.is_some_and(|h| h.is_flagged(partner));
-        let Some(view) = self.show(room_id).await? else {
-            return Ok(None);
-        };
+        let view = self.build_room_view(room_id, show_row).await?;
         Ok(Some(ParticipantSeat {
             room_id,
             partner,
             flagged,
+            partner_hold,
             view,
         }))
     }
@@ -807,13 +816,22 @@ impl RoomStore {
                  WHERE p.room_id = r.id
                    AND (p.private_result IS NOT NULL OR p.sealed_private IS NOT NULL))
                     + (r.shared_report IS NOT NULL OR r.report_token IS NOT NULL)::int
-                    AS results_stored
+                    AS results_stored,
+                COALESCE(ARRAY(SELECT partner FROM sealed_inputs WHERE room_id = r.id), ARRAY[]::text[])
+                    AS sealed_partners
              FROM rooms r WHERE r.id = $1",
         )
         .bind(room_id.0)
         .fetch_optional(&self.pool)
         .await?;
-        let Some(ShowRow {
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        Ok(Some(self.build_room_view(room_id, row).await?))
+    }
+
+    async fn build_room_view(&self, room_id: RoomId, row: ShowRow) -> Result<RoomView, RoomError> {
+        let ShowRow {
             status,
             base_level: base,
             checks,
@@ -822,16 +840,9 @@ impl RoomStore {
             paid_at,
             opened_at,
             results_stored,
-        }) = row
-        else {
-            return Ok(None);
-        };
-        let sealed_rows: Vec<String> =
-            sqlx::query_scalar("SELECT partner FROM sealed_inputs WHERE room_id = $1")
-                .bind(room_id.0)
-                .fetch_all(&self.pool)
-                .await?;
-        let sealed_by: BTreeSet<Partner> = sealed_rows
+            sealed_partners,
+        } = row;
+        let sealed_by: BTreeSet<Partner> = sealed_partners
             .iter()
             .map(|p| decode(p))
             .collect::<Result<_, _>>()?;
@@ -844,7 +855,7 @@ impl RoomStore {
         .bind(room_id.0)
         .fetch_all(&self.pool)
         .await?;
-        Ok(Some(RoomView {
+        Ok(RoomView {
             id: room_id,
             status: decode(&status)?,
             level: VerificationLevel::from_parts(&base, &checks, &modules)
@@ -865,7 +876,7 @@ impl RoomStore {
                     })
                 })
                 .collect::<Result<_, RoomError>>()?,
-        }))
+        })
     }
 
     pub async fn auth_attempts(&self, room_id: RoomId, partner: Partner) -> Result<i64, RoomError> {
@@ -1076,15 +1087,61 @@ impl RoomStore {
                     },
                 };
                 let (next, effects) = pending.resolve(decision)?;
-                self.apply_effects_and_update(
-                    tx,
-                    target,
-                    &next,
-                    &effects,
-                    submitter,
-                    Some((&outcome, key)),
-                )
-                .await
+                let submit_outcome = self
+                    .apply_effects_and_update(
+                        tx,
+                        target,
+                        &next,
+                        &effects,
+                        submitter,
+                        Some((&outcome, key)),
+                    )
+                    .await?;
+                if let Outcome::Held {
+                    flagged, disclosed, ..
+                } = &outcome
+                {
+                    let mut current_phase = next;
+                    for &partner in disclosed {
+                        let RoomPhase::Held(hold) = current_phase else {
+                            break;
+                        };
+                        if hold.for_partner(partner) != PartnerHold::Flagged {
+                            continue;
+                        }
+                        let current_room = Room {
+                            level: room.level.clone(),
+                            phase: current_phase,
+                        };
+                        let Transition::NeedsCombine(disclose_pending) =
+                            transition(&current_room, &RoomEvent::Disclosed { by: partner })?
+                        else {
+                            return Err(RoomError::Unreadable(
+                                "enclave disclosure propagation did not yield pending combine"
+                                    .into(),
+                            ));
+                        };
+                        let (after_phase, after_effects) =
+                            disclose_pending.resolve(CombineDecision::Held {
+                                flagged: flagged.clone(),
+                            })?;
+                        self.apply_effects_and_update(
+                            tx,
+                            RoomRef {
+                                id: room_id,
+                                room: &current_room,
+                                now: target.now,
+                            },
+                            &after_phase,
+                            &after_effects,
+                            None,
+                            Some((&outcome, key)),
+                        )
+                        .await?;
+                        current_phase = after_phase;
+                    }
+                }
+                Ok(submit_outcome)
             }
         }
     }
@@ -1333,6 +1390,43 @@ async fn apply_effects_and_update_in(
 }
 
 #[derive(sqlx::FromRow)]
+struct SeatRow {
+    room_id: Uuid,
+    partner: String,
+    hold_state: Option<String>,
+    status: String,
+    base_level: String,
+    checks: Vec<String>,
+    modules: Vec<String>,
+    created_at: OffsetDateTime,
+    paid_at: Option<OffsetDateTime>,
+    opened_at: Option<OffsetDateTime>,
+    results_stored: i64,
+    sealed_partners: Vec<String>,
+}
+
+impl SeatRow {
+    fn into_parts(self) -> (RoomId, String, Option<String>, ShowRow) {
+        (
+            RoomId(self.room_id),
+            self.partner,
+            self.hold_state,
+            ShowRow {
+                status: self.status,
+                base_level: self.base_level,
+                checks: self.checks,
+                modules: self.modules,
+                created_at: self.created_at,
+                paid_at: self.paid_at,
+                opened_at: self.opened_at,
+                results_stored: self.results_stored,
+                sealed_partners: self.sealed_partners,
+            },
+        )
+    }
+}
+
+#[derive(sqlx::FromRow)]
 struct ShowRow {
     status: String,
     base_level: String,
@@ -1342,6 +1436,7 @@ struct ShowRow {
     paid_at: Option<OffsetDateTime>,
     opened_at: Option<OffsetDateTime>,
     results_stored: i64,
+    sealed_partners: Vec<String>,
 }
 
 #[derive(sqlx::FromRow)]

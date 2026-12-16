@@ -18,6 +18,6 @@
 <div class="actions">
 {% if partner_a %}<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>초대 링크 다시 복사</button>
 <p class="hint center" data-copied aria-live="polite"></p>{% endif %}
-{% if !me_done %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>내 숫자 넣기</button>{% endif %}
+{% if !me_done %}{% if verified %}<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key>간편인증으로 참여하기</button>{% else %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>내 숫자 넣기</button>{% endif %}{% endif %}
 </div>
 {% endblock %}

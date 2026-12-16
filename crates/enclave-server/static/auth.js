@@ -201,14 +201,7 @@
     }
 
     const clearBox = one("[data-preview-clear]");
-    const flaggedBox = one("[data-preview-flagged]");
-    if (preview.requires_disclosure) {
-      if (clearBox) clearBox.hidden = true;
-      if (flaggedBox) flaggedBox.hidden = false;
-    } else {
-      if (clearBox) clearBox.hidden = false;
-      if (flaggedBox) flaggedBox.hidden = true;
-    }
+    if (clearBox) clearBox.hidden = false;
     window.scrollTo(0, 0);
   }
 
@@ -270,6 +263,10 @@
         return;
       }
       const preview = await finRes.json();
+      if (preview.requires_disclosure) {
+        window.location.replace("/s/" + sessionId() + "/notice");
+        return;
+      }
       renderPreview(preview);
     } catch {
       showBox("[data-questions-error]", "[data-questions-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
@@ -278,7 +275,8 @@
   }
 
   async function mintToken(button, choice) {
-    button.disabled = true;
+    const actionButtons = Array.from(document.querySelectorAll("[data-action]"));
+    for (const el of actionButtons) el.disabled = true;
     const errorBox = one("[data-preview-error]");
     if (errorBox) errorBox.hidden = true;
     try {
@@ -293,7 +291,7 @@
           const data = await discRes.json().catch(() => ({}));
           if (returnWithError(data.return_url, data.reason || "provider_error")) return;
           showBox("[data-preview-error]", "[data-preview-error-text]", "선택을 저장하지 못했어요. 다시 시도해 주세요.");
-          button.disabled = false;
+          for (const el of actionButtons) el.disabled = false;
           return;
         }
       }
@@ -305,7 +303,7 @@
       if (!res.ok) {
         if (returnWithError(data.return_url, data.reason || "provider_error")) return;
         showBox("[data-preview-error]", "[data-preview-error-text]", "결과를 전달하지 못했어요. 다시 시도해 주세요.");
-        button.disabled = false;
+        for (const el of actionButtons) el.disabled = false;
         return;
       }
       if (data.return_url && data.partner_token) {
@@ -316,7 +314,7 @@
     } catch {
       showBox("[data-preview-error]", "[data-preview-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
     }
-    button.disabled = false;
+    for (const el of actionButtons) el.disabled = false;
   }
 
   document.addEventListener("submit", (event) => {

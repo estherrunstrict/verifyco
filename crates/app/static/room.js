@@ -91,6 +91,7 @@
     if (missing) missing.hidden = Boolean(frag.key);
 
     const link = inviteLink(frag);
+    for (const el of all("[data-show-with-key]")) el.hidden = !frag.key;
     for (const el of all("[data-has-peer]")) el.hidden = !link;
     const noPeer = one("[data-no-peer]");
     if (noPeer) noPeer.hidden = Boolean(link);
@@ -101,7 +102,8 @@
     if (page() === "consent") syncConsent();
     if (page() === "return") handleReturn();
     if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();
-    if (page() === "waiting") poll();
+    if (page() === "notice") loadNotice();
+    if (page() === "waiting" || page() === "hold" || page() === "invite") poll();
   }
 
   function go(path) {
@@ -229,8 +231,10 @@
       return;
     }
 
+    const isReverify = document.body.dataset.returnReverify === "true";
+    const endpoint = "/api/r/" + token() + (isReverify ? "/reverify" : "/submit");
     try {
-      const res = await fetch("/api/r/" + token() + "/submit", {
+      const res = await fetch(endpoint, {
         method: "POST",
         cache: "no-store",
         headers: { "content-type": "application/json" },
@@ -242,7 +246,7 @@
         if (out.to === "WAITING_FOR_PARTNER") {
           location.replace("/r/" + token() + "/invite" + restoredHash);
         } else if (out.to === "OPENED") {
-          location.replace("/r/" + token() + "/private" + restoredHash);
+          location.replace("/r/" + token() + "/report" + restoredHash);
         } else {
           location.replace("/r/" + token() + restoredHash);
         }
@@ -346,6 +350,132 @@
       if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
       if (errBox) errBox.hidden = false;
     }
+  }
+
+  async function loadNotice() {
+    const frag = fragment();
+    if (!frag.key) return;
+    const errBox = one("[data-notice-error]");
+    const errText = one("[data-notice-error-text]");
+    try {
+      const res = await fetch("/api/r/" + token() + "/private", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: frag.key }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.error === "expired" || data.error === "closed") {
+          replaceOrReload("/r/" + token());
+          return;
+        }
+        if (errText) errText.textContent = "안내 내용을 불러오지 못했어요. 다시 열어 주세요.";
+        if (errBox) errBox.hidden = false;
+        return;
+      }
+      if (data.status === "OPENED") {
+        replaceOrReload("/r/" + token() + "/report");
+        return;
+      }
+      if (data.disclosed || !data.flagged) {
+        replaceOrReload("/r/" + token());
+        return;
+      }
+      const list = one("[data-notice-items]");
+      const card = one("[data-notice-card]");
+      const labels = Array.isArray(data.failed_check_labels) ? data.failed_check_labels : [];
+      if (list && card && labels.length > 0) {
+        list.textContent = "";
+        for (const label of labels) {
+          const li = document.createElement("li");
+          li.className = "notice-item";
+          li.textContent = label;
+          list.append(li);
+        }
+        card.hidden = false;
+      }
+    } catch {
+      if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+    }
+  }
+
+  function keepHold() {
+    const panel = one("[data-notice-hold-panel]");
+    if (panel) {
+      panel.hidden = false;
+      panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+
+  async function discloseNotice() {
+    const frag = fragment();
+    if (!frag.key) return;
+    const errBox = one("[data-notice-error]");
+    const errText = one("[data-notice-error-text]");
+    if (errBox) errBox.hidden = true;
+    const buttons = all("[data-notice-actions] button");
+    for (const btn of buttons) btn.disabled = true;
+    try {
+      const res = await fetch("/api/r/" + token() + "/disclose", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key: frag.key }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data.to === "OPENED") {
+          replaceOrReload("/r/" + token() + "/report");
+        } else {
+          replaceOrReload("/r/" + token());
+        }
+        return;
+      }
+      if (data.error === "expired" || data.error === "closed") {
+        replaceOrReload("/r/" + token());
+        return;
+      }
+      if (errText) errText.textContent = "공개 처리에 실패했어요. 잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+    } catch {
+      if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+    }
+    for (const btn of buttons) btn.disabled = false;
+  }
+
+  async function refreshReport(button) {
+    button.disabled = true;
+    const errBox = one("[data-refresh-error]");
+    const errText = one("[data-refresh-error-text]");
+    if (errBox) errBox.hidden = true;
+    try {
+      const res = await fetch("/api/r/" + token() + "/report/refresh", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (res.ok) {
+        location.reload();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.error === "retention_expired" || data.error === "expired") {
+        location.reload();
+        return;
+      }
+      if (errText) {
+        errText.textContent = data.error === "refresh_limit_reached"
+          ? "오늘 다시 열기 횟수를 모두 사용했어요. 내일 다시 시도해 주세요."
+          : "리포트를 다시 열지 못했어요. 잠시 후 다시 눌러 주세요.";
+      }
+      if (errBox) errBox.hidden = false;
+    } catch {
+      if (errText) errText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+      if (errBox) errBox.hidden = false;
+    }
+    button.disabled = false;
   }
 
   const AMOUNTS = {
@@ -510,22 +640,47 @@
     }
   }
 
-  let polling = null;
+  function replaceOrReload(targetPath) {
+    if (location.pathname === targetPath) {
+      location.reload();
+    } else {
+      location.replace(targetPath + location.hash);
+    }
+  }
+
+  let pollTimer = null;
+  let pollTicks = 0;
   function poll() {
-    if (polling) return;
-    polling = setInterval(async () => {
-      if (document.hidden) return;
+    if (pollTimer !== null) return;
+    const currentPage = page();
+    const nextDelay = () => {
+      if (document.hidden) return pollTicks < 60 ? 400 : 3000;
+      return pollTicks < 60 ? 300 : pollTicks < 120 ? 1000 : 3000;
+    };
+    const tick = async () => {
+      pollTimer = null;
+      pollTicks += 1;
       try {
         const res = await fetch("/api/r/" + token() + "/status", { cache: "no-store" });
         const { status } = await res.json();
-        if (status === "OPENED" || status === "EXPIRED") {
-          clearInterval(polling);
+        if (status === "OPENED") {
+          replaceOrReload("/r/" + token() + "/report");
+          return;
+        }
+        if (status === "EXPIRED") {
           location.reload();
+          return;
+        }
+        if (status === "HELD" && currentPage !== "hold") {
+          replaceOrReload("/r/" + token());
+          return;
         }
       } catch {
         // Try again on the next tick.
       }
-    }, 3000);
+      pollTimer = setTimeout(tick, nextDelay());
+    };
+    pollTimer = setTimeout(tick, 300);
   }
 
   document.addEventListener("click", (event) => {
@@ -533,6 +688,9 @@
     if (!target || target.disabled) return;
     if (target.dataset.action === "create") create(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
+    else if (target.dataset.action === "keep-hold") keepHold();
+    else if (target.dataset.action === "disclose") discloseNotice();
+    else if (target.dataset.action === "refresh-report") refreshReport(target);
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);
     else if (target.dataset.copy) copy(target.dataset.copy);

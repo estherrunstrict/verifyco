@@ -794,3 +794,224 @@ fn production_mode_refuses_fake_gateway_and_empty_trusted_proxies() {
     assert_eq!(err, ConfigError::Missing("TRUSTED_PROXIES"));
     assert!(err.to_string().contains("TRUSTED_PROXIES"));
 }
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn vc_client_cookie_sets_secure_only_on_https_public_origin(pool: PgPool) {
+    let https = Server::start(
+        pool.clone(),
+        TrustedProxies::empty(),
+        Some("https://verify.co".into()),
+        None,
+        Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
+    )
+    .await;
+    let https_reply = https.send("GET", "/", None, "").await;
+    let https_cookie = https_reply.header("set-cookie").unwrap();
+    assert!(https_cookie.contains("; Secure"), "{https_cookie}");
+
+    let http = Server::start(
+        pool,
+        TrustedProxies::empty(),
+        Some("http://127.0.0.1:3000".into()),
+        None,
+        Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
+    )
+    .await;
+    let http_reply = http.send("GET", "/", None, "").await;
+    let http_cookie = http_reply.header("set-cookie").unwrap();
+    assert!(!http_cookie.contains("; Secure"), "{http_cookie}");
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn origin_guard_rejects_cross_site_posts_and_allows_same_origin_absent_and_webhook(
+    pool: PgPool,
+) {
+    let prod_like = Server::start(
+        pool.clone(),
+        TrustedProxies::empty(),
+        Some("https://verify.co".into()),
+        None,
+        Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
+    )
+    .await;
+
+    let evil = prod_like
+        .send(
+            "POST",
+            "/api/rooms",
+            Some(&json!({ "level": "SELF_TYPED" })),
+            "Origin: https://evil.example\r\n",
+        )
+        .await;
+    assert_eq!(
+        (evil.status, evil.json()),
+        (403, json!({ "error": "forbidden_origin" }))
+    );
+
+    let same = prod_like
+        .send(
+            "POST",
+            "/api/rooms",
+            Some(&json!({ "level": "SELF_TYPED" })),
+            "Origin: https://verify.co\r\n",
+        )
+        .await;
+    assert_eq!(same.status, 201);
+
+    let absent = prod_like
+        .send(
+            "POST",
+            "/api/rooms",
+            Some(&json!({ "level": "SELF_TYPED" })),
+            "",
+        )
+        .await;
+    assert_eq!(absent.status, 201);
+
+    let webhook = prod_like
+        .send(
+            "POST",
+            "/api/pay/webhook",
+            Some(&json!({ "event_id": "e", "payment_key": "p" })),
+            "Origin: https://evil.example\r\n",
+        )
+        .await;
+    assert_eq!(webhook.status, 401);
+
+    let dev = Server::start(
+        pool,
+        TrustedProxies::empty(),
+        None,
+        None,
+        Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
+    )
+    .await;
+    let dev_cross_port = dev
+        .send(
+            "POST",
+            "/api/rooms",
+            Some(&json!({ "level": "SELF_TYPED" })),
+            "Origin: http://127.0.0.1:9999\r\n",
+        )
+        .await;
+    assert_eq!(dev_cross_port.status, 403);
+    let dev_same = dev
+        .send(
+            "POST",
+            "/api/rooms",
+            Some(&json!({ "level": "SELF_TYPED" })),
+            &format!("Origin: http://127.0.0.1:{}\r\n", dev.addr.port()),
+        )
+        .await;
+    assert_eq!(dev_same.status, 201);
+}
+
+struct FailingEnclave {
+    pinned: PinnedKey,
+}
+
+impl FailingEnclave {
+    fn new() -> Self {
+        let keys = EnclaveKeys::ephemeral();
+        Self {
+            pinned: PinnedKey::from_verifying_key(keys.verifying_key()),
+        }
+    }
+}
+
+impl EnclaveClient for FailingEnclave {
+    fn verifying_key(&self) -> &PinnedKey {
+        &self.pinned
+    }
+
+    fn create_session<'a>(
+        &'a self,
+        _spec: &'a SessionSpec,
+    ) -> BoxFuture<'a, Result<OpenedSession, EnclaveError>> {
+        Box::pin(async { Err(EnclaveError::Transport) })
+    }
+
+    fn combine<'a>(
+        &'a self,
+        _input: &'a CombineInput,
+    ) -> BoxFuture<'a, Result<CombineOutput, EnclaveError>> {
+        Box::pin(async { Err(EnclaveError::Transport) })
+    }
+
+    fn refresh<'a>(
+        &'a self,
+        _report_token: &'a ReportToken,
+    ) -> BoxFuture<'a, Result<ReportToken, EnclaveError>> {
+        Box::pin(async { Err(EnclaveError::Transport) })
+    }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_auth_start_caps_attempts_and_rollback_preserves_daily_cap(pool: PgPool) {
+    let limiter = Arc::new(RateLimiter::new(5));
+    let failing = Arc::new(FailingEnclave::new());
+    let fail_server = Server::start(
+        pool.clone(),
+        TrustedProxies::empty(),
+        None,
+        Some(failing),
+        limiter.clone(),
+    )
+    .await;
+    let (_, tok_fail) = create_paid_verified_room(&fail_server, "198.51.100.1").await;
+    let err_502 = fail_server
+        .send(
+            "POST",
+            &format!("/api/r/{tok_fail}/auth/start"),
+            Some(&json!({ "consented": true })),
+            "",
+        )
+        .await;
+    assert_eq!(err_502.status, 502);
+    assert_eq!(limiter.daily_cap_status().remaining, 5);
+    let recorded_after_fail: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM room_events WHERE event = 'AUTH_STARTED'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(recorded_after_fail, 0);
+
+    let ok_enclave = Arc::new(StubEnclave::new());
+    let ok_server = Arc::new(
+        Server::start(
+            pool.clone(),
+            TrustedProxies::empty(),
+            None,
+            Some(ok_enclave.clone()),
+            limiter.clone(),
+        )
+        .await,
+    );
+    let (_, tok_ok) = create_paid_verified_room(&ok_server, "198.51.100.2").await;
+    let path = format!("/api/r/{tok_ok}/auth/start");
+    let mut handles = Vec::new();
+    for _ in 0..6 {
+        let srv = ok_server.clone();
+        let p = path.clone();
+        handles.push(tokio::spawn(async move {
+            srv.send("POST", &p, Some(&json!({ "consented": true })), "")
+                .await
+        }));
+    }
+    let mut ok_count = 0usize;
+    let mut limited_count = 0usize;
+    for h in handles {
+        let reply = h.await.unwrap();
+        match reply.status {
+            200 => ok_count += 1,
+            429 => {
+                assert_eq!(reply.json()["error"], "auth_limit_reached");
+                limited_count += 1;
+            }
+            other => panic!("unexpected status {other}: {}", reply.body),
+        }
+    }
+    assert_eq!((ok_count, limited_count), (3, 3));
+    assert_eq!(ok_enclave.sessions_opened(), 3);
+    assert_eq!(limiter.daily_cap_status().remaining, 2);
+}

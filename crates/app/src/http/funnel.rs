@@ -475,6 +475,42 @@ mod tests {
     }
 
     #[test]
+    fn client_ip_walks_multiple_trusted_hops_right_to_left_and_ignores_spoofed_left_ips() {
+        let trusted = TrustedProxies::parse("127.0.0.1/32, 10.0.0.0/8, fd00::/8").unwrap();
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+        let multi_hop = headers(&[("x-forwarded-for", "192.0.2.99, 198.51.100.7, 10.2.3.4")]);
+        assert_eq!(
+            client_ip(Some(peer), &multi_hop, &trusted),
+            Some("198.51.100.7".parse().unwrap())
+        );
+
+        let multi_header = headers(&[
+            ("x-forwarded-for", "192.0.2.99, 203.0.113.45"),
+            ("x-forwarded-for", "fd00::12, 10.1.1.1"),
+        ]);
+        assert_eq!(
+            client_ip(Some(peer), &multi_header, &trusted),
+            Some("203.0.113.45".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn bucket_ip_masks_ipv6_to_64_and_canonicalizes_v4_mapped() {
+        let a = ClientAddr(Some("2001:db8:abcd:12::1".parse().unwrap())).bucket_ip();
+        let b = ClientAddr(Some("2001:db8:abcd:12:ffff:ffff:ffff:9".parse().unwrap())).bucket_ip();
+        let c = ClientAddr(Some("2001:db8:abcd:13::1".parse().unwrap())).bucket_ip();
+        assert_eq!(a, "2001:db8:abcd:12::".parse::<IpAddr>().unwrap());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+
+        let mapped: IpAddr = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0xc633, 0x6407));
+        assert_eq!(
+            ClientAddr(Some(mapped)).bucket_ip(),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
     fn client_ip_handles_obs_text_in_forwarded_headers_without_falling_back_to_spoofed_hop() {
         let trusted = TrustedProxies::parse("127.0.0.1/32").unwrap();
         let peer: IpAddr = "127.0.0.1".parse().unwrap();

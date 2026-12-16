@@ -7,7 +7,6 @@ use enclave::{BoxFuture, Disclosures};
 use engine::{PercentileTable, private_result, shared_report};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
 use time::OffsetDateTime;
 use verify::rooms::{
     CheckContext, Compute, ComputeError, EngineCompute, Invite, Outcome, Partner, PartnerInput,
@@ -60,20 +59,6 @@ fn couple() -> Value {
         .unwrap()
 }
 
-async fn setup_with(fail: bool) -> (RoomStore, Arc<Counting>, PgPool) {
-    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must point at a running Postgres");
-    let pool = PgPoolOptions::new()
-        .max_connections(8)
-        .connect(&url)
-        .await
-        .unwrap();
-    verify::migrate(&pool).await.unwrap();
-    setup_on(pool, fail)
-}
-
-/// The store over `pool`. A test that runs `RoomStore::expire_due` passes the database
-/// `#[sqlx::test]` made for it, because that sweep expires every due room in the database,
-/// including rooms other tests are still asserting on.
 fn setup_on(pool: PgPool, fail: bool) -> (RoomStore, Arc<Counting>, PgPool) {
     let counting = Arc::new(Counting {
         engine: EngineCompute::new(table()),
@@ -85,10 +70,6 @@ fn setup_on(pool: PgPool, fail: bool) -> (RoomStore, Arc<Counting>, PgPool) {
         counting,
         pool,
     )
-}
-
-async fn setup() -> (RoomStore, Arc<Counting>, PgPool) {
-    setup_with(false).await
 }
 
 /// One partner's half of fixtures/engine/couple-a.json.
@@ -140,9 +121,9 @@ async fn status(store: &RoomStore, invite: &Invite) -> RoomStatus {
     store.show(invite.room_id).await.unwrap().unwrap().status
 }
 
-#[tokio::test]
-async fn second_submit_stores_results_and_deletes_the_ciphertext() {
-    let (store, engine, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn second_submit_stores_results_and_deletes_the_ciphertext(pool: PgPool) {
+    let (store, engine, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     let first = submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -198,9 +179,9 @@ async fn second_submit_stores_results_and_deletes_the_ciphertext() {
     );
 }
 
-#[tokio::test]
-async fn partner_b_first_still_computes_in_a_b_order() {
-    let (store, _, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn partner_b_first_still_computes_in_a_b_order(pool: PgPool) {
+    let (store, _, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::B, &invite.key)
         .await
@@ -216,9 +197,9 @@ async fn partner_b_first_still_computes_in_a_b_order() {
     assert_eq!(shared, expected_shared(&input("a"), &input("b"), &table()));
 }
 
-#[tokio::test]
-async fn a_wrong_key_fails_without_changing_the_room() {
-    let (store, engine, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_wrong_key_fails_without_changing_the_room(pool: PgPool) {
+    let (store, engine, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -256,9 +237,9 @@ async fn a_wrong_key_fails_without_changing_the_room() {
     assert_eq!(status(&store, &invite).await, RoomStatus::Opened);
 }
 
-#[tokio::test]
-async fn a_wrong_key_on_the_first_submit_is_refused_before_anything_is_stored() {
-    let (store, _, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_wrong_key_on_the_first_submit_is_refused_before_anything_is_stored(pool: PgPool) {
+    let (store, _, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     let wrong = RoomKey::generate();
     let err = submit(&store, &invite, Partner::A, &wrong)
@@ -282,9 +263,9 @@ async fn a_wrong_key_on_the_first_submit_is_refused_before_anything_is_stored() 
     assert_eq!(status(&store, &invite).await, RoomStatus::Opened);
 }
 
-#[tokio::test]
-async fn two_concurrent_second_submits_open_the_room_once() {
-    let (store, engine, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn two_concurrent_second_submits_open_the_room_once(pool: PgPool) {
+    let (store, engine, pool) = setup_on(pool, false);
     for _ in 0..10 {
         let invite = store.create(&level()).await.unwrap();
         submit(&store, &invite, Partner::A, &invite.key)
@@ -311,9 +292,9 @@ async fn two_concurrent_second_submits_open_the_room_once() {
     assert_eq!(engine.calls.load(Ordering::SeqCst), 10);
 }
 
-#[tokio::test]
-async fn resubmit_by_the_same_partner_replaces_the_ciphertext_with_one_event() {
-    let (store, _, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn resubmit_by_the_same_partner_replaces_the_ciphertext_with_one_event(pool: PgPool) {
+    let (store, _, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -334,9 +315,9 @@ async fn resubmit_by_the_same_partner_replaces_the_ciphertext_with_one_event() {
     );
 }
 
-#[tokio::test]
-async fn a_token_only_works_for_its_own_room_and_partner() {
-    let (store, _, _) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_token_only_works_for_its_own_room_and_partner(pool: PgPool) {
+    let (store, _, _) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     let other = store.create(&level()).await.unwrap();
     let cases = [
@@ -396,9 +377,9 @@ async fn an_overdue_room_expires_and_loses_its_ciphertext(pool: PgPool) {
     );
 }
 
-#[tokio::test]
-async fn a_submit_after_the_ttl_expires_the_room_instead_of_opening_it() {
-    let (store, engine, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_submit_after_the_ttl_expires_the_room_instead_of_opening_it(pool: PgPool) {
+    let (store, engine, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -417,9 +398,9 @@ async fn a_submit_after_the_ttl_expires_the_room_instead_of_opening_it() {
     assert_eq!(engine.calls.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
-async fn a_failing_compute_leaves_the_room_and_its_ciphertext_as_they_were() {
-    let (store, engine, pool) = setup_with(true).await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn a_failing_compute_leaves_the_room_and_its_ciphertext_as_they_were(pool: PgPool) {
+    let (store, engine, pool) = setup_on(pool, true);
     let invite = store.create(&level()).await.unwrap();
     submit(&store, &invite, Partner::A, &invite.key)
         .await
@@ -438,9 +419,9 @@ async fn a_failing_compute_leaves_the_room_and_its_ciphertext_as_they_were() {
     );
 }
 
-#[tokio::test]
-async fn an_input_the_table_cannot_place_is_refused_before_it_is_sealed() {
-    let (store, _, pool) = setup().await;
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn an_input_the_table_cannot_place_is_refused_before_it_is_sealed(pool: PgPool) {
+    let (store, _, pool) = setup_on(pool, false);
     let invite = store.create(&level()).await.unwrap();
     let mut a = couple()["a"].clone();
     a["birth_year"] = json!(1901);

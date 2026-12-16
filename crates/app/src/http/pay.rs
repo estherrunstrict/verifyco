@@ -140,21 +140,35 @@ async fn checkout_page(State(pay): State<PayState>, Path(raw_token): Path<String
     if row.base_level != BaseLevel::Verified.as_str() {
         return Redirect::to(&format!("/r/{tok_hex}")).into_response();
     }
-    let Ok(status) = row.status.parse::<RoomStatus>() else {
+    let Ok(mut status) = row.status.parse::<RoomStatus>() else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    let mut row = row;
     let now = OffsetDateTime::now_utc();
-    let ttl_anchor = row.paid_at.unwrap_or(row.created_at);
-    if status == RoomStatus::Expired || (is_expirable(status) && is_overdue(ttl_anchor, now)) {
-        if status != RoomStatus::Expired
-            && let Ok(mut tx) = pay.pool.begin().await
-            && expire_room_in(&mut tx, RoomId(row.room_id), now)
-                .await
-                .unwrap_or(false)
-        {
-            let _ = tx.commit().await;
+    for _ in 0..2 {
+        let ttl_anchor = row.paid_at.unwrap_or(row.created_at);
+        if status == RoomStatus::Expired {
+            return render(ExpiredPage, StatusCode::OK);
         }
-        return render(ExpiredPage, StatusCode::OK);
+        if is_expirable(status) && is_overdue(ttl_anchor, now) {
+            if let Ok(mut tx) = pay.pool.begin().await
+                && expire_room_in(&mut tx, RoomId(row.room_id), now)
+                    .await
+                    .unwrap_or(false)
+            {
+                let _ = tx.commit().await;
+                return render(ExpiredPage, StatusCode::OK);
+            }
+            if let Ok(Some((_, fresh))) = load_checkout_seat(&pay.pool, &raw_token).await
+                && let Ok(fresh_status) = fresh.status.parse::<RoomStatus>()
+            {
+                row = fresh;
+                status = fresh_status;
+                continue;
+            }
+            return render(ExpiredPage, StatusCode::OK);
+        }
+        break;
     }
     match status {
         RoomStatus::PendingPayment => render_checkout_form(&pay, &tok_hex, row.room_id, None),

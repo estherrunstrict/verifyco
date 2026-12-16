@@ -1,6 +1,7 @@
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
+use zeroize::Zeroize;
 
 use super::gateway::{
     BoxFuture, CancelRequest, Cancellation, ConfirmRequest, Confirmation, GatewayError,
@@ -281,8 +282,9 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     const BLOCK_SIZE: usize = 64;
     let mut key_block = [0u8; BLOCK_SIZE];
     if key.len() > BLOCK_SIZE {
-        let hashed = Sha256::digest(key);
+        let mut hashed = Sha256::digest(key);
         key_block[..32].copy_from_slice(&hashed);
+        hashed.as_mut_slice().zeroize();
     } else {
         key_block[..key.len()].copy_from_slice(key);
     }
@@ -295,21 +297,28 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     let mut inner = Sha256::new();
     inner.update(ipad);
     inner.update(message);
-    let inner_hash = inner.finalize();
+    let mut inner_hash = inner.finalize();
 
     let mut outer = Sha256::new();
     outer.update(opad);
     outer.update(inner_hash);
-    outer.finalize().into()
+    let out = outer.finalize().into();
+
+    key_block.zeroize();
+    ipad.zeroize();
+    opad.zeroize();
+    inner_hash.as_mut_slice().zeroize();
+    out
 }
 
 pub fn sign_webhook(secret: &str, body: &[u8]) -> String {
-    let mac = hmac_sha256(secret.as_bytes(), body);
+    let mut mac = hmac_sha256(secret.as_bytes(), body);
     let mut out = String::with_capacity(64);
     for byte in mac {
         use std::fmt::Write;
         let _ = write!(&mut out, "{byte:02x}");
     }
+    mac.zeroize();
     out
 }
 
@@ -319,12 +328,13 @@ pub fn verify_webhook_signature(secret: &str, body: &[u8], provided: &str) -> bo
     let Some(decoded) = decode_hex_32(hex_part) else {
         return false;
     };
-    let expected = hmac_sha256(secret.as_bytes(), body);
+    let mut expected = hmac_sha256(secret.as_bytes(), body);
     let mut diff = 0u8;
     for (a, b) in expected.iter().zip(decoded.iter()) {
-        diff |= a ^ b;
+        diff |= std::hint::black_box(*a ^ *b);
     }
-    diff == 0
+    expected.zeroize();
+    std::hint::black_box(diff) == 0
 }
 
 fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {

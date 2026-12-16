@@ -17,16 +17,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::rooms::{ParticipantToken, RoomId, RoomKey, RoomStatus, SubmitOutcome};
+use crate::rooms::{ParticipantToken, RoomId, RoomKey, RoomStatus};
 
 /// A random id for the browser, so a second submit from the same browser can be recognised.
 const COOKIE: &str = "vc_client";
 const COOKIE_BYTES: usize = 16;
 /// A little longer than a room stays open.
 const COOKIE_MAX_AGE_SECS: u32 = 8 * 24 * 60 * 60;
-
-/// The cookie mark and the network mark, as stored on the sealed input.
-type StoredMarks = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 pub fn routes(pool: PgPool) -> Router {
     Router::new()
@@ -287,15 +284,11 @@ pub struct Marks {
 
 impl Marks {
     pub fn of(client: &Client, room: RoomId, key: &RoomKey) -> Self {
+        let key_hex = key.to_hex();
+        let room_id = room.0.to_string();
         let mark = |kind: &str, value: &str| -> [u8; 32] {
             let mut h = Sha256::new();
-            for part in [
-                "verifyco-client-v1",
-                &key.to_hex(),
-                &room.0.to_string(),
-                kind,
-                value,
-            ] {
+            for part in ["verifyco-client-v1", &key_hex, &room_id, kind, value] {
                 h.update((part.len() as u64).to_be_bytes());
                 h.update(part.as_bytes());
             }
@@ -307,11 +300,18 @@ impl Marks {
         }
     }
 
-    fn from_stored(cookie: Option<Vec<u8>>, net: Option<Vec<u8>>) -> Self {
+    pub(crate) fn from_stored(cookie: Option<Vec<u8>>, net: Option<Vec<u8>>) -> Self {
         Self {
             cookie: cookie.and_then(|c| c.try_into().ok()),
             net: net.and_then(|n| n.try_into().ok()),
         }
+    }
+
+    pub(crate) fn as_slices(&self) -> (Option<&[u8]>, Option<&[u8]>) {
+        (
+            self.cookie.as_ref().map(|m| &m[..]),
+            self.net.as_ref().map(|m| &m[..]),
+        )
     }
 }
 
@@ -328,75 +328,6 @@ pub fn same_client(first: &Marks, second: &Marks) -> Option<bool> {
         }
     }
     compared.then_some(false)
-}
-
-/// Wraps one submit. It reads the waiting submit's marks before the submit can delete them, and
-/// records this submit's marks or the comparison after it succeeds. A failure here is logged and
-/// never fails the submit: the funnel then counts the room as unknown.
-pub struct SubmitProbe {
-    room: RoomId,
-    marks: Marks,
-    waiting: Option<Marks>,
-}
-
-impl SubmitProbe {
-    pub async fn before(pool: &PgPool, room: RoomId, key: &RoomKey, client: &Client) -> Self {
-        let waiting: Result<Option<StoredMarks>, _> = sqlx::query_as(
-            "SELECT client_cookie_mark, client_net_mark FROM sealed_inputs WHERE room_id = $1",
-        )
-        .bind(room.0)
-        .fetch_optional(pool)
-        .await;
-        let waiting = match waiting {
-            Ok(row) => row.map(|(cookie, net)| Marks::from_stored(cookie, net)),
-            Err(err) => {
-                tracing::error!(error = %err, "reading client marks failed");
-                None
-            }
-        };
-        Self {
-            room,
-            marks: Marks::of(client, room, key),
-            waiting,
-        }
-    }
-
-    pub async fn after(self, pool: &PgPool, outcome: SubmitOutcome) {
-        let result = match (outcome.from, outcome.to) {
-            (RoomStatus::Created, RoomStatus::WaitingForPartner) => {
-                sqlx::query(
-                    "UPDATE sealed_inputs SET client_cookie_mark = $2, client_net_mark = $3
-                     WHERE room_id = $1",
-                )
-                .bind(self.room.0)
-                .bind(self.marks.cookie.as_ref().map(|m| &m[..]))
-                .bind(self.marks.net.as_ref().map(|m| &m[..]))
-                .execute(pool)
-                .await
-            }
-            (_, RoomStatus::Opened) => {
-                let Some(same) = self
-                    .waiting
-                    .as_ref()
-                    .and_then(|w| same_client(w, &self.marks))
-                else {
-                    return;
-                };
-                sqlx::query(
-                    "UPDATE room_events SET same_client = $2
-                     WHERE room_id = $1 AND event = 'SECOND_SUBMITTED'",
-                )
-                .bind(self.room.0)
-                .bind(same)
-                .execute(pool)
-                .await
-            }
-            _ => return,
-        };
-        if let Err(err) = result {
-            tracing::error!(error = %err, "recording client marks failed");
-        }
-    }
 }
 
 fn api_error(status: StatusCode, code: &'static str) -> Response {

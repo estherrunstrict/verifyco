@@ -5,11 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use enclave::{
-    BoxFuture, Disclosures, PartnerToken, PinnedKey, ReportOutcome, ReportToken, TokenError,
-    UnixSeconds,
+    BoxFuture, Disclosures, PartnerToken, PinnedKey, ReportOutcome, ReportPayload, ReportToken,
+    TokenError, UnixSeconds,
 };
 use engine::{MissingSegment, PercentileTable, PrivateResult, SharedReport};
 use time::OffsetDateTime;
+use zeroize::Zeroizing;
 
 use super::repo::RoomId;
 use super::state::{BaseLevel, Partner, VerificationLevel};
@@ -53,8 +54,8 @@ impl PartnerInput {
             .map_err(|_| InputError::Invalid)
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(&self.0).unwrap_or_default()
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(serde_json::to_vec(&self.0).unwrap_or_default())
     }
 
     pub fn engine(&self) -> &engine::PartnerInput {
@@ -100,10 +101,10 @@ impl Submission {
         }
     }
 
-    pub(crate) fn to_seal_bytes(&self) -> Vec<u8> {
+    pub(crate) fn to_seal_bytes(&self) -> Zeroizing<Vec<u8>> {
         match self {
             Submission::SelfTyped { input, .. } => input.to_bytes(),
-            Submission::Verified(token) => token.as_str().as_bytes().to_vec(),
+            Submission::Verified(token) => Zeroizing::new(token.as_str().as_bytes().to_vec()),
         }
     }
 
@@ -250,6 +251,23 @@ pub trait Compute: Send + Sync {
     ) -> BoxFuture<'a, Result<ReportToken, ComputeError>> {
         Box::pin(async { Err(ComputeError::EnclaveUnavailable) })
     }
+
+    fn refresh_verified<'a>(
+        &'a self,
+        token: &'a ReportToken,
+        now: UnixSeconds,
+    ) -> BoxFuture<'a, Result<(ReportToken, ReportPayload), ComputeError>> {
+        Box::pin(async move {
+            let refreshed = self.refresh(token).await?;
+            let pinned = self
+                .verifying_key()
+                .ok_or(ComputeError::EnclaveUnavailable)?;
+            let payload = refreshed
+                .verify(pinned, now)
+                .map_err(|_| ComputeError::InvalidToken)?;
+            Ok((refreshed, payload))
+        })
+    }
 }
 
 pub struct EngineCompute {
@@ -357,19 +375,15 @@ impl Compute for EnclaveCompute {
                     "enclave compute requires two verified tokens",
                 ));
             };
-            let out = self
+            let (out, payload) = self
                 .enclave
-                .combine(&CombineInput {
+                .combine_verified(&CombineInput {
                     token_a: token_a.clone(),
                     token_b: token_b.clone(),
                     disclosures,
                 })
                 .await
                 .map_err(map_enclave_error)?;
-            let payload = out
-                .report_token
-                .verify(self.enclave.verifying_key(), UnixSeconds::now())
-                .map_err(|_| ComputeError::Other("enclave returned unverifiable report token"))?;
             if out.held {
                 if !matches!(payload.outcome, ReportOutcome::Held) {
                     return Err(ComputeError::Other(
@@ -422,6 +436,19 @@ impl Compute for EnclaveCompute {
         token: &'a ReportToken,
     ) -> BoxFuture<'a, Result<ReportToken, ComputeError>> {
         Box::pin(async move { self.enclave.refresh(token).await.map_err(map_enclave_error) })
+    }
+
+    fn refresh_verified<'a>(
+        &'a self,
+        token: &'a ReportToken,
+        now: UnixSeconds,
+    ) -> BoxFuture<'a, Result<(ReportToken, ReportPayload), ComputeError>> {
+        Box::pin(async move {
+            self.enclave
+                .refresh_verified(token, now)
+                .await
+                .map_err(map_enclave_error)
+        })
     }
 }
 
@@ -483,6 +510,17 @@ impl Compute for DispatchCompute {
     ) -> BoxFuture<'a, Result<ReportToken, ComputeError>> {
         match &self.enclave {
             Some(enclave) => enclave.refresh(token),
+            None => Box::pin(async { Err(ComputeError::EnclaveUnavailable) }),
+        }
+    }
+
+    fn refresh_verified<'a>(
+        &'a self,
+        token: &'a ReportToken,
+        now: UnixSeconds,
+    ) -> BoxFuture<'a, Result<(ReportToken, ReportPayload), ComputeError>> {
+        match &self.enclave {
+            Some(enclave) => enclave.refresh_verified(token, now),
             None => Box::pin(async { Err(ComputeError::EnclaveUnavailable) }),
         }
     }

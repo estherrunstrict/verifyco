@@ -1057,6 +1057,7 @@ async fn migration_0004_preserves_existing_self_typed_and_verified_rows(pool: Pg
 struct BarrierGateway {
     inner: FakeGateway,
     confirm_barrier: Option<Arc<tokio::sync::Barrier>>,
+    cancel_barrier: Option<Arc<tokio::sync::Barrier>>,
     fetch_barrier: Option<Arc<tokio::sync::Barrier>>,
 }
 
@@ -1082,7 +1083,13 @@ impl PaymentGateway for BarrierGateway {
         &self,
         request: CancelRequest,
     ) -> verify::payments::gateway::BoxFuture<'_, Result<Cancellation, GatewayError>> {
-        self.inner.cancel(request)
+        Box::pin(async move {
+            let res = self.inner.cancel(request).await?;
+            if let Some(barrier) = &self.cancel_barrier {
+                barrier.wait().await;
+            }
+            Ok(res)
+        })
     }
 
     fn fetch(
@@ -1114,6 +1121,7 @@ async fn concurrent_same_key_confirms_return_paid_and_already_paid_with_zero_can
     let gw = BarrierGateway {
         inner: FakeGateway::new(pool.clone(), SECRET),
         confirm_barrier: Some(Arc::new(tokio::sync::Barrier::new(2))),
+        cancel_barrier: None,
         fetch_barrier: None,
     };
 
@@ -1180,6 +1188,7 @@ async fn concurrent_confirm_and_done_webhook_for_same_key_succeed_once_with_zero
     let gw = BarrierGateway {
         inner: FakeGateway::new(pool.clone(), SECRET),
         confirm_barrier: Some(barrier.clone()),
+        cancel_barrier: None,
         fetch_barrier: Some(barrier),
     };
     let payload = serde_json::to_vec(&json!({
@@ -1241,6 +1250,7 @@ async fn concurrent_same_key_confirms_across_two_rooms_return_paid_and_key_misma
         let gw = BarrierGateway {
             inner: FakeGateway::new(pool.clone(), SECRET),
             confirm_barrier: Some(Arc::new(tokio::sync::Barrier::new(2))),
+            cancel_barrier: None,
             fetch_barrier: None,
         };
 
@@ -1508,4 +1518,312 @@ async fn sweep_due_and_webhook_do_not_deadlock_on_single_connection_pool(pool: P
     .expect("sweep_due deadlocked single-connection pool")
     .unwrap();
     assert_eq!((report.refunded, report.failed), (1, 0));
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn canceled_webhook_for_duplicate_refund_due_or_failed_keeps_active_room_alive(pool: PgPool) {
+    let enclave = Arc::new(InProcessEnclave::new());
+    let store = make_store(pool.clone(), Some(enclave.clone()));
+    let gateway = FakeGateway::new(pool.clone(), SECRET);
+
+    let room_created = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room_created.room_id,
+            payment_key: "pk-active-primary-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+    FakeGateway::set_cancel_fault(&pool, true, None, "PG_DOWN")
+        .await
+        .unwrap();
+    let dup1 = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room_created.room_id,
+            payment_key: "pk-active-dup-1".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        dup1,
+        ConfirmError::DuplicateRefunded {
+            status: PaymentStatus::RefundDue,
+            ..
+        }
+    ));
+    FakeGateway::set_cancel_fault(&pool, false, None, DEFAULT_FAULT_CODE)
+        .await
+        .unwrap();
+    gateway
+        .cancel(CancelRequest {
+            room_id: room_created.room_id,
+            payment_key: "pk-active-dup-1".into(),
+            amount_won: PRICE,
+            idempotency_key: "delayed-wh-dup-1".into(),
+        })
+        .await
+        .unwrap();
+    let wh1 = serde_json::to_vec(&json!({
+        "event_id": "evt-dup-cancel-1",
+        "payment_key": "pk-active-dup-1",
+        "status": "CANCELED"
+    }))
+    .unwrap();
+    let sig1 = sign_webhook(SECRET, &wh1);
+    assert_eq!(
+        process_webhook(&pool, &gateway, PRICE, Some(sig1.as_str()), &wh1)
+            .await
+            .unwrap(),
+        WebhookOutcome::Processed
+    );
+    assert_eq!(
+        store
+            .show(room_created.room_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        RoomStatus::Created
+    );
+    let statuses_1: Vec<(String, String)> = sqlx::query_as(
+        "SELECT payment_key, status FROM payments WHERE room_id = $1 ORDER BY payment_key",
+    )
+    .bind(room_created.room_id.0)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        statuses_1,
+        vec![
+            ("pk-active-dup-1".to_owned(), "REFUNDED".to_owned()),
+            ("pk-active-primary-1".to_owned(), "CONFIRMED".to_owned()),
+        ]
+    );
+    let events_1: Vec<String> =
+        sqlx::query_scalar("SELECT event FROM room_events WHERE room_id = $1 ORDER BY id")
+            .bind(room_created.room_id.0)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events_1, vec!["ROOM_CREATED", "PAYMENT_CONFIRMED"]);
+
+    let room_waiting = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room_waiting.room_id,
+            payment_key: "pk-active-primary-2".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+    let tok_a = enclave
+        .mint_token(room_waiting.room_id, Partner::A, "steady")
+        .await;
+    store
+        .submit(
+            room_waiting.room_id,
+            Partner::A,
+            &room_waiting.token_a,
+            &room_waiting.key,
+            &Submission::verified(tok_a),
+        )
+        .await
+        .unwrap();
+    FakeGateway::set_cancel_fault(&pool, true, None, "PG_DOWN")
+        .await
+        .unwrap();
+    let dup2 = confirm_payment(
+        &pool,
+        &gateway,
+        PRICE,
+        ConfirmInput {
+            room_id: room_waiting.room_id,
+            payment_key: "pk-active-dup-2".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        dup2,
+        ConfirmError::DuplicateRefunded {
+            status: PaymentStatus::RefundDue,
+            ..
+        }
+    ));
+    let failed_sweep = sweep_due(
+        &pool,
+        &gateway,
+        &RefundPolicy::with_backoff(Duration::ZERO),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((failed_sweep.refunded, failed_sweep.failed), (0, 1));
+    FakeGateway::set_cancel_fault(&pool, false, None, DEFAULT_FAULT_CODE)
+        .await
+        .unwrap();
+    gateway
+        .cancel(CancelRequest {
+            room_id: room_waiting.room_id,
+            payment_key: "pk-active-dup-2".into(),
+            amount_won: PRICE,
+            idempotency_key: "delayed-wh-dup-2".into(),
+        })
+        .await
+        .unwrap();
+    let wh2 = serde_json::to_vec(&json!({
+        "event_id": "evt-dup-cancel-2",
+        "payment_key": "pk-active-dup-2",
+        "status": "CANCELED"
+    }))
+    .unwrap();
+    let sig2 = sign_webhook(SECRET, &wh2);
+    assert_eq!(
+        process_webhook(&pool, &gateway, PRICE, Some(sig2.as_str()), &wh2)
+            .await
+            .unwrap(),
+        WebhookOutcome::Processed
+    );
+    assert_eq!(
+        store
+            .show(room_waiting.room_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        RoomStatus::WaitingForPartner
+    );
+    let sealed_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM sealed_inputs WHERE room_id = $1")
+            .bind(room_waiting.room_id.0)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sealed_count, 1);
+    let statuses_2: Vec<(String, String)> = sqlx::query_as(
+        "SELECT payment_key, status FROM payments WHERE room_id = $1 ORDER BY payment_key",
+    )
+    .bind(room_waiting.room_id.0)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        statuses_2,
+        vec![
+            ("pk-active-dup-2".to_owned(), "REFUNDED".to_owned()),
+            ("pk-active-primary-2".to_owned(), "CONFIRMED".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn concurrent_canceled_webhook_and_sweep_due_never_deadlock(pool: PgPool) {
+    let store = make_store(pool.clone(), None);
+    let seed_gw = FakeGateway::new(pool.clone(), SECRET);
+    let policy = RefundPolicy::with_backoff(Duration::ZERO);
+
+    for i in 0..10 {
+        let room = store
+            .create(&VerificationLevel::verified_all_checks())
+            .await
+            .unwrap();
+        let payment_key = format!("pk-deadlock-race-{i}");
+        confirm_payment(
+            &pool,
+            &seed_gw,
+            PRICE,
+            ConfirmInput {
+                room_id: room.room_id,
+                payment_key: payment_key.clone(),
+                amount_won: PRICE,
+            },
+        )
+        .await
+        .unwrap();
+
+        sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '8 days' WHERE id = $1")
+            .bind(room.room_id.0)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+            1
+        );
+
+        seed_gw
+            .cancel(CancelRequest {
+                room_id: room.room_id,
+                payment_key: payment_key.clone(),
+                amount_won: PRICE,
+                idempotency_key: format!("remote-cancel-{i}"),
+            })
+            .await
+            .unwrap();
+
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let gw = BarrierGateway {
+            inner: FakeGateway::new(pool.clone(), SECRET),
+            confirm_barrier: None,
+            cancel_barrier: Some(barrier.clone()),
+            fetch_barrier: Some(barrier),
+        };
+        let payload = serde_json::to_vec(&json!({
+            "event_id": format!("evt-deadlock-race-{i}"),
+            "payment_key": payment_key,
+            "status": "CANCELED"
+        }))
+        .unwrap();
+        let sig = sign_webhook(SECRET, &payload);
+        let now = OffsetDateTime::now_utc();
+
+        let (wh_res, sweep_res) = tokio::join!(
+            process_webhook(&pool, &gw, PRICE, Some(sig.as_str()), &payload),
+            sweep_due(&pool, &gw, &policy, now),
+        );
+        assert_eq!(wh_res.unwrap(), WebhookOutcome::Processed);
+        let report = sweep_res.unwrap();
+        assert!(report.refunded <= 1 && report.failed == 0, "{report:?}");
+
+        let pay_status: String =
+            sqlx::query_scalar("SELECT status FROM payments WHERE payment_key = $1")
+                .bind(&payment_key)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(pay_status, "REFUNDED");
+        assert_eq!(
+            store.show(room.room_id).await.unwrap().unwrap().status,
+            RoomStatus::Expired
+        );
+        let refund_events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events WHERE room_id = $1 AND event = 'REFUNDED'",
+        )
+        .bind(room.room_id.0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(refund_events, 1);
+    }
 }

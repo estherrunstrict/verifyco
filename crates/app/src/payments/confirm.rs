@@ -506,26 +506,34 @@ pub async fn process_webhook(
                             RoomStatus::Created
                             | RoomStatus::WaitingForPartner
                             | RoomStatus::Held => {
-                                expire_active_locked_room_in(
-                                    &mut tx,
-                                    RoomId(room_id),
-                                    room_row.status,
-                                    now,
-                                )
-                                .await?;
-                                record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now)
+                                if status == PaymentStatus::Confirmed.as_str() {
+                                    expire_active_locked_room_in(
+                                        &mut tx,
+                                        RoomId(room_id),
+                                        room_row.status,
+                                        now,
+                                    )
                                     .await?;
+                                    record_expired_refund_event_once_in(
+                                        &mut tx,
+                                        RoomId(room_id),
+                                        now,
+                                    )
+                                    .await?;
+                                }
                             }
                             RoomStatus::Expired => {
                                 record_expired_refund_event_once_in(&mut tx, RoomId(room_id), now)
                                     .await?;
                             }
                             RoomStatus::Opened => {
-                                tracing::error!(
-                                    room = %room_id,
-                                    payment = %id,
-                                    "canceled webhook received for already opened room"
-                                );
+                                if status == PaymentStatus::Confirmed.as_str() {
+                                    tracing::error!(
+                                        room = %room_id,
+                                        payment = %id,
+                                        "canceled webhook received for already opened room"
+                                    );
+                                }
                             }
                             RoomStatus::PendingPayment => {}
                         }

@@ -29,7 +29,8 @@ use crate::config::{
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::{Client, ClientAddr, Marks};
 use crate::http::limit::{
-    LimitKind, RateLimiter, api_limit_response, page_limit_response, render_limited_page,
+    EnclavePermit, LimitKind, RateLimiter, api_limit_response, page_limit_response,
+    render_limited_page,
 };
 use crate::http::pay::format_won;
 use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
@@ -180,16 +181,30 @@ async fn origin_guard(
     {
         return next.run(request).await;
     }
-    let Some(origin) = request.headers().get(header::ORIGIN) else {
+    let mut origins = request.headers().get_all(header::ORIGIN).iter();
+    let Some(origin) = origins.next() else {
         return next.run(request).await;
     };
-    let allowed = origin.to_str().ok().is_some_and(|raw| {
-        origin_matches_request(raw, public_origin.as_deref(), request.headers())
-    });
+    let allowed = origins.next().is_none()
+        && origin.to_str().ok().is_some_and(|raw| {
+            origin_matches_request(raw, public_origin.as_deref(), request.headers())
+        });
     if !allowed {
         return api_error(StatusCode::FORBIDDEN, "forbidden_origin");
     }
     next.run(request).await
+}
+
+fn is_same_origin_fetch(headers: &HeaderMap) -> bool {
+    let mut values = headers.get_all("sec-fetch-site").iter();
+    let Some(first) = values.next() else {
+        return false;
+    };
+    values.next().is_none()
+        && first
+            .to_str()
+            .ok()
+            .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("same-origin"))
 }
 
 fn origin_matches_request(
@@ -199,7 +214,7 @@ fn origin_matches_request(
 ) -> bool {
     let candidate = raw_origin.trim();
     if candidate.eq_ignore_ascii_case("null") {
-        return false;
+        return is_same_origin_fetch(headers);
     }
     if let Some(expected) = public_origin {
         return candidate.eq_ignore_ascii_case(expected.trim_end_matches('/'));
@@ -1327,6 +1342,32 @@ fn resolve_app_origin(rooms: &Rooms, headers: &HeaderMap) -> Option<String> {
     Some(format!("http://{}", host.to_ascii_lowercase()))
 }
 
+struct PermitGuard<'a> {
+    limiter: &'a RateLimiter,
+    permit: Option<EnclavePermit>,
+}
+
+impl<'a> PermitGuard<'a> {
+    fn new(limiter: &'a RateLimiter, permit: EnclavePermit) -> Self {
+        Self {
+            limiter,
+            permit: Some(permit),
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.permit = None;
+    }
+}
+
+impl Drop for PermitGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(permit) = self.permit.take() {
+            self.limiter.release_enclave_session(permit);
+        }
+    }
+}
+
 async fn auth_start(
     State(rooms): State<Rooms>,
     Path(token): Path<String>,
@@ -1379,8 +1420,8 @@ async fn auth_start(
         Ok(None) => return api_error(StatusCode::TOO_MANY_REQUESTS, "auth_limit_reached"),
         Err(err) => return room_error_response(err),
     };
-    let permit = match rooms.rate_limiter.acquire_enclave_session(addr.bucket_ip()) {
-        Ok(permit) => permit,
+    let mut permit_guard = match rooms.rate_limiter.acquire_enclave_session(addr.bucket_ip()) {
+        Ok(permit) => PermitGuard::new(&rooms.rate_limiter, permit),
         Err(hit) => {
             if let Err(err) = rooms.store.release_auth_started(reservation.event_id).await {
                 tracing::error!(error = %err, "releasing auth reservation failed");
@@ -1402,9 +1443,12 @@ async fn auth_start(
         .create_web_session(&spec, &return_url, rooms.approvals_per_person)
         .await
     {
-        Ok(opened) => opened,
+        Ok(opened) => {
+            permit_guard.disarm();
+            opened
+        }
         Err(err) => {
-            rooms.rate_limiter.release_enclave_session(permit);
+            drop(permit_guard);
             if let Err(rel_err) = rooms.store.release_auth_started(reservation.event_id).await {
                 tracing::error!(error = %rel_err, "releasing failed auth reservation failed");
             }
@@ -2069,5 +2113,23 @@ mod tests {
         );
         assert_eq!(parse_level("UNKNOWN"), None);
         assert_eq!(parse_level(""), None);
+    }
+
+    #[test]
+    fn permit_guard_releases_on_drop_and_keeps_when_disarmed() {
+        let limiter = RateLimiter::new(2);
+        let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
+        let permit = limiter.acquire_enclave_session(ip).unwrap();
+        let guard = PermitGuard::new(&limiter, permit);
+        assert_eq!(limiter.daily_cap_status().remaining, 1);
+        drop(guard);
+        assert_eq!(limiter.daily_cap_status().remaining, 2);
+
+        let permit = limiter.acquire_enclave_session(ip).unwrap();
+        let mut guard = PermitGuard::new(&limiter, permit);
+        guard.disarm();
+        drop(guard);
+        assert_eq!(limiter.daily_cap_status().remaining, 1);
     }
 }

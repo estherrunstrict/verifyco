@@ -1,0 +1,26 @@
+[Unit]
+Description=Verify.co Web Application
+After=network-online.target verify-enclave.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=verify
+Group=verify
+WorkingDirectory=/opt/verifyco/current
+EnvironmentFile=/etc/verifyco/app.env
+ExecStart=/opt/verifyco/current/verify serve --host 127.0.0.1 --port 3000
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/verifyco/current
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=verify-app
+
+[Install]
+WantedBy=multi-user.target

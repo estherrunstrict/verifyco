@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -37,3 +38,29 @@ jobs:
         with:
           tool: cargo-nextest,cargo-deny
       - run: scripts/check.sh
+      - run: deploy/release.sh --check
+
+  release-bundle:
+    name: release-bundle
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binaries
+        run: cargo build --release --locked --bins
+      - name: Package atomic binary + table bundle
+        run: |
+          mkdir -p dist/tables
+          cp target/release/verify target/release/verify-enclave dist/
+          cp tables/kosis-2026.json dist/tables/
+          tar -C dist -czf "verifyco-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" verify verify-enclave tables/kosis-2026.json
+          sha256sum "verifyco-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verifyco-release-${{ github.ref_name }}
+          path: |
+            verifyco-*.tar.gz
+            SHA256SUMS.txt

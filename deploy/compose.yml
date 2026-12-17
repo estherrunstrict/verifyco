@@ -1,0 +1,95 @@
+# Production-hardened Verify.co stack behind Caddy automatic HTTPS.
+# App and enclave bind only to the private bridge network; only Caddy listens on 80/443.
+# Point DATABASE_URL in deploy/.env at Supabase Seoul (ap-northeast-2) or RDS PostgreSQL 17.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      AUTH_DOMAIN: ${AUTH_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-ops@verify.co}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+      enclave:
+        condition: service_started
+    networks:
+      - verify_net
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+    restart: unless-stopped
+    env_file:
+      - ./app.env
+    environment:
+      BIND_HOST: 0.0.0.0
+      PORT: "3000"
+      TABLE_PATH: /app/tables/kosis-2026.json
+      ENCLAVE_URL: http://enclave:4000
+      TRUSTED_PROXIES: 172.30.0.0/24
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - enclave
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    networks:
+      - verify_net
+
+  enclave:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.enclave
+    restart: unless-stopped
+    env_file:
+      - ./enclave.env
+    command:
+      - serve
+      - --listen
+      - 0.0.0.0:4000
+      - --provider
+      - ${ENCLAVE_PROVIDER:-codef-sandbox}
+      - --keys
+      - ${ENCLAVE_KEYS:-ephemeral}
+      - --app-origin
+      - https://${APP_DOMAIN}
+    # Enclave writes nothing to disk and keeps no logs (decision 3).
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: none
+    networks:
+      - verify_net
+
+networks:
+  verify_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

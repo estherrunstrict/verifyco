@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+*.key
+target/
+docs/media/
+fixtures/mdis/
+.agents/
+.DS_Store

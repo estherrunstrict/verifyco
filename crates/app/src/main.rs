@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +29,9 @@ struct Cli {
 enum Command {
     /// Start the web server.
     Serve {
-        #[arg(long, default_value_t = 3000)]
+        #[arg(long, env = "BIND_HOST", default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+        host: IpAddr,
+        #[arg(long, env = "PORT", default_value_t = 3000)]
         port: u16,
     },
     /// Apply pending database migrations.
@@ -86,7 +88,7 @@ async fn main() -> ExitCode {
         }
     };
     let result = match cli.command {
-        Command::Serve { port } => serve(&config, port).await,
+        Command::Serve { host, port } => serve(&config, host, port).await,
         Command::Migrate => migrate(&config).await,
         Command::Room(args) => verify::cli::room::run(&config, args).await,
         Command::Stats(args) => verify::cli::stats::run(&config, args).await,
@@ -129,7 +131,7 @@ fn serve_table() -> Result<PercentileTable, Box<dyn std::error::Error>> {
     Ok(serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?)
 }
 
-async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Error>> {
+async fn serve(config: &Config, host: IpAddr, port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -183,7 +185,7 @@ async fn serve(config: &Config, port: u16) -> Result<(), Box<dyn std::error::Err
             rate_limiter: None,
         },
     );
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = SocketAddr::from((host, port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("verify: listening on http://{addr}");
     axum::serve(
@@ -274,4 +276,32 @@ async fn migrate(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
     let applied = verify::migrate(&pool).await?;
     eprintln!("verify: {applied} migrations applied");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serve_parses_default_loopback_and_explicit_host_port() {
+        let default_cli = Cli::try_parse_from(["verify", "serve"]).unwrap();
+        assert!(matches!(
+            default_cli.command,
+            Command::Serve {
+                host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                port: 3000,
+            }
+        ));
+
+        let bound_cli =
+            Cli::try_parse_from(["verify", "serve", "--host", "0.0.0.0", "--port", "8080"])
+                .unwrap();
+        assert!(matches!(
+            bound_cli.command,
+            Command::Serve {
+                host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                port: 8080,
+            }
+        ));
+    }
 }

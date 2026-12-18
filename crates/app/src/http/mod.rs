@@ -1,3 +1,4 @@
+pub mod a2a;
 pub mod funnel;
 pub mod health;
 pub mod limit;
@@ -101,8 +102,18 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
         .unwrap_or_else(|| Arc::new(RateLimiter::new(services.enclave_daily_cap)));
     let trusted_proxies = services.trusted_proxies;
     let public_origin = services.public_origin.clone();
+    let a2a_state = a2a::A2aState::new(
+        pool.clone(),
+        table.clone(),
+        services.enclave.clone(),
+        services.enclave_origin.clone(),
+        services.public_origin.clone(),
+        services.verified_checks.clone(),
+        Arc::clone(&rate_limiter),
+    );
     room::wrap(
         router(pool.clone())
+            .merge(a2a::routes(a2a_state))
             .merge(room::routes(room::Rooms::with_options(
                 pool.clone(),
                 table,

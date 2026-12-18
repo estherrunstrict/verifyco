@@ -185,7 +185,7 @@ async fn origin_guard(
     if matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) || request.uri().path() == "/api/pay/webhook"
+    ) || matches!(request.uri().path(), "/api/pay/webhook" | "/a2a/jsonrpc")
     {
         return next.run(request).await;
     }

@@ -3,19 +3,39 @@
   const one = (s, r = document) => r.querySelector(s);
   const all = (s, r = document) => Array.from(r.querySelectorAll(s));
 
+  let approveTicker = null;
   let state = {
     mode: "SELF_TYPED",
-    partnerA: null, // { nb, ib, sb } banded buckets only (never exact numbers)
+    partnerA: null, // { m, nb, ib, sb, wb, hw } coarse banded summary only
+    mine: null,
     inviteUrl: "",
+    authMethod: "kakao",
+    hasWetax: false,
+    approveStep: 1,
+    approveTotal: 2,
+    approveStartedAt: 0,
   };
 
+  function stopApproveTicker() {
+    if (approveTicker) {
+      clearInterval(approveTicker);
+      approveTicker = null;
+    }
+  }
+
   function showView(name) {
+    if (name !== "approve") stopApproveTicker();
+    document.body.dataset.page = name === "start" ? "start" : "flow";
     for (const v of all("[data-view]")) v.hidden = v.dataset.view !== name;
     const pill = one("[data-top-pill]");
     if (pill) {
       const map = {
         start: "2인 비공개 방",
+        checkout: "1 / 4 · 결제",
         consent: "2 / 4 · 동의",
+        identity: "3 / 4 · 간편인증",
+        approve: "3 / 4 · 승인 대기",
+        preview: "4 / 4 · 내 실측 결과",
         join: "초대받은 방",
         input: "무료 계산",
         invite: "카카오톡 초대",
@@ -33,7 +53,65 @@
     return Number.isFinite(n) && n >= -100000000 && n <= 100000000 ? n : null;
   }
 
-  // Band into coarse buckets BEFORE encoding in invite link so exact numbers never leave the device!
+  function parseBirthDate(raw) {
+    const digits = String(raw || "").replace(/[^0-9]/g, "");
+    if (digits.length !== 8) return null;
+    const year = Number(digits.slice(0, 4));
+    const month = Number(digits.slice(4, 6));
+    const day = Number(digits.slice(6, 8));
+    if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return null;
+    return { year, month, day };
+  }
+
+  function setFieldError(form, name, msg) {
+    const box = one('[data-field="' + name + '"]', form);
+    const err = one('[data-error-for="' + name + '"]', form);
+    const has = Boolean(msg);
+    if (box) box.classList.toggle("has-error", has);
+    if (err) {
+      err.hidden = !has;
+      if (has) err.textContent = msg;
+    }
+  }
+
+  function updateIdentityReadiness(form) {
+    if (!form) return;
+    let count = 0;
+    const nameVal = (form.elements.name.value || "").trim();
+    const nameReady = one('[data-ready-for="name"]', form);
+    if (nameVal.length >= 2) {
+      count += 1;
+      if (nameReady) { nameReady.textContent = "✓ 입력됨"; nameReady.hidden = false; }
+    } else if (nameReady) nameReady.hidden = true;
+
+    const bParsed = parseBirthDate(form.elements.birth_date.value);
+    const bReady = one('[data-ready-for="birth_date"]', form);
+    if (bParsed) {
+      count += 1;
+      if (bReady) {
+        bReady.textContent = "✓ " + bParsed.year + "." + String(bParsed.month).padStart(2, "0") + "." + String(bParsed.day).padStart(2, "0");
+        bReady.hidden = false;
+      }
+    } else if (bReady) bReady.hidden = true;
+
+    const ph = (form.elements.phone.value || "").replace(/[^0-9]/g, "");
+    const phOk = /^01[0-9]{8,9}$/.test(ph);
+    const phReady = one('[data-ready-for="phone"]', form);
+    if (phOk) {
+      count += 1;
+      if (phReady) {
+        const mid = ph.length === 11 ? ph.slice(3, 7) : ph.slice(3, 6);
+        phReady.textContent = "✓ " + ph.slice(0, 3) + "-" + mid + "-" + ph.slice(-4);
+        phReady.hidden = false;
+      }
+    } else if (phReady) phReady.hidden = true;
+
+    const counter = one("[data-id-readiness]", form);
+    if (counter) counter.textContent = count === 3 ? "READY ✓" : count + " / 3";
+  }
+
   function bucketNet(man) { return Math.round(man / 5000) * 5000; }
   function bucketFlow(man) { return Math.max(0, Math.round(man / 50) * 50); }
 
@@ -85,22 +163,171 @@
     return "50% 이상";
   }
 
+  function methodDisplayName(m) {
+    if (m === "toss") return "토스 간편인증";
+    if (m === "pass") return "PASS 간편인증";
+    return "카카오 간편인증";
+  }
+
+  function startApproveFlow() {
+    state.approveStep = 1;
+    state.approveTotal = state.hasWetax ? 3 : 2;
+    state.approveStartedAt = Date.now();
+
+    const box3 = one('[data-step-box="3"]');
+    const reportMarker = one('[data-step-marker="report"]');
+    if (box3) box3.hidden = !state.hasWetax;
+    if (reportMarker) reportMarker.textContent = state.hasWetax ? "04" : "03";
+
+    const methodEl = one("[data-approve-method-label]");
+    if (methodEl) methodEl.textContent = methodDisplayName(state.authMethod);
+
+    renderApproveStep();
+    showView("approve");
+
+    const timerEl = one("[data-agent-timer]");
+    if (timerEl) timerEl.textContent = "00:00";
+    approveTicker = setInterval(() => {
+      const sec = Math.max(0, Math.floor((Date.now() - state.approveStartedAt) / 1000));
+      const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+      const ss = String(sec % 60).padStart(2, "0");
+      if (timerEl) timerEl.textContent = mm + ":" + ss;
+    }, 1000);
+  }
+
+  function renderApproveStep() {
+    const step = state.approveStep;
+    const total = state.approveTotal;
+    const title = one("[data-approve-title]");
+    const lead = one("[data-approve-lead]");
+    const agentState = one("[data-agent-state]");
+    const counter = one("[data-approve-step-counter]");
+    const confirmBtn = one("[data-approve-confirm]");
+    const actionBox = one("[data-approve-action-box]");
+    const finalBar = one("[data-approve-final-bar]");
+    const meta = one("[data-approve-stepper-meta]");
+
+    const setNode = (id, status, markerText, badgeText, badgeCls, logText) => {
+      const box = one('[data-step-box="' + id + '"]');
+      const marker = one('[data-step-marker="' + id + '"]');
+      const badge = one('[data-step-badge="' + id + '"]');
+      const shimmer = one('[data-step-shimmer="' + id + '"]');
+      const logBox = one('[data-step-log="' + id + '"]');
+      const logLine = one('[data-log-primary="' + id + '"]');
+      if (box) box.className = "trace-node" + (status ? " " + status : "");
+      if (marker && markerText) marker.textContent = markerText;
+      if (badge) { badge.className = "chip " + badgeCls; badge.textContent = badgeText; }
+      if (shimmer) shimmer.hidden = status !== "is-active";
+      if (logBox) logBox.hidden = !status;
+      if (logLine && logText) {
+        logLine.className = "trace-log-line" + (status === "is-done" ? " is-ok" : "");
+        logLine.textContent = logText;
+      }
+    };
+
+    if (finalBar) finalBar.className = "stepper-bar";
+    if (meta) meta.textContent = "3 / 4";
+    if (actionBox) actionBox.hidden = false;
+
+    if (step === 1) {
+      if (agentState) agentState.textContent = "1차 홈택스 공적자료 서명 대기 중";
+      if (title) title.textContent = "첫 번째 인증을 승인해 주세요";
+      if (lead) lead.textContent = methodDisplayName(state.authMethod) + " 앱으로 도착한 홈택스 소득·납세증명 요청을 승인해 주세요.";
+      if (counter) counter.textContent = "1 / " + total + "차 승인 대기";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "1차 홈택스 인증 승인 완료"; }
+      setNode("1", "is-active", "01", "승인 대기", "chip-indigo", "→ 휴대폰 간편인증 앱으로 1차 서명 요청 전송됨");
+      setNode("2", "", "02", "대기", "chip-gray", "");
+      if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
+      setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
+    } else if (step === 2) {
+      if (agentState) agentState.textContent = "1차 수집 완료 · 2차 연말정산 요청 중";
+      if (title) title.textContent = "두 번째 인증 요청을 보냈어요";
+      if (lead) lead.textContent = state.hasWetax
+        ? "첫 번째 홈택스 증명이 완료되었어요. 두 번째 연말정산 지출·보험료 알림을 승인하면 위택스 주택 조회로 넘어가요."
+        : "첫 번째 홈택스 증명이 완료되었어요. 두 번째 연말정산 지출·보험료 알림만 승인하면 나만 보는 3개년 리포트가 열려요.";
+      if (counter) counter.textContent = "2 / " + total + "차 승인 대기";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "2차 연말정산 인증 승인 완료"; }
+      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
+      setNode("2", "is-active", "02", "승인 대기", "chip-indigo", "→ 2차 연말정산 카드·현금영수증·건보 요청 전송됨");
+      if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
+      setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
+    } else if (step === 3 && state.hasWetax) {
+      if (agentState) agentState.textContent = "2차 수집 완료 · 3차 위택스 재산세 요청 중";
+      if (title) title.textContent = "마지막 주택 보유 확인 요청을 보냈어요";
+      if (lead) lead.textContent = "위택스 재산세 알림을 승인하면 원본 주소는 즉시 소거되고 주택 공시가격 구간만 반영돼요.";
+      if (counter) counter.textContent = "3 / 3차 승인 대기";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "3차 위택스 인증 승인 완료"; }
+      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
+      setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
+      setNode("3", "is-active", "03", "승인 대기", "chip-indigo", "→ 3차 위택스 재산세 과세내역 요청 전송됨");
+      setNode("report", "", "04", "대기", "chip-gray", "");
+    } else {
+      if (agentState) agentState.textContent = "공적자료 수집 완료 · 원본 메모리 소거 중";
+      if (title) title.textContent = "내 3개년 실측 리포트를 정리하고 있어요";
+      if (lead) lead.textContent = "원본 숫자와 주소를 Zeroize로 즉시 소거하고 나만 보는 상세 결과를 열고 있어요...";
+      if (actionBox) actionBox.hidden = true;
+      if (finalBar) finalBar.className = "stepper-bar is-active";
+      if (meta) meta.textContent = "4 / 4";
+      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
+      setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
+      if (state.hasWetax) setNode("3", "is-done", "✓", "수집 완료", "chip-green", "✓ 위택스 재산세 조회 · 원본 주소 소거 완료");
+      setNode("report", "is-active", state.hasWetax ? "04" : "03", "생성 중", "chip-indigo", "");
+      setTimeout(() => openPersonalPreview(), 550);
+    }
+  }
+
+  function openPersonalPreview() {
+    stopApproveTicker();
+    state.mine = {
+      m: "VERIFIED",
+      nb: state.hasWetax ? 25000 : 15000,
+      ib: 450,
+      sb: 200,
+      wb: 150,
+      hw: state.hasWetax ? 1 : 0,
+    };
+    const housingCard = one("[data-pf-housing-card]");
+    if (housingCard) housingCard.hidden = !state.hasWetax;
+
+    const sealBtn = one("[data-seal-token]");
+    if (sealBtn) {
+      sealBtn.textContent = state.partnerA
+        ? "내 결과 봉인하고 합산 리포트 열기"
+        : "내 결과 봉인하고 상대 초대하기";
+    }
+    switchPreviewTab("years");
+    showView("preview");
+  }
+
+  function switchPreviewTab(tabKey) {
+    for (const btn of all("[data-tab-btn]")) {
+      const active = btn.dataset.tabBtn === tabKey;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    for (const panel of all("[data-tab-panel]")) {
+      panel.hidden = panel.dataset.tabPanel !== tabKey;
+    }
+  }
+
   function presetText(preset) {
     const isVerified = state.mode === "VERIFIED";
     if (preset === "calm") {
       return isVerified
-        ? "[FairProve] 우리 둘 합산 리포트 방을 만들었어요.\n서로의 연봉과 잔고는 비공개이고, 공적자료로 합산 저축 여력과 클린 패스만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요."
+        ? "[FairProve] 내 간편인증 3개년 실측 리포트를 먼저 봉인해 두었어요.\n서로의 연봉과 잔고는 비공개이고, 같은 간편인증을 마치면 합산 저축 여력과 클린 패스만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요."
         : "[FairProve] 우리 둘 합산 계산 방을 만들었어요.\n서로 입력한 숫자는 보이지 않고, 합친 결과만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요.";
     }
     if (preset === "short") {
-      return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘 👇";
+      return isVerified
+        ? "나 먼저 간편인증 마치고 봉인해 뒀어! 숫자는 서로 안 보인대.\n아래 링크 눌러서 같이 확인해 보자 👇"
+        : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘 👇";
     }
     return isVerified
-      ? "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n연봉이랑 잔고는 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액만 같이 확인해 보자 😊"
+      ? "나 먼저 간편인증 마치고 내 결과 봉인해 뒀어 😊\n연봉이랑 통장 잔고는 서로 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액이랑 클린 패스만 같이 확인해 보자!"
       : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 미래 그림만 같이 확인해 보자 😊";
   }
 
-  function syncPreview() {
+  function syncKakaoPreview() {
     const inp = one("[data-kakao-input]");
     const prev = one("[data-kakao-preview]");
     if (inp && prev) prev.textContent = inp.value.trim() || presetText("warm");
@@ -110,54 +337,84 @@
     state.mode = mode;
     state.inviteUrl = link;
     const lvl = one("[data-invite-level-badge]");
-    if (lvl) lvl.textContent = mode === "VERIFIED" ? "간편인증 실측 리포트 (미리보기)" : "무료 계산 · 2인 합산";
-    const sampleBtn = one("[data-sample-report-btn]");
-    if (sampleBtn) sampleBtn.hidden = mode !== "VERIFIED";
+    if (lvl) lvl.textContent = mode === "VERIFIED" ? "간편인증 실측 리포트" : "무료 계산 · 2인 합산";
+    const sub = one("[data-invite-sub]");
+    if (sub) {
+      sub.textContent = mode === "VERIFIED"
+        ? "내 개인 상세 수치는 이미 소거되었고 봉인된 구간 토큰만 준비되었어요. 상대도 동일한 간편인증을 마치면 두 사람의 합산 리포트가 동시에 열려요."
+        : "입력한 원본 숫자는 소거되었고 구간 토큰만 준비되었어요. 상대도 숫자를 입력하면 합산 결과가 바로 열려요.";
+    }
     const field = one("[data-invite-link]");
     if (field) field.value = link;
     const inp = one("[data-kakao-input]");
     if (inp) inp.value = presetText("warm");
     for (const b of all("[data-kakao-preset]")) b.classList.toggle("is-active", b.dataset.kakaoPreset === "warm");
-    syncPreview();
-    for (const s of all("[data-has-share]")) s.hidden = !navigator.share;
-    for (const c of all("[data-copied]")) c.textContent = "";
+    syncKakaoPreview();
+    const shareBtn = one("[data-has-share]");
+    if (shareBtn) shareBtn.hidden = !navigator.share;
+    const fb = one("[data-copied]");
+    if (fb) fb.textContent = "";
     showView("invite");
   }
 
+  function showCombinedReport(opts) {
+    one("[data-report-status-pill]").textContent = opts.statusPill;
+    one("[data-report-mode-chip]").textContent = opts.modeChip;
+    one("[data-report-eyebrow]").textContent = opts.eyebrow;
+    one("[data-report-savings]").textContent = opts.savings;
+    one("[data-report-rate]").textContent = opts.rate;
+    one("[data-report-assets]").textContent = opts.assets;
+    one("[data-report-clean]").hidden = !opts.verified;
+    const tyCard = one("[data-report-three-year]");
+    if (tyCard) {
+      tyCard.hidden = !opts.verified;
+      if (opts.verified) {
+        const avgTile = one("[data-report-avg-tile]");
+        const weakTile = one("[data-report-weak-tile]");
+        if (avgTile) avgTile.textContent = opts.savings.replace(/^월\s*/, "");
+        if (weakTile) weakTile.textContent = opts.weakSavings || "300만~500만 원";
+      }
+    }
+    showView("report");
+  }
+
+  function syncConsent() {
+    const boxes = all("[data-consent-item]");
+    const allOk = boxes.length > 0 && boxes.every((b) => b.checked);
+    const master = one("[data-consent-all]");
+    if (master) master.checked = allOk;
+    const btn = one("[data-consent-next]");
+    if (btn) btn.disabled = !allOk;
+  }
+
   function copyFallback(text) {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "0";
-    area.style.left = "-9999px";
-    area.style.opacity = "0";
-    area.style.fontSize = "16px";
-    document.body.appendChild(area);
-    area.focus();
-    area.select();
-    area.setSelectionRange(0, text.length);
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
     let ok = false;
     try { ok = document.execCommand("copy"); } catch { ok = false; }
-    document.body.removeChild(area);
+    document.body.removeChild(ta);
     return ok;
   }
 
   async function doCopy(kind) {
-    const link = state.inviteUrl;
-    if (!link) return;
+    if (!state.inviteUrl) return;
     const body = (one("[data-kakao-input]")?.value || "").trim() || presetText("warm");
-    const text = kind === "message" ? body + "\n\n" + link : link;
-    let done = false;
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      try { await navigator.clipboard.writeText(text); done = true; } catch { done = false; }
+    const text = kind === "message" ? body + "\n\n" + state.inviteUrl : state.inviteUrl;
+    let ok = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch { ok = false; }
     }
-    if (!done) done = copyFallback(text);
-    const msg = kind === "message"
-      ? "카카오톡 초대 메시지를 복사했어요. 대화창에 바로 붙여 넣어 주세요."
-      : "초대 링크를 복사했어요. 카카오톡 대화창에 붙여 넣어 주세요.";
-    for (const el of all("[data-copied]")) {
-      el.textContent = done ? msg : "복사하지 못했어요. 위 메시지나 링크를 길게 눌러 복사해 주세요.";
+    if (!ok) ok = copyFallback(text);
+    const fb = one("[data-copied]");
+    if (fb) {
+      fb.textContent = ok
+        ? (kind === "message" ? "카카오톡 초대 메시지를 복사했어요. 대화창에 붙여 넣어 주세요." : "초대 링크를 복사했어요.")
+        : "복사하지 못했어요. 링크를 길게 눌러 복사해 주세요.";
     }
   }
 
@@ -170,83 +427,132 @@
         text: body,
         url: state.inviteUrl,
       });
-    } catch { /* cancelled */ }
+    } catch {}
   }
 
-  function showReport(opts) {
-    one("[data-report-status-pill]").textContent = opts.statusPill;
-    one("[data-report-mode-chip]").textContent = opts.modeChip;
-    one("[data-report-eyebrow]").textContent = opts.eyebrow;
-    one("[data-report-savings]").textContent = opts.savings;
-    one("[data-report-rate]").textContent = opts.rate;
-    one("[data-report-assets]").textContent = opts.assets;
-    one("[data-report-clean]").hidden = !opts.showClean;
-    showView("report");
-  }
-
-  function syncConsent() {
-    const boxes = all("[data-consent-item]");
-    const allOk = boxes.length > 0 && boxes.every(b => b.checked);
-    const master = one("[data-consent-all]");
-    if (master) master.checked = allOk;
-    const next = one("[data-consent-next]");
-    if (next) next.disabled = !allOk;
+  function configureJoinScreen() {
+    const isVerified = state.mode === "VERIFIED";
+    one("[data-join-badge]").textContent = isVerified ? "간편인증 실측 리포트" : "무료 계산 · 예상치";
+    one("[data-join-desc]").textContent = isVerified
+      ? "초대한 분이 본인 간편인증과 3개년 실측 리포트 봉인을 마쳤어요. 참여하시는 분도 동일한 간편인증 단계를 완료해야만 함께 보는 리포트가 열려요."
+      : "초대한 분이 먼저 숫자를 입력해 구간을 봉인했어요. 내 숫자를 입력하면 두 사람의 합산 구간이 바로 열려요.";
+    one("[data-join-benefit-1]").textContent = isVerified
+      ? "· 최근 3년 실측 합산 월 저축 여력과 흐름 (직접 입력 0개)"
+      : "· 두 사람 합산 순자산 위치 (공표통계 비교)";
+    one("[data-join-benefit-2]").textContent = isVerified
+      ? "· 국세·지방세·건강보험료 클린 패스"
+      : "· 함께 살 때 월 합산 저축 여력 예상치";
+    one("[data-join-start]").textContent = isVerified
+      ? "내 정보는 비공개로 간편인증 시작하기"
+      : "내 정보는 비공개로 숫자 입력하기";
+    one("[data-join-hint]").textContent = isVerified
+      ? "본인 간편인증 · 서류 없음 · 더 낮은 단계로는 열리지 않아요"
+      : "직접 입력 1분 · 서류 없음 · 서버 저장 없음";
   }
 
   function init() {
-    // Check if opened from a KakaoTalk invite hash (#fp=...)
     const m = /^#fp=([A-Za-z0-9_-]+)$/.exec(location.hash || "");
     if (m) {
       const payload = decodePayload(m[1]);
       if (payload && typeof payload.nb === "number" && typeof payload.ib === "number" && typeof payload.sb === "number") {
         state.partnerA = payload;
         state.mode = payload.m === "VERIFIED" ? "VERIFIED" : "SELF_TYPED";
-        one("[data-join-badge]").textContent = state.mode === "VERIFIED" ? "간편인증 실측 리포트 (미리보기)" : "무료 계산 · 2인 합산";
+        configureJoinScreen();
         showView("join");
         return;
       }
+    }
+
+    const qMode = new URLSearchParams(location.search).get("mode");
+    for (const c of all("[data-level-card]")) c.classList.remove("is-highlighted");
+    if (qMode === "verified") {
+      one('[data-level-card="VERIFIED"]')?.classList.add("is-highlighted");
+    } else if (qMode === "free") {
+      one('[data-level-card="SELF_TYPED"]')?.classList.add("is-highlighted");
     }
     showView("start");
   }
 
   document.addEventListener("click", (e) => {
+    const tabBtn = e.target.closest("[data-tab-btn]");
+    if (tabBtn) {
+      switchPreviewTab(tabBtn.dataset.tabBtn);
+      return;
+    }
+
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
+
     if (t.dataset.startMode === "VERIFIED") {
       state.mode = "VERIFIED";
       state.partnerA = null;
-      for (const b of all("[data-consent-item], [data-consent-all]")) b.checked = false;
-      syncConsent();
-      showView("consent");
+      state.mine = null;
+      showView("checkout");
     } else if (t.dataset.startMode === "SELF_TYPED") {
       state.mode = "SELF_TYPED";
       state.partnerA = null;
+      state.mine = null;
       one("[data-input-submit]").textContent = "구간 봉인하고 카카오톡 초대 만들기";
       showView("input");
+    } else if (t.hasAttribute("data-checkout-confirm")) {
+      for (const b of all("[data-consent-item], [data-consent-all]")) b.checked = false;
+      syncConsent();
+      showView("consent");
+    } else if (t.hasAttribute("data-consent-back")) {
+      showView(state.partnerA ? "join" : "checkout");
     } else if (t.hasAttribute("data-consent-next")) {
-      const samplePayload = encodePayload({ m: "VERIFIED", nb: 15000, ib: 450, sb: 200 });
-      openInvite(location.origin + location.pathname + "#fp=" + samplePayload, "VERIFIED");
+      const idForm = one('[data-form="enclave-identity"]');
+      if (idForm) {
+        idForm.reset();
+        const cBox = one("[data-carrier-box]", idForm);
+        if (cBox) cBox.hidden = true;
+        for (const f of ["name", "birth_date", "phone", "rrn_back", "carrier"]) setFieldError(idForm, f, "");
+        updateIdentityReadiness(idForm);
+      }
+      showView("identity");
+    } else if (t.hasAttribute("data-approve-confirm")) {
+      t.disabled = true;
+      state.approveStep += 1;
+      renderApproveStep();
+    } else if (t.hasAttribute("data-seal-token")) {
+      const mine = state.mine || { m: "VERIFIED", nb: 15000, ib: 450, sb: 200, wb: 150, hw: 0 };
+      if (state.partnerA) {
+        const combInc = state.partnerA.ib + mine.ib;
+        const combSpd = state.partnerA.sb + mine.sb;
+        const combSav = combInc - combSpd;
+        const combWeak = (state.partnerA.wb || 150) + (mine.wb || 150);
+        showCombinedReport({
+          statusPill: "✓ 두 분 모두 간편인증 완료",
+          modeChip: "간편인증 실측 리포트",
+          eyebrow: "홈택스 공적자료 · 최근 3년 실측 합산",
+          savings: "월 " + formatWonBand(combSav),
+          weakSavings: formatWonBand(combWeak),
+          rate: "합산 실수령액 중 저축 " + formatRateBand(combSav, combInc),
+          assets: "직접 입력 0개 · 원본 데이터 즉시 소거",
+          verified: true,
+        });
+      } else {
+        const url = location.origin + location.pathname + "#fp=" + encodePayload(mine);
+        openInvite(url, "VERIFIED");
+      }
     } else if (t.hasAttribute("data-join-start")) {
-      one("[data-input-submit]").textContent = "합산 리포트 바로 열기";
-      showView("input");
+      if (state.mode === "VERIFIED") {
+        for (const b of all("[data-consent-item], [data-consent-all]")) b.checked = false;
+        syncConsent();
+        showView("consent");
+      } else {
+        one("[data-input-submit]").textContent = "합산 리포트 바로 열기";
+        showView("input");
+      }
     } else if (t.dataset.goView === "start") {
       history.replaceState(null, "", location.pathname);
       state.partnerA = null;
+      state.mine = null;
       showView("start");
-    } else if (t.dataset.goView === "report-sample") {
-      showReport({
-        statusPill: "✓ 합산 리포트 예시 미리보기",
-        modeChip: "간편인증 실측 리포트 (예시)",
-        eyebrow: "최근 3년 합산 월 저축 여력 (예시)",
-        savings: "월 300만~500만 원",
-        rate: "합산 실수령액 중 저축 40~50%",
-        assets: "직접 입력 0개 · 원본 데이터 즉시 소거",
-        showClean: true,
-      });
     } else if (t.dataset.kakaoPreset) {
       for (const b of all("[data-kakao-preset]")) b.classList.toggle("is-active", b === t);
       const inp = one("[data-kakao-input]");
-      if (inp) { inp.value = presetText(t.dataset.kakaoPreset); syncPreview(); }
+      if (inp) { inp.value = presetText(t.dataset.kakaoPreset); syncKakaoPreview(); }
     } else if (t.dataset.copy) {
       doCopy(t.dataset.copy);
     } else if (t.dataset.action === "share") {
@@ -260,14 +566,65 @@
       syncConsent();
     } else if (e.target.matches("[data-consent-item]")) {
       syncConsent();
+    } else if (e.target.matches('input[name="method"]')) {
+      const box = one("[data-carrier-box]");
+      if (box) box.hidden = e.target.value !== "pass";
     }
   });
 
   document.addEventListener("input", (e) => {
-    if (e.target.matches("[data-kakao-input]")) syncPreview();
+    if (e.target.matches("[data-kakao-input]")) syncKakaoPreview();
+    const idForm = e.target.closest('[data-form="enclave-identity"]');
+    if (idForm) {
+      updateIdentityReadiness(idForm);
+      const fld = e.target.closest("[data-field]");
+      if (fld) setFieldError(idForm, fld.dataset.field, "");
+    }
   });
 
   document.addEventListener("submit", (e) => {
+    const idForm = e.target.closest('[data-form="enclave-identity"]');
+    if (idForm) {
+      e.preventDefault();
+      let ok = true;
+      const name = (idForm.elements.name.value || "").trim();
+      setFieldError(idForm, "name", name.length >= 2 ? "" : "이름을 입력해 주세요");
+      if (name.length < 2) ok = false;
+
+      const birthRaw = (idForm.elements.birth_date.value || "").trim();
+      const birthOk = parseBirthDate(birthRaw);
+      setFieldError(idForm, "birth_date", !birthRaw ? "생년월일을 입력해 주세요" : !birthOk ? "생년월일 8자리를 정확히 입력해 주세요" : "");
+      if (!birthOk) ok = false;
+
+      const ph = (idForm.elements.phone.value || "").replace(/[^0-9]/g, "");
+      const phOk = /^01[0-9]{8,9}$/.test(ph);
+      setFieldError(idForm, "phone", !ph ? "휴대폰 번호를 입력해 주세요" : !phOk ? "휴대폰 번호를 확인해 주세요" : "");
+      if (!phOk) ok = false;
+
+      const rrn = (idForm.elements.rrn_back.value || "").replace(/[^0-9]/g, "");
+      const rrnOk = rrn.length === 0 || rrn.length === 7;
+      setFieldError(idForm, "rrn_back", rrnOk ? "" : "주민등록번호 뒷자리 7자리를 입력하거나 비워 두세요");
+      if (!rrnOk) ok = false;
+
+      const method = one('input[name="method"]:checked', idForm)?.value || "kakao";
+      const carrier = one('input[name="carrier"]:checked', idForm)?.value || "";
+      if (method === "pass" && !carrier) {
+        setFieldError(idForm, "carrier", "통신사를 골라 주세요");
+        ok = false;
+      } else {
+        setFieldError(idForm, "carrier", "");
+      }
+
+      if (!ok) return;
+      state.authMethod = method;
+      state.hasWetax = rrn.length === 7;
+      // Zeroize identity fields immediately after starting auth session
+      idForm.reset();
+      updateIdentityReadiness(idForm);
+      startApproveFlow();
+      return;
+    }
+
     const form = e.target.closest('[data-form="static-input"]');
     if (!form) return;
     e.preventDefault();
@@ -282,21 +639,21 @@
       errBox.hidden = false;
       return;
     }
-    const mine = { m: state.mode, nb: bucketNet(net), ib: bucketFlow(inc), sb: bucketFlow(spd) };
+    const mine = { m: "SELF_TYPED", nb: bucketNet(net), ib: bucketFlow(inc), sb: bucketFlow(spd) };
     form.reset();
     if (state.partnerA) {
       const combNet = state.partnerA.nb + mine.nb;
       const combInc = state.partnerA.ib + mine.ib;
       const combSpd = state.partnerA.sb + mine.sb;
       const combSav = combInc - combSpd;
-      showReport({
+      showCombinedReport({
         statusPill: "✓ 두 분 모두 참여 완료",
-        modeChip: "무료 계산 · 추정(구간 합산)",
+        modeChip: "무료 계산 · 추정(공표통계 기반)",
         eyebrow: "두 사람 합산 월 저축 여력 구간",
         savings: "월 " + formatWonBand(combSav),
         rate: "합산 실수령액 중 저축 " + formatRateBand(combSav, combInc),
         assets: "합산 순자산 구간 · " + formatAssetBand(combNet),
-        showClean: false,
+        verified: false,
       });
     } else {
       const url = location.origin + location.pathname + "#fp=" + encodePayload(mine);

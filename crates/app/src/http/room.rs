@@ -131,6 +131,8 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/room.js", get(script))
         .route("/static/room.css", get(style))
         .route("/static/home.css", get(home_style))
+        .route("/static/fairprove-logo.jpg", get(fairprove_logo))
+        .route("/static/fairprove-hero.jpg", get(fairprove_hero))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
             "/api/rooms",
@@ -1934,6 +1936,22 @@ async fn home_style() -> Response {
         include_bytes!("../../static/home.css"),
         "text/css; charset=utf-8",
         "no-cache",
+    )
+}
+
+async fn fairprove_logo() -> Response {
+    asset(
+        include_bytes!("../../static/fairprove-logo.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
+    )
+}
+
+async fn fairprove_hero() -> Response {
+    asset(
+        include_bytes!("../../static/fairprove-hero.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
     )
 }
 

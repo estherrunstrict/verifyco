@@ -1,26 +1,20 @@
 {% extends "base.html" %}
-{% block title %}우리 둘이 함께하면 · Verify.co{% endblock %}
+{% block title %}우리 둘이 함께하면 · FairProve{% endblock %}
 {% block body %}data-page="start"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">비공개 대화</span></header>
+<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">2인 비공개 방</span></header>
 <div class="content gap-18">
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">Verify</span>
-<h1 class="chat-title chat-title-lg">묻기 전에, 내 마음부터<br>조용히 맞춰볼까요?</h1>
-<p class="chat-text">서로의 연봉과 잔고는 각자의 것으로 두고, 둘이 함께 그릴 그림만 따뜻하게 정리해 드릴게요.</p>
-<div class="row-wrap"><span class="chip chip-gray">숫자는 서로 보이지 않아요</span></div>
+<section class="service-hero" aria-label="서비스 시작 안내">
+<div class="service-hero-top">
+<span class="chip chip-indigo">숫자는 서로 보이지 않아요</span>
+<img class="service-hero-thumb" src="/static/fairprove-hero.jpg" alt="" width="64" height="48">
 </div>
+<div class="stack-8">
+<h1 class="h1 h1-lg">묻기 전에, 내 마음부터<br>조용히 맞춰볼까요?</h1>
+<p class="lead lead-15">서로의 연봉과 잔고는 각자의 것으로 두고, 둘이 함께 그릴 그림만 투명하게 정리해 드릴게요.</p>
 </div>
-<div class="chat-user">어떤 방식으로 시작할까요?</div>
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">Verify</span>
+</section>
 {% include "level.html" %}
-</div>
-</div>
 <div class="alert" role="alert" data-create-error hidden><div><p class="alert-title">방을 만들지 못했어요</p><p class="alert-body" data-create-error-body>잠시 후 다시 눌러 주세요.</p></div></div>
 </div>
 {% endblock %}

@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% block title %}함께 확인해 볼까요 · Verify.co{% endblock %}
+{% block title %}함께 확인해 볼까요 · FairProve{% endblock %}
 {% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">초대받은 방</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">초대받은 방</span></header>
 <div class="content gap-16">
 {% if other_done %}<div class="chat-user chat-user-ok">✓ 초대한 분이 먼저 참여했어요</div>{% else %}<div class="chat-user chat-user-ok">✓ 초대한 분이 방을 만들었어요</div>{% endif %}
 <div class="chat-row">
 <span class="chat-avatar" aria-hidden="true">✦</span>
 <div class="chat-body">
-<span class="chat-sender">Verify</span>
+<span class="chat-sender">FairProve</span>
 <h1 class="chat-title">두 분이 모두 참여하면<br>결과 상자가 열려요</h1>
 {% if verified %}
 <div class="card card-dark gap-12">
@@ -18,7 +18,7 @@
 {% if let Some(item) = arrears_item %}<p class="dark-note">최근 3년 자료와 {{ item }}를 함께 확인해요. 더 낮은 단계로는 열리지 않아요.</p>{% endif %}
 </div>
 {% endif %}
-<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#AE3E36" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 메신저가 링크 끝부분을 잘랐을 수 있으니, 보낸 분에게 링크 전체를 다시 받아 주세요.</p></div></div>
+<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 메신저가 링크 끝부분을 잘랐을 수 있으니, 보낸 분에게 링크 전체를 다시 받아 주세요.</p></div></div>
 <div class="card gap-12">
 <p class="eyebrow">이건 절대 보이지 않아요</p>
 <p class="note">· 정확한 연봉과 통장 잔고</p>

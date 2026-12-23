@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="서로의 연봉과 잔고는 비공개로 두고, 공적자료 실측으로 둘의 합산 저축 여력과 클린 패스만 함께 여는 FairProve.">
 <title>FairProve · 숫자는 숨기고, 확신만 함께</title>
+<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
+<link rel="preload" href="/static/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/home.css">
 </head>
 <body>
 <header class="fp-nav">
   <div class="fp-nav-inner">
     <a class="fp-brand" href="/home">
-      <span class="fp-brand-dot" aria-hidden="true">F</span>
+      <img class="fp-brand-mark" src="/static/fairprove-logo.jpg" alt="" width="32" height="32">
       <span>FairProve</span>
     </a>
     <nav class="fp-nav-links" aria-label="주요 메뉴">
@@ -20,52 +22,74 @@
       <a href="#scope">조회 항목</a>
       <a href="#pricing">요금</a>
     </nav>
-    <a class="fp-nav-cta" href="/">시작하기</a>
+    <div class="fp-nav-actions">
+      <a class="fp-nav-ghost" href="/">무료 계산</a>
+      <a class="fp-nav-cta" href="/">시작하기</a>
+    </div>
   </div>
 </header>
 
 <main>
   <section class="fp-hero">
     <div class="fp-hero-inner">
-      <div>
-        <span class="fp-eyebrow">fairprove.com · 2인 비공개 공적자료 리포트</span>
+      <div class="fp-hero-copy">
+        <span class="fp-eyebrow"><span class="fp-eyebrow-dot" aria-hidden="true"></span>fairprove.com · 2인 비공개 공적자료 리포트</span>
         <h1 class="fp-h1">연봉을 묻지 않고도<br><span class="fp-h1-accent">함께 그릴 미래</span>를<br>확인하세요</h1>
         <p class="fp-lead">서로의 연봉과 통장 잔고는 각자의 것으로 두고, 국세청·위택스 공적자료만으로 두 사람의 합산 저축 여력과 체납 이상 없음 여부만 동시에 열어요.</p>
         <div class="fp-cta-row">
           <a class="fp-btn fp-btn-primary" href="/">간편인증으로 시작하기</a>
           <a class="fp-btn fp-btn-soft" href="/">무료 계산 먼저 해보기</a>
         </div>
+        <div class="fp-trust-strip" aria-label="핵심 보안 원칙">
+          <span class="fp-trust-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            원본 데이터 즉시 소거
+          </span>
+          <span class="fp-trust-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            1인 금액 역산 불가
+          </span>
+          <span class="fp-trust-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            신용정보 조회 없음
+          </span>
+        </div>
       </div>
 
-      <aside class="fp-mockup" aria-label="리포트 미리보기 예시">
-        <div class="fp-mock-head">
-          <span class="fp-mock-label">합산 리포트 예시</span>
-          <span class="fp-badge-green">두 분 모두 완료</span>
+      <div class="fp-hero-visual">
+        <div class="fp-visual-frame">
+          <img src="/static/fairprove-hero.jpg" alt="서로의 정보는 유리처럼 비공개로 두고 중심의 합산 결과만 선명하게 비추는 FairProve 비주얼" width="1200" height="896">
         </div>
-        <div class="fp-mock-hero">
-          <span class="fp-mock-label">최근 3년 합산 월 저축 여력</span>
-          <span class="fp-mock-big">월 400 ~ 600만 원</span>
-          <span class="fp-mock-sub">합산 실수령액 대비 저축률 30 ~ 40% 구간</span>
-        </div>
-        <div class="fp-mock-list">
-          <div class="fp-mock-row">
-            <span>클린 패스 (국세·지방세·건보)</span>
-            <span class="fp-badge-green">이상 없음</span>
+        <aside class="fp-mockup" aria-label="합산 리포트 미리보기 예시">
+          <div class="fp-mock-head">
+            <span class="fp-mock-label">합산 리포트 예시</span>
+            <span class="fp-badge-green">두 분 모두 완료</span>
           </div>
-          <div class="fp-mock-row">
-            <span>보유 주택 (위택스 재산세)</span>
-            <span class="fp-badge-blue">주소 소거 · 구간만</span>
+          <div class="fp-mock-hero">
+            <span class="fp-mock-label">최근 3년 합산 월 저축 여력</span>
+            <span class="fp-mock-big">월 400 ~ 600만 원</span>
+            <span class="fp-mock-sub">합산 실수령액 대비 저축률 30 ~ 40% 구간</span>
           </div>
-          <div class="fp-mock-row">
-            <span>개인별 연봉 · 잔고 · 연도별 수치</span>
-            <span class="fp-mock-label">비공개 · 즉시 파기</span>
+          <div class="fp-mock-list">
+            <div class="fp-mock-row">
+              <span>클린 패스 (국세·지방세·건보)</span>
+              <span class="fp-badge-green">이상 없음</span>
+            </div>
+            <div class="fp-mock-row">
+              <span>보유 주택 (위택스 재산세)</span>
+              <span class="fp-badge-blue">주소 소거 · 구간만</span>
+            </div>
+            <div class="fp-mock-row">
+              <span>개인별 연봉 · 잔고 · 연도별 수치</span>
+              <span class="fp-mock-label">비공개 · 즉시 파기</span>
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      </div>
     </div>
   </section>
 
-  <section class="fp-band fp-band-soft" id="trust">
+  <section class="fp-band fp-band-navy" id="trust">
     <div class="fp-container">
       <p class="fp-kicker">왜 FairProve인가요?</p>
       <h2 class="fp-h2">내 연봉과 자산,<br>먼저 말하기 조심스러웠죠.</h2>
@@ -92,17 +116,26 @@
       </div>
       <div class="fp-grid-3">
         <article class="fp-card">
-          <span class="fp-card-num">ZERO STORAGE</span>
+          <span class="fp-card-icon is-navy" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          </span>
+          <span class="fp-card-tag">ZERO STORAGE</span>
           <h3 class="fp-card-title">원본 자료는<br>계산 직후 즉시 소거</h3>
           <p class="fp-card-desc">공적자료 응답과 입력한 주소는 메모리에서 구간 값으로 바꾼 직후 Zeroize로 지워요. 데이터베이스에 남기지 않아요.</p>
         </article>
         <article class="fp-card">
-          <span class="fp-card-num">NO INVERSION</span>
+          <span class="fp-card-icon is-navy" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </span>
+          <span class="fp-card-tag">NO INVERSION</span>
           <h3 class="fp-card-title">상대의 숫자는<br>역산할 수 없어요</h3>
           <p class="fp-card-desc">1인 백분위, 개인별 금액, 연도별 금액은 합산 리포트에 담지 않아요. 넓은 구간 합산 결과만 보여 드려요.</p>
         </article>
         <article class="fp-card">
-          <span class="fp-card-num">SYMMETRIC</span>
+          <span class="fp-card-icon is-navy" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/></svg>
+          </span>
+          <span class="fp-card-tag">SYMMETRIC</span>
           <h3 class="fp-card-title">두 사람이 같은 단계로<br>마쳐야 열려요</h3>
           <p class="fp-card-desc">초대한 분과 초대받은 분이 동일한 단계와 클린 패스 항목을 완료해야만 결과 상자가 동시에 열려요.</p>
         </article>
@@ -116,18 +149,18 @@
       <h2 class="fp-h2">서류 준비 없이,<br>딱 3단계면 끝나요.</h2>
       <p class="fp-sub">직접 입력 설문 없이 휴대폰 간편인증만으로 최근 3년 공적자료를 자동으로 정리해요.</p>
       <div class="fp-grid-3">
-        <article class="fp-card fp-card-soft">
-          <span class="fp-card-num">01</span>
+        <article class="fp-card">
+          <span class="fp-step-num">01</span>
           <h3 class="fp-card-title">동의하고 간편인증</h3>
           <p class="fp-card-desc">카카오·토스·PASS로 직접 승인해요. AI 비서는 인증을 대신할 수 없고 본인이 직접 눌러 진행해요.</p>
         </article>
-        <article class="fp-card fp-card-soft">
-          <span class="fp-card-num">02</span>
+        <article class="fp-card">
+          <span class="fp-step-num">02</span>
           <h3 class="fp-card-title">나만 보는 결과 확인</h3>
           <p class="fp-card-desc">상대를 초대하기 전에 내 3개년 흐름과 보유 주택 공시가격 구간을 내 화면에서만 먼저 확인해요.</p>
         </article>
-        <article class="fp-card fp-card-soft">
-          <span class="fp-card-num">03</span>
+        <article class="fp-card">
+          <span class="fp-step-num">03</span>
           <h3 class="fp-card-title">둘 다 완료 시 동시 공개</h3>
           <p class="fp-card-desc">초대 링크를 받은 분이 같은 단계를 마치면 두 사람의 합산 저축 여력과 클린 패스 결과가 열려요.</p>
         </article>
@@ -135,29 +168,41 @@
     </div>
   </section>
 
-  <section class="fp-band fp-band-pink" id="scope">
+  <section class="fp-band fp-band-ice" id="scope">
     <div class="fp-container">
       <p class="fp-kicker">조회 항목</p>
       <h2 class="fp-h2">공적자료 사실만<br>투명하게 확인해요.</h2>
       <p class="fp-sub">신용점수, 카드론, 현금서비스 같은 신용정보는 조회하지 않아요.</p>
       <div class="fp-grid-2">
         <article class="fp-card">
-          <span class="fp-card-num">INCOME &amp; SPEND</span>
+          <span class="fp-card-icon" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M6 15l4-4 4 3 4-6"/></svg>
+          </span>
+          <span class="fp-card-tag">INCOME &amp; SPEND</span>
           <h3 class="fp-card-title">최근 3년 소득과 실제 지출</h3>
           <p class="fp-card-desc">홈택스 소득금액증명과 연말정산 카드·현금영수증·건보 납부 합계로 세후 저축 여력을 계산해요.</p>
         </article>
         <article class="fp-card">
-          <span class="fp-card-num">CLEAN PASS</span>
+          <span class="fp-card-icon is-emerald" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          </span>
+          <span class="fp-card-tag">CLEAN PASS</span>
           <h3 class="fp-card-title">공공 기록 체납 여부</h3>
           <p class="fp-card-desc">국세 체납, 지방세 체납, 건강보험료 체납 세 가지만 확인하고 민간 신용정보는 다루지 않아요.</p>
         </article>
         <article class="fp-card">
-          <span class="fp-card-num">HOUSING (선택)</span>
+          <span class="fp-card-icon" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+          </span>
+          <span class="fp-card-tag">HOUSING (선택)</span>
           <h3 class="fp-card-title">위택스 재산세 기반 보유 주택</h3>
           <p class="fp-card-desc">주소 입력 없이 자가 보유 여부와 공시가격·추정 시세 구간을 확인하고 원본 주소는 즉시 소거해요.</p>
         </article>
         <article class="fp-card">
-          <span class="fp-card-num">PRIVACY</span>
+          <span class="fp-card-icon" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </span>
+          <span class="fp-card-tag">PRIVACY</span>
           <h3 class="fp-card-title">7일 열람 후 자동 만료</h3>
           <p class="fp-card-desc">결과 방은 생성 후 7일간만 열람할 수 있고, 리포트 열람 토큰은 24시간마다 갱신해 보안을 지켜요.</p>
         </article>
@@ -171,7 +216,7 @@
       <h2 class="fp-h2">필요한 만큼만,<br>투명하게 시작하세요.</h2>
       <div class="fp-grid-2">
         <article class="fp-card fp-card-highlight">
-          <span class="fp-badge-blue">추천 · 2인 합산</span>
+          <span class="fp-badge-dark">추천 · 2인 합산</span>
           <h3 class="fp-card-title">간편인증 실측 리포트</h3>
           <div class="fp-price">{{ verified_price_display }}<span class="fp-price-unit">/ 방</span></div>
           <ul class="fp-list">
@@ -182,8 +227,8 @@
           </ul>
           <a class="fp-btn fp-btn-primary" href="/">간편인증 리포트 시작</a>
         </article>
-        <article class="fp-card fp-card-soft">
-          <span class="fp-mock-label">직접 입력 · 예상치</span>
+        <article class="fp-card">
+          <span class="fp-badge-blue">직접 입력 · 예상치</span>
           <h3 class="fp-card-title">무료 계산</h3>
           <div class="fp-price">0원<span class="fp-price-unit">/ 무료</span></div>
           <ul class="fp-list">
@@ -198,7 +243,7 @@
     </div>
   </section>
 
-  <section class="fp-band fp-band-dark fp-cta-band">
+  <section class="fp-band fp-cta-band">
     <div class="fp-container">
       <h2 class="fp-h2">지금 두 사람의 시작을<br>가장 안전하게 확인해 보세요.</h2>
       <p class="fp-sub">가입도, 서류 업로드도 필요 없어요. 링크 하나로 둘만의 비공개 방을 만들 수 있어요.</p>
@@ -209,11 +254,17 @@
 
 <footer class="fp-footer">
   <div class="fp-footer-inner">
-    <div class="fp-footer-links">
-      <a href="/privacy">개인정보처리방침</a>
-      <a href="/terms">이용약관</a>
-      <a href="/refund">환불정책</a>
-      <a href="/">서비스 시작</a>
+    <div class="fp-footer-top">
+      <a class="fp-brand" href="/home">
+        <img class="fp-brand-mark" src="/static/fairprove-logo.jpg" alt="" width="28" height="28">
+        <span>FairProve</span>
+      </a>
+      <div class="fp-footer-links">
+        <a href="/privacy">개인정보처리방침</a>
+        <a href="/terms">이용약관</a>
+        <a href="/refund">환불정책</a>
+        <a href="/">서비스 시작</a>
+      </div>
     </div>
     <p class="fp-footer-note">© 2026 FairProve (fairprove.com). 모든 공적자료 원본은 계산 직후 메모리에서 소거되며 저장되지 않습니다.</p>
   </div>

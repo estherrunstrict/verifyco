@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}우리 둘의 리포트 · Verify.co{% endblock %}
+{% block title %}우리 둘의 리포트 · FairProve{% endblock %}
 {% block body %}data-page="report" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">우리 둘의 리포트</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">우리 둘의 리포트</span></header>
 {% match content %}
 {% when ReportContent::TokenExpired %}
 <div class="content gap-16" data-report-expired>
 <div class="chat-row">
 <span class="chat-avatar" aria-hidden="true">✦</span>
 <div class="chat-body">
-<span class="chat-sender">Verify</span>
+<span class="chat-sender">FairProve</span>
 <h1 class="chat-title">리포트 열람 시간이 지났어요</h1>
 <p class="chat-text">보안을 위해 리포트는 24시간마다 다시 열어야 해요. 아래 버튼을 누르면 바로 다시 볼 수 있어요.</p>
 </div>
@@ -26,12 +26,12 @@
 <div class="chat-row">
 <span class="chat-avatar" aria-hidden="true">✦</span>
 <div class="chat-body">
-<span class="chat-sender">Verify · 합산 리포트</span>
+<span class="chat-sender">FairProve · 합산 리포트</span>
 <p class="chat-text">두 분의 결과를 합쳐서 정리했어요. 서로의 정확한 금액은 포함되지 않아요.</p>
 </div>
 </div>
 {% if view.verified %}
-<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-indigo">간편인증 실측 리포트</span><span class="chip chip-gray">직접 입력 0개</span></div>
+<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-indigo">간편인증 실측 리포트</span><span class="chip chip-gray">직접 입력 0개</span></div>
 {% if let Some(ty) = view.three_year %}
 <section class="card card-dark gap-14 pad-20" aria-label="합산 실측 저축 여력" data-fact-hero-card>
 <span class="eyebrow-dark">홈택스 공적자료 · 최근 3년 실측 합산</span>
@@ -45,7 +45,7 @@
 <div class="clean-head"><span class="eyebrow">클린 패스</span>{% if cp.all_clear %}<span class="chip chip-green">모두 이상 없음</span>{% endif %}</div>
 {% if cp.all_clear %}
 <p class="clean-title">두 분 모두 클린이에요</p>
-<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ cp.all_clear_line }}</span></div>
+<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ cp.all_clear_line }}</span></div>
 {% else %}
 <p class="clean-title">본인이 공개한 항목이 있어요</p>
 <div class="stack-8">
@@ -54,7 +54,7 @@
 {% endfor %}
 </div>
 {% if let Some(clear_line) = cp.clear_summary %}
-<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ clear_line }}</span></div>
+<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ clear_line }}</span></div>
 {% endif %}
 <p class="help">금액과 날짜, 어느 쪽의 항목인지는 표시하지 않아요.</p>
 {% endif %}
@@ -90,7 +90,7 @@
 </section>
 {% endif %}
 {% else %}
-<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-gray">숫자 직접 입력 · 예상치</span>{% if view.published %}<span class="chip chip-gray">추정(공표통계 기반)</span>{% endif %}</div>
+<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-gray">숫자 직접 입력 · 예상치</span>{% if view.published %}<span class="chip chip-gray">추정(공표통계 기반)</span>{% endif %}</div>
 <section class="card card-dark gap-18 pad-24" aria-label="합친 자산 위치">
 <span class="eyebrow-dark">{{ view.segment }} 중 합친 순자산 위치</span>
 <div class="stack-4"><span class="tier">{{ view.tier }}</span><span class="tier-range tnum">{{ view.tier_range }}</span></div>
@@ -107,7 +107,7 @@
 <p class="note">각자 입력한 숫자를 넓은 구간으로 묶은 뒤 계산했어요. 혼자일 때와 비교한 수치는 보여 드리지 않아요. 상대의 금액을 드러낼 수 있어서예요.</p>
 <div class="source-foot">{% let source = view.source %}{% include "source.html" %}</div>
 <section class="card gap-14 letter-paper" aria-labelledby="clean-pass-title" data-interest-card>
-<div class="row"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D86B53" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div><span class="chip chip-gray">준비 중</span></div>
+<div class="row"><div class="icon-box icon-indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></div><span class="chip chip-gray">준비 중</span></div>
 <div class="stack-4"><p class="h2" id="clean-pass-title">클린 패스, 써 보고 싶나요?</p>
 <p class="sub">곧 나올 클린 패스는 두 분이 각자 간편인증을 마치면 국세·지방세·건강보험료 체납이 없는지 한 줄씩 보여 드려요. 체납이 있으면 본인에게 먼저 보여요.</p></div>
 <p class="note">카드론·대출 연체와 신용점수는 보지 않아요. 금액과 날짜는 서로에게 보이지 않아요.</p>

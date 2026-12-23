@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}나만 보는 결과 · Verify.co{% endblock %}
+{% block title %}나만 보는 결과 · FairProve{% endblock %}
 {% block body %}data-page="private" data-token="{{ token }}"{% if verified %} data-verified="true" data-checks="{{ checks_json }}" data-needs-key{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">나만 보는 결과</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-title">나만 보는 결과</span></header>
 <div class="content gap-18">
 <span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
 {% if verified %}

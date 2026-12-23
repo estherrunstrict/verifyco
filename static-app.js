@@ -304,6 +304,7 @@
     }
   });
 
+  window.addEventListener("hashchange", init);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

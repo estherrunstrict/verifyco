@@ -221,6 +221,9 @@ pub fn parse_verified_checks(raw: Option<&str>) -> Result<BTreeSet<CheckKind>, C
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(CheckKind::ALL.into_iter().collect());
     };
+    if raw.eq_ignore_ascii_case("none") {
+        return Ok(BTreeSet::new());
+    }
     let mut checks = BTreeSet::new();
     for part in raw.split(',') {
         let item = part.trim();

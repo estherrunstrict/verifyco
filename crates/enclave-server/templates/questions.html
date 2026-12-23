@@ -9,17 +9,17 @@
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
-<body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}>
+<body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title" data-top-title>{% if ready %}내 결과 미리보기{% else %}거의 다 됐어요{% endif %}</span></header>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill" data-top-title>{% if ready %}내 결과 미리보기{% else %}거의 다 됐어요{% endif %}</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="4" data-stepper>
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span></div>
 <span class="stepper-meta">4 / 4</span>
 </div>
 <form method="post" class="content gap-18" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
 <div class="stack-8">
-<span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>인증 완료</span>
+<span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>인증 완료</span>
 <h1 class="h1 h1-md">카드로 안 나가는 돈만 골라 주세요</h1>
 <p class="sub">카드와 현금영수증 지출은 이미 불러왔어요. 계좌이체로 나가는 돈만 대략 알려 주세요.</p>
 </div>
@@ -80,7 +80,130 @@
 </div>
 </form>
 
-<div class="content gap-18" data-view="preview" hidden>
+<div class="content gap-16" data-view="preview" hidden>
+{% if fact_only %}
+<div class="agent-bar" data-focus-target tabindex="-1">
+<span class="agent-bar-left"><span class="status-dot status-dot-sm status-dot-green" aria-hidden="true"></span><span>나만 보는 내 실측 결과 · 원본 소거 완료</span></span>
+<span class="agent-timer"><span data-preview-years>3</span>Y FACT</span>
+</div>
+<div class="chat-row">
+<span class="chat-avatar" aria-hidden="true">✦</span>
+<div class="chat-body">
+<span class="chat-sender">보안 에이전트</span>
+<p class="chat-text">공적자료 분석이 끝났어요. 초대하기 전에 나만 보는 상세 결과를 먼저 확인해 주세요.</p>
+</div>
+</div>
+
+<div class="hero-dark">
+<div class="hero-dark-top">
+<p class="hero-dark-eyebrow">내 최근 <span data-preview-years-inline>3</span>년 월 평균 저축 여력</p>
+<span class="hero-dark-badge">직접 입력 0개 ✓</span>
+</div>
+<p class="hero-dark-val" data-pf-avg-savings>계산 중...</p>
+<div class="hero-dark-meta">
+<span class="hero-pill">저축률 <strong data-pf-rate>-</strong></span>
+<span class="hero-pill">최소 연도 <strong data-pf-weak>-</strong></span>
+</div>
+</div>
+
+<div class="bento-grid">
+<div class="bento-tile">
+<span class="bento-label">월 평균 세후 실수령</span>
+<span class="bento-value" data-pf-take-home>-</span>
+<span class="bento-sub">세금 · 4대 보험 · 연금 차감</span>
+</div>
+<div class="bento-tile">
+<span class="bento-label">월 평균 실측 지출</span>
+<span class="bento-value" data-pf-spending>-</span>
+<span class="bento-sub">연말정산 카드 · 현금영수증</span>
+</div>
+<div class="bento-tile">
+<span class="bento-label">소득 흐름</span>
+<span class="bento-value" data-pf-trend>-</span>
+<span class="bento-sub">첫 해 대비 최근 해 추세</span>
+</div>
+<div class="bento-tile">
+<span class="bento-label">연도별 안정성</span>
+<span class="bento-value" data-pf-variation>-</span>
+<span class="bento-sub">평균 대비 연도별 변동</span>
+</div>
+</div>
+
+<div class="card gap-12" data-pf-housing-card hidden>
+<div class="row-between">
+<span class="approve-step-title">보유 주택 (위택스 재산세 기준)</span>
+<span class="chip chip-green" data-pf-housing-badge>-</span>
+</div>
+<div class="bento-grid" data-pf-housing-grid hidden>
+<div class="bento-tile">
+<span class="bento-label">공시가격 구간</span>
+<span class="bento-value" data-pf-housing-official>-</span>
+<span class="bento-sub">과세표준 역산 기준</span>
+</div>
+<div class="bento-tile">
+<span class="bento-label">추정 시세 구간</span>
+<span class="bento-value" data-pf-housing-market>-</span>
+<span class="bento-sub">공시가격 현실화율(69%) 환산</span>
+</div>
+</div>
+<p class="help" data-pf-housing-note>원본 주소는 조회 직후 메모리에서 소거되었어요. 6월 1일 이후 매수한 주택은 다음 과세 주기에 반영돼요.</p>
+</div>
+
+<div class="seg-tabs" role="tablist" aria-label="내 실측 결과 상세 탭">
+<button type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-tab-btn="years">연도별 흐름</button>
+<button type="button" role="tab" aria-selected="false" class="seg-tab" data-tab-btn="checks">클린 · 실행로그</button>
+<button type="button" role="tab" aria-selected="false" class="seg-tab" data-tab-btn="privacy">상대 공개 범위</button>
+</div>
+
+<div class="tab-panel" data-tab-panel="years">
+<div class="stack-8" data-pf-years-list></div>
+</div>
+
+<div class="tab-panel" data-tab-panel="checks" hidden>
+<div class="card gap-12" data-preview-checks-card hidden>
+<p class="eyebrow">내 클린 체크 결과</p>
+<div class="stack-8" data-preview-checks></div>
+</div>
+<div class="card gap-12">
+<p class="eyebrow">보안 에이전트 수집 · 소거 로그</p>
+<div class="stack-8">
+<div class="check-row"><span class="item">홈택스 소득금액증명 · 결정세액</span><span class="chip chip-green">실측 완료</span></div>
+<div class="check-row"><span class="item">연말정산 카드·직불·현금영수증</span><span class="chip chip-green">실측 완료</span></div>
+<div class="check-row"><span class="item">4대 보험 · 법정 연금 공제</span><span class="chip chip-green">반영 완료</span></div>
+<div class="check-row"><span class="item">원본 연봉 · 지출 숫자 메모리 소거</span><span class="chip chip-ink">Zeroized</span></div>
+</div>
+</div>
+</div>
+
+<div class="tab-panel" data-tab-panel="privacy" hidden>
+<div class="privacy-split">
+<div class="privacy-box">
+<div class="row-between"><span class="approve-step-title">지금 내 화면에서만 끝나는 정보</span><span class="chip chip-gray">비공개 · 즉시 파기</span></div>
+<ul class="privacy-list">
+<li>내 개인 월 실수령액 구간 및 개인 지출 구간</li>
+<li>귀속 연도별 개별 흐름과 연도별 수치</li>
+<li>내 클린 체크 세부 항목명</li>
+</ul>
+</div>
+<div class="privacy-box privacy-box-sealed">
+<div class="row-between"><span class="approve-step-title">두 사람 완료 후 함께 열리는 정보</span><span class="chip chip-green">합산 공개</span></div>
+<ul class="privacy-list">
+<li>두 사람 합산 월 저축 여력 구간 및 합산 저축률</li>
+<li>두 사람 합산 3개년 안정성 · 소득 추세</li>
+<li>두 사람 모두 클린 체크 이상 없음 여부</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="alert" role="alert" data-preview-error hidden>
+<div><p class="alert-title" data-preview-error-text></p></div>
+</div>
+<div class="actions actions-flush" data-preview-clear>
+<button type="button" class="btn" data-action="mint-token" data-mint-btn>내 결과 봉인하고 상대 초대하기</button>
+<p class="hint center">이 화면을 떠나면 개인 상세 내역은 다시 열람할 수 없어요</p>
+</div>
+{% else %}
 <span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
 <div class="card gap-16 pad-24">
 <p class="eyebrow" data-preview-segment></p>
@@ -102,6 +225,7 @@
 <div class="actions actions-flush" data-preview-clear>
 <button type="button" class="btn" data-action="mint-token">결과 보내고 돌아가기</button>
 </div>
+{% endif %}
 </div>
 </main>
 </div>

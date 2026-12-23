@@ -123,12 +123,14 @@ impl Rooms {
 pub fn routes(rooms: Rooms) -> Router {
     Router::new()
         .route("/", get(start))
+        .route("/home", get(home_page))
         .route("/privacy", get(privacy_page))
         .route("/terms", get(terms_page))
         .route("/refund", get(refund_page))
         .route("/limited", get(limited_page))
         .route("/static/room.js", get(script))
         .route("/static/room.css", get(style))
+        .route("/static/home.css", get(home_style))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
             "/api/rooms",
@@ -854,6 +856,21 @@ async fn refund_page() -> Response {
 
 async fn limited_page(Query(query): Query<LimitedQuery>) -> Response {
     render_limited_page(LimitKind::from_query(query.kind.as_deref()), None)
+}
+
+#[derive(Template)]
+#[template(path = "home.html")]
+struct HomePage {
+    verified_price_display: String,
+}
+
+async fn home_page(State(rooms): State<Rooms>) -> Response {
+    render(
+        HomePage {
+            verified_price_display: format_won(rooms.verified_price_won),
+        },
+        StatusCode::OK,
+    )
 }
 
 async fn start(State(rooms): State<Rooms>) -> Response {
@@ -1907,6 +1924,14 @@ async fn script() -> Response {
 async fn style() -> Response {
     asset(
         include_bytes!("../../static/room.css"),
+        "text/css; charset=utf-8",
+        "no-cache",
+    )
+}
+
+async fn home_style() -> Response {
+    asset(
+        include_bytes!("../../static/home.css"),
         "text/css; charset=utf-8",
         "no-cache",
     )

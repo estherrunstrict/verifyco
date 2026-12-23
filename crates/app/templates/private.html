@@ -8,20 +8,20 @@
 {% if verified %}
 <div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 나만 보는 결과를 열 수 있어요.</p></div></div>
 <div class="alert" role="alert" data-private-error hidden><div><p class="alert-title" data-private-error-text></p></div></div>
-<div class="card gap-16 pad-24" data-private-card hidden>
-<p class="eyebrow" data-private-segment></p>
-<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num" data-private-top></span><span class="big-pct">%</span></span></div>
-<progress class="meter" max="100" value="0" data-private-meter></progress>
-<div class="meter-ends"><span>하위</span><span>상위</span></div>
-<p class="help">자산은 직접 입력한 금액 기준이에요.</p>
-<p class="help" data-private-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
-<div data-private-source></div>
+<div class="card gap-12 pad-24" data-private-card hidden>
+<div class="row-between"><span class="eyebrow">홈택스 인증 요약</span><span class="chip chip-green">직접 입력 0개</span></div>
+<div class="stack-8">
+<div class="check-row"><span class="item">최근 3년 소득금액증명 · 결정세액 실측</span><span class="chip chip-green">확인 완료</span></div>
+<div class="check-row"><span class="item">최근 3년 연말정산 카드·현금영수증 지출 실측</span><span class="chip chip-green">확인 완료</span></div>
+<div class="check-row"><span class="item">4대 보험 · 연금 공제 반영</span><span class="chip chip-green">확인 완료</span></div>
+</div>
+<p class="help">원본 금액은 어디에도 남기지 않았어요.</p>
 </div>
 <div class="card gap-12" data-private-checks-card hidden>
 <p class="eyebrow">내 클린 체크 결과</p>
 <div class="stack-8" data-private-checks></div>
 </div>
-<p class="lead lead-15">이 숫자와 클린 체크 항목은 본인에게만 보여요. 함께 보는 리포트에는 두 분을 합친 결과만 나와요.</p>
+<p class="lead lead-15">세부 클린 체크 항목은 본인에게만 보여요. 함께 보는 리포트에는 두 분을 합친 실측 구간만 나와요.</p>
 {% else %}
 <div class="card gap-16 pad-24">
 <p class="eyebrow">{{ segment }} 중 순자산</p>

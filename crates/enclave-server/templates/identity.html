@@ -12,57 +12,77 @@
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">3 / 4 · 간편인증</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
 <span class="stepper-meta">3 / 4</span>
 </div>
-<form method="post" class="content gap-18" data-form="identity" novalidate>
-<div class="stack-8">
-<span class="chip chip-indigo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>독립 보안 영역</span>
-<h1 class="h1 h1-md">본인 확인 정보를 입력해 주세요</h1>
-<p class="sub">입력한 정보는 간편인증에만 쓰고 계산이 끝나면 바로 지워요.</p>
+<form method="post" class="content gap-16" data-form="identity" novalidate>
+<div class="agent-bar">
+<span class="agent-bar-left"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span>독립 보안 에이전트 · 제로 저장</span></span>
+<span class="agent-timer" data-id-readiness>0 / 3</span>
+</div>
+<div class="chat-row">
+<span class="chat-avatar" aria-hidden="true">✦</span>
+<div class="chat-body">
+<span class="chat-sender">보안 에이전트</span>
+<h1 class="chat-title">본인 확인 정보를 입력해 주세요</h1>
+<p class="chat-text">입력 즉시 공적자료 조회에만 쓰이고 계산 직후 메모리에서 소거돼요.</p>
+</div>
 </div>
 <div class="card gap-16">
-<p class="eyebrow">본인 정보</p>
 <div class="field" data-field="name">
+<div class="field-head">
 <label class="field-label" for="id-name">이름</label>
+<span class="field-ready" data-ready-for="name" hidden></span>
+</div>
 <span class="input-wrap"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
 <p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
+<div class="field-head">
 <label class="field-label" for="id-birth">생년월일 (8자리)</label>
+<span class="field-ready" data-ready-for="birth_date" hidden></span>
+</div>
 <span class="input-wrap"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
-<p class="help">예: 19930417</p>
 <p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="phone">
+<div class="field-head">
 <label class="field-label" for="id-phone">휴대폰 번호</label>
+<span class="field-ready" data-ready-for="phone" hidden></span>
+</div>
 <span class="input-wrap"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
-<p class="help">숫자만 입력해 주세요</p>
 <p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
+</div>
+<div class="field" data-field="rrn_back">
+<div class="field-head">
+<label class="field-label" for="id-rrn-back">주민등록번호 뒷자리 <span class="chip chip-gray">선택 · 주택 보유 조회</span></label>
+<span class="field-ready" data-ready-for="rrn_back" hidden></span>
+</div>
+<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="off" placeholder="7자리 숫자 (위택스 재산세 자동 조회)" maxlength="7"></span>
+<p class="help">입력하면 주소 입력 없이 위택스 재산세로 자가 보유 · 공시가격 구간까지 확인해요. 계산 직후 메모리에서 즉시 소거돼요. (토스 선택 시 3차 위택스 인증은 카카오톡으로 전송돼요)</p>
+<p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
 <div class="card gap-16">
-<fieldset class="choice" data-field="carrier">
-<legend class="field-label">통신사</legend>
-<div class="pills pills-grid-3">
-<label class="pill"><input type="radio" name="carrier" value="skt">SKT</label>
-<label class="pill"><input type="radio" name="carrier" value="kt">KT</label>
-<label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+</label>
-<label class="pill"><input type="radio" name="carrier" value="skt_mvno">SKT 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="kt_mvno">KT 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="lg_uplus_mvno">LG U+ 알뜰폰</label>
-</div>
-<p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
-</fieldset>
 <fieldset class="choice" data-field="method">
 <legend class="field-label">간편인증 수단</legend>
-<div class="pills pills-grid-2">
-<label class="pill"><input type="radio" name="method" value="kakao">카카오</label>
+<div class="pills pills-grid-3">
+<label class="pill"><input type="radio" name="method" value="kakao" checked>카카오</label>
+<label class="pill"><input type="radio" name="method" value="toss">토스</label>
 <label class="pill"><input type="radio" name="method" value="pass">PASS</label>
 </div>
 <p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
+</fieldset>
+<fieldset class="choice" data-field="carrier" data-carrier-box hidden>
+<legend class="field-label">통신사 (PASS 전용)</legend>
+<div class="pills pills-grid-3">
+<label class="pill"><input type="radio" name="carrier" value="skt">SKT · 알뜰폰</label>
+<label class="pill"><input type="radio" name="carrier" value="kt">KT · 알뜰폰</label>
+<label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+ · 알뜰폰</label>
+</div>
+<p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
 </div>
 <div class="alert" role="alert" data-auth-error hidden>

@@ -168,6 +168,7 @@ impl Persona {
                 local_tax: Some(self.arrears.local_tax),
                 health_premium: Some(self.arrears.health_premium),
             },
+            housing: None,
         }
     }
 }

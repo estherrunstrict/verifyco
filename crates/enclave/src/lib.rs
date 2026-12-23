@@ -35,9 +35,9 @@ pub use provider::{
 };
 pub use secret::{BirthDate, Carrier, Identity, Secret};
 pub use session::{
-    AuthPoll, Clock, DEFAULT_MAX_SESSIONS, DEFAULT_SESSION_TTL_SECS, FinishPreview, SessionError,
-    SessionId, SessionLimits, SessionPhase, SessionSnapshot, SessionSpec, SessionStore,
-    SystemClock,
+    AuthPoll, Clock, DEFAULT_MAX_SESSIONS, DEFAULT_SESSION_TTL_SECS, FinishPreview, PersonalBand,
+    PersonalFactSummary, PersonalRateBand, PersonalYearSummary, SessionError, SessionId,
+    SessionLimits, SessionPhase, SessionSnapshot, SessionSpec, SessionStore, SystemClock,
 };
 pub use token::{
     CoarseError, CoarseInput, DisclosureChoice, OpenedPartnerToken, Partner, PartnerHeader,

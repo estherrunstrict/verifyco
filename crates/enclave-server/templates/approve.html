@@ -9,20 +9,91 @@
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
-<body data-page="approve" data-session="{{ session_id }}">
+<body data-page="approve" data-session="{{ session_id }}"{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">3 / 4 · 승인 대기</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
-<div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
-<span class="stepper-meta">3 / 4</span>
+<div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar" data-stepper-final></span></div>
+<span class="stepper-meta" data-stepper-meta>3 / 4</span>
 </div>
-<div class="content gap-20">
-<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>
+<div class="content gap-16" data-approve-stage>
+{% if fact_only %}
+<div class="agent-bar">
+<span class="agent-bar-left"><span class="status-dot status-dot-sm" aria-hidden="true" data-approve-dot></span><span data-agent-state>실시간 공적자료 수집 에이전트</span></span>
+<span class="agent-timer" data-agent-timer>00:00</span>
+</div>
+<div class="chat-row">
+<span class="chat-avatar" aria-hidden="true">✦</span>
+<div class="chat-body">
+<span class="chat-sender">보안 에이전트</span>
+<h1 class="chat-title" data-approve-title>첫 번째 인증을 승인해 주세요</h1>
+<p class="chat-text" data-approve-lead>휴대폰 앱에서 승인만 마치면 버튼 클릭 없이 다음 인증 요청으로 자동 전환돼요.</p>
+</div>
+</div>
+<div class="agent-trace">
+<div class="trace-node is-active" data-step-box="1">
+<div class="trace-rail"><span class="trace-marker" data-step-marker="1">01</span><span class="trace-line"></span></div>
+<div class="trace-card">
+<div class="row-between">
+<span class="approve-step-title">홈택스 소득 · 납세증명</span>
+<span class="chip chip-indigo" data-step-badge="1"><span class="status-dot status-dot-sm" aria-hidden="true"></span>승인 대기</span>
+</div>
+<p class="help">최근 3년 소득금액증명 · 결정세액 · 납세 상태</p>
+<div class="trace-shimmer" data-step-shimmer="1"></div>
+<div class="trace-log" data-step-log="1">
+<div class="trace-log-line" data-log-primary="1">→ 휴대폰 간편인증 앱으로 1차 요청 전송됨</div>
+<div class="trace-log-line is-muted" data-log-secondary="1">승인 완료 시 자동으로 감지해 2차 요청을 시작해요</div>
+</div>
+</div>
+</div>
+<div class="trace-node" data-step-box="2">
+<div class="trace-rail"><span class="trace-marker" data-step-marker="2">02</span><span class="trace-line"></span></div>
+<div class="trace-card">
+<div class="row-between">
+<span class="approve-step-title">연말정산 실측 지출 · 보험료</span>
+<span class="chip chip-gray" data-step-badge="2">대기</span>
+</div>
+<p class="help">최근 3년 카드·직불·현금영수증 지출 · 4대 보험</p>
+<div class="trace-shimmer" data-step-shimmer="2" hidden></div>
+<div class="trace-log" data-step-log="2" hidden>
+<div class="trace-log-line" data-log-primary="2">→ 2차 간편인증 요청이 휴대폰으로 전송됨</div>
+<div class="trace-log-line is-muted" data-log-secondary="2">승인 직후 내 3개년 실측 리포트가 바로 열려요</div>
+</div>
+</div>
+</div>
+<div class="trace-node" data-step-box="3" hidden>
+<div class="trace-rail"><span class="trace-marker" data-step-marker="3">03</span><span class="trace-line"></span></div>
+<div class="trace-card">
+<div class="row-between">
+<span class="approve-step-title">위택스 재산세 · 보유 주택 공시가격</span>
+<span class="chip chip-gray" data-step-badge="3">대기</span>
+</div>
+<p class="help">주소 입력 없이 자가 보유 여부와 공시가격 구간을 자동 확인해요</p>
+<div class="trace-shimmer" data-step-shimmer="3" hidden></div>
+<div class="trace-log" data-step-log="3" hidden>
+<div class="trace-log-line" data-log-primary="3">→ 3차 간편인증 요청이 휴대폰으로 전송됨</div>
+<div class="trace-log-line is-muted" data-log-secondary="3">승인 완료 직후 주소는 소거되고 구간 결과만 열려요</div>
+</div>
+</div>
+</div>
+<div class="trace-node" data-step-box="report">
+<div class="trace-rail"><span class="trace-marker" data-step-marker="report">03</span><span class="trace-line"></span></div>
+<div class="trace-card">
+<div class="row-between">
+<span class="approve-step-title">원본 소거 · 내 실측 결과 리포트</span>
+<span class="chip chip-gray" data-step-badge="report">대기</span>
+</div>
+<p class="help">초대 전 나만 보는 3개년 상세 분석을 먼저 보여드려요</p>
+</div>
+</div>
+</div>
+{% else %}
+<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#D86B53" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>
 <div class="stack-8">
 <h1 class="h1">휴대폰에서 인증을 승인해 주세요</h1>
 {% if approvals_per_person > 1 %}
-<p class="lead">홈택스와 건강보험공단에서 따로 요청해요. 휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요.</p>
+<p class="lead">홈택스 증명과 연말정산에서 따로 요청해요. 휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요.</p>
 {% else %}
 <p class="lead">휴대폰에서 {{ approvals_per_person }}번 승인해 주세요.</p>
 {% endif %}
@@ -32,8 +103,9 @@
 <span class="status-dot" aria-hidden="true"></span>
 <span class="item" data-approve-status>승인을 기다리고 있어요</span>
 </div>
-<p class="sub">승인이 끝나면 다음 질문 화면으로 자동으로 넘어가요. 원본 자료는 계산 직후 지워져요.</p>
+<p class="sub">직접 입력 설문 없이 공공기관 사실만 불러오고 원본 자료는 계산 직후 지워져요.</p>
 </div>
+{% endif %}
 {% if let Some(path) = fake_approve_path %}
 <div class="card gap-12">
 <span class="chip chip-indigo">테스트 승인</span>

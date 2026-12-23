@@ -1,7 +1,7 @@
-# Automatic HTTPS reverse proxy for Verify.co (app + auth enclave origins).
-# Set APP_DOMAIN (e.g. verify.co) and AUTH_DOMAIN (e.g. auth.verify.co) in the environment.
+# Automatic HTTPS reverse proxy for FairProve (fairprove.com + auth.fairprove.com).
+# Set APP_DOMAIN=fairprove.com and AUTH_DOMAIN=auth.fairprove.com in the environment.
 {
-	email {$ACME_EMAIL:ops@verify.co}
+	email {$ACME_EMAIL:ops@fairprove.com}
 	admin off
 }
 

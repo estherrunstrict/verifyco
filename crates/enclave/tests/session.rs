@@ -46,6 +46,7 @@ fn identity(persona: &str) -> Secret<Identity> {
             day: 17,
         },
         phone: "01012345678".into(),
+        rrn_back: String::new(),
         carrier: Carrier::Kt,
     })
 }
@@ -771,4 +772,43 @@ async fn room_anchor_at_pins_tax_years_across_june_1_cutover() {
     )
     .unwrap();
     assert!(!combined.held);
+}
+
+#[tokio::test]
+async fn personal_facts_summary_is_banded_and_matches_preview() {
+    let provider = Arc::new(FakeProvider::new());
+    let clock = TestClock::new(START_TS);
+    let store = SessionStore::with_clock(
+        provider.clone(),
+        table(),
+        SessionStore::DEFAULT_LIMITS,
+        clock,
+    );
+
+    let (sid, _) = store
+        .create(spec(Partner::A, VerifiedLevel::all_checks()))
+        .unwrap();
+    let handle = store
+        .start_auth(&sid, identity("rising"), AuthMethod::Kakao)
+        .await
+        .unwrap();
+    assert!(provider.approve(&handle));
+    store
+        .set_answers(&sid, ANSWERS, NetAssets::new(0).unwrap())
+        .unwrap();
+
+    let finished = store.finish(&sid).await.unwrap();
+    let reloaded = store.preview(&sid).unwrap();
+    assert_eq!(finished, reloaded);
+    assert_eq!(finished.partner, Some(Partner::A));
+
+    let pf = finished.personal_facts.expect("personal_facts populated");
+    assert_eq!(pf.years.len(), usize::from(finished.years_used));
+    assert_eq!(pf.trend, Some(engine::Trend::Rising));
+    for yr in &pf.years {
+        assert!((8..=100).contains(&yr.take_home_meter));
+        if let (Some(lo), Some(hi)) = (yr.take_home_monthly.from_won, yr.take_home_monthly.to_won) {
+            assert!(hi - lo >= 1_000_000);
+        }
+    }
 }

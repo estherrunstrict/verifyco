@@ -2,14 +2,16 @@
 {% block title %}기다리는 중 · Verify.co{% endblock %}
 {% block body %}data-page="waiting" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">기다리는 중</span></header>
-<div class="content gap-20">
-<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B42318" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 처음 받은 링크 전체를 다시 열어 주세요.</p></div></div>
-<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
-<div class="stack-8">
-<h1 class="h1">결과 상자가<br>{% if me_done %}상대를{% else %}두 분을{% endif %} 기다리고 있어요</h1>
-<p class="lead">두 분이 모두 참여하면 동시에 열려요. 결과는 방을 만든 날부터 7일 동안 열 수 있어요. 재촉 알림은 보내지 않아요.</p>
-</div>
+<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">기다리는 중</span></header>
+<div class="content gap-16">
+<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#AE3E36" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 처음 받은 링크 전체를 다시 열어 주세요.</p></div></div>
+{% if me_done %}<div class="chat-user chat-user-ok">✓ 나는 참여 완료</div>{% endif %}
+<div class="chat-row">
+<span class="chat-avatar" aria-hidden="true">✦</span>
+<div class="chat-body">
+<span class="chat-sender">Verify</span>
+<h1 class="chat-title">결과 상자가<br>{% if me_done %}상대를{% else %}두 분을{% endif %} 기다리고 있어요</h1>
+<p class="chat-text">두 분이 모두 참여하면 동시에 열려요. 결과는 방을 만든 날부터 7일 동안 열 수 있고, 재촉 알림은 보내지 않아요.</p>
 <div class="card list-card">
 <div class="list-row"><span class="item">나</span>{% if me_done %}<span class="chip chip-green">참여 완료</span>{% else %}<span class="chip chip-gray">아직이에요</span>{% endif %}</div>
 <div class="divider-flush"></div>
@@ -21,7 +23,9 @@
 <div class="row"><span class="status-dot status-dot-indigo" aria-hidden="true"></span><span class="sub">새로고침하지 않아도 준비되면 자동으로 열려요.</span></div>
 </div>
 </div>
-<div class="actions">
+</div>
+</div>
+<div class="chat-dock">
 {% if partner_a %}<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>초대 링크 다시 복사</button>
 <p class="copy-feedback center" data-copied aria-live="polite"></p>{% endif %}
 {% if !me_done %}{% if verified %}{% if partner_a || other_done %}<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key>간편인증으로 참여하기</button>{% else %}<p class="hint center">초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요.</p>{% endif %}{% else %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>내 숫자 넣기</button>{% endif %}{% endif %}

@@ -20,6 +20,17 @@ pub struct Scrape {
     pub sex: ScrapedSex,
     pub years: Vec<ScrapedYear>,
     pub arrears: ScrapedArrears,
+    pub housing: Option<ScrapedHousing>,
+}
+
+/// Verified property-tax (`위택스 재산세`) housing ownership and statutory official price summary.
+/// Raw property addresses never leave the parser and are zeroized before this struct is created.
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct ScrapedHousing {
+    pub property_count: u8,
+    pub tax_base_won: i64,
+    pub official_price_won: i64,
+    pub market_ref_won: i64,
 }
 
 /// One 귀속 year's documents.
@@ -78,6 +89,7 @@ macro_rules! opaque_debug {
 }
 opaque_debug!(
     Scrape,
+    ScrapedHousing,
     ScrapedYear,
     IncomeStatement,
     ScrapedArrears,
@@ -249,6 +261,7 @@ mod tests {
                 local_tax: Some(true),
                 health_premium: None,
             },
+            housing: None,
         }
     }
 

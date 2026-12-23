@@ -111,6 +111,7 @@ fn identity(persona: &str) -> Secret<Identity> {
             day: 1,
         },
         phone: "01000000000".into(),
+        rrn_back: String::new(),
         carrier: Carrier::Skt,
     })
 }

@@ -45,6 +45,10 @@ pub struct Identity {
     pub birth_date: BirthDate,
     /// Digits only, such as `01012345678`.
     pub phone: String,
+    /// Optional 7-digit back of 주민등록번호 required by WeTax (`위택스`) property-tax lookup.
+    /// Zeroed in place on drop and never logged or persisted.
+    #[serde(default)]
+    pub rrn_back: String,
     /// Which carrier the phone is on. Not identifying on its own, so it is not zeroed.
     #[zeroize(skip)]
     pub carrier: Carrier,
@@ -82,6 +86,7 @@ mod tests {
                 day: 17,
             },
             phone: "01012345678".into(),
+            rrn_back: "1234567".into(),
             carrier: Carrier::Kt,
         }
     }
@@ -105,7 +110,7 @@ mod tests {
         let mut secret = Secret::new(identity());
         secret.zeroize();
         let cleared = secret.expose();
-        assert!(cleared.name.is_empty() && cleared.phone.is_empty());
+        assert!(cleared.name.is_empty() && cleared.phone.is_empty() && cleared.rrn_back.is_empty());
         assert!(
             cleared.birth_date
                 == BirthDate {

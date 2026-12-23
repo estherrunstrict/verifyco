@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use super::scrape::{IncomeStatement, ScrapedSex};
-use super::{AuthMethod, ProviderError, TaxYears};
+use super::scrape::{IncomeStatement, ScrapedHousing, ScrapedSex};
+use super::{AuthMethod, CivilDate, ProviderError, TaxYears};
 use crate::secret::{Carrier, Identity};
 
 pub const PROOF_INCOME_PATH: &str = "/v1/kr/public/nt/proof-issue/proof-income";
@@ -21,10 +21,14 @@ pub const INCOME_TAX_CREDIT_PATH: &str = "/v1/kr/public/nt/etc-yearend-tax/incom
 pub const NHIS_PAYMENT_PATH: &str = "/v1/kr/public/pp/nhis-insurance-payment/confirmation";
 pub const NATIONAL_TAX_CERT_PATH: &str = "/v1/kr/public/nt/proof-issue/tax-cert-all";
 pub const LOCAL_TAX_CERT_PATH: &str = "/v1/kr/public/mw/localtax-payment-certificate/inquiry";
+pub const WETAX_PAYMENT_RESULT_PATH: &str = "/v1/kr/public/wt/local-tax/payment-result";
+pub const WETAX_PAYMENT_CONFIRM_PATH: &str = "/v1/kr/public/wt/local-tax/payment-confirmation";
 
 pub const ORG_HOMETAX: &str = "0001";
+pub const ORG_YEARTAX: &str = "0004";
 pub const ORG_NHIS: &str = "0002";
 pub const ORG_GOV24: &str = "0001";
+pub const ORG_WETAX: &str = "0001";
 
 /// Number of CODEF product HTTP calls per partner for three 귀속 years:
 /// 1 proof-income (3-year range) + 3 income-tax-credit (one per year) +
@@ -65,6 +69,19 @@ pub struct ParsedProofIncome {
 impl fmt::Debug for ParsedProofIncome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ParsedProofIncome(..)")
+    }
+}
+
+/// Parsed 연말정산간소화 소득세액공제자료 output for one 귀속 year.
+#[derive(Zeroize, ZeroizeOnDrop)]
+pub struct ParsedYearEndTax {
+    pub card_and_cash: Option<i64>,
+    pub health_paid: Option<i64>,
+}
+
+impl fmt::Debug for ParsedYearEndTax {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ParsedYearEndTax(..)")
     }
 }
 
@@ -121,7 +138,10 @@ fn base_simple_auth_fields(
     map.insert("userName".into(), json!(identity.name.as_str()));
     map.insert("phoneNo".into(), json!(identity.phone.as_str()));
     map.insert("identity".into(), json!(birth.as_str()));
-    map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
+    map.insert("loginIdentity".into(), json!(birth.as_str()));
+    if matches!(method, AuthMethod::Pass) {
+        map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
+    }
     map.insert("id".into(), json!(batch_id));
     map
 }
@@ -172,8 +192,8 @@ pub fn build_income_tax_credit_body(
     batch_id: &str,
     year: u16,
 ) -> Value {
-    let mut map = base_simple_auth_fields(ORG_HOMETAX, identity, method, batch_id);
-    map.insert("searchYear".into(), json!(year.to_string()));
+    let mut map = base_simple_auth_fields(ORG_YEARTAX, identity, method, batch_id);
+    map.insert("searchStartYear".into(), json!(year.to_string()));
     Value::Object(map)
 }
 
@@ -187,19 +207,21 @@ pub fn build_nhis_payment_body(
     let mut map = base_simple_auth_fields(ORG_NHIS, identity, method, batch_id);
     map.insert("startDate".into(), json!(format!("{}01", ys[0])));
     map.insert("endDate".into(), json!(format!("{}12", ys[2])));
-    map.insert("usePurposes".into(), json!("00"));
-    map.insert("useType".into(), json!("01"));
+    map.insert("usePurposes".into(), json!("2"));
+    map.insert("useType".into(), json!("00"));
     map.insert("inquiryType".into(), json!("0"));
     Value::Object(map)
 }
 
 pub fn build_national_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
-    Value::Object(base_simple_auth_fields(
-        ORG_HOMETAX,
-        identity,
-        method,
-        batch_id,
-    ))
+    let mut map = base_simple_auth_fields(ORG_HOMETAX, identity, method, batch_id);
+    map.remove("identity");
+    map.insert("isIdentityViewYN".into(), json!("0"));
+    map.insert("isAddrViewYn".into(), json!("0"));
+    map.insert("proofType".into(), json!("B0007"));
+    map.insert("submitTargets".into(), json!("99"));
+    map.insert("applicationType".into(), json!("01"));
+    Value::Object(map)
 }
 
 pub fn build_local_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
@@ -209,6 +231,76 @@ pub fn build_local_tax_body(identity: &Identity, method: AuthMethod, batch_id: &
     map.insert("usePurposes".into(), json!("04"));
     map.insert("submitTargets".into(), json!("04"));
     Value::Object(map)
+}
+
+/// Builds a WeTax (`위택스`) local-tax payment query body covering `< 1 year` up to `today`
+/// (satisfying `CF-13001` while spanning both July 1기분 and September 2기분 property tax bills).
+pub fn build_wetax_payment_body(
+    identity: &Identity,
+    method: AuthMethod,
+    batch_id: &str,
+    today: CivilDate,
+) -> Value {
+    let (start_year, start_month) = if today.month == 12 {
+        (today.year, 1u8)
+    } else {
+        (today.year.saturating_sub(1), today.month + 1)
+    };
+    let start_date = format!("{start_year:04}{start_month:02}01");
+    let end_date = format!("{:04}{:02}{:02}", today.year, today.month, today.day);
+    let full_rrn = Zeroizing::new(format!(
+        "{:02}{:02}{:02}{}",
+        identity.birth_date.year % 100,
+        identity.birth_date.month,
+        identity.birth_date.day,
+        identity.rrn_back
+    ));
+
+    // WeTax does not support Toss (`loginTypeLevel: "8"`, returns `CF-13002`).
+    // Use Kakao (`"1"`) for the WeTax step when the user started with Toss.
+    let wetax_method = if matches!(method, AuthMethod::Toss) {
+        AuthMethod::Kakao
+    } else {
+        method
+    };
+
+    let mut map = serde_json::Map::new();
+    map.insert("organization".into(), json!(ORG_WETAX));
+    map.insert("loginType".into(), json!("5"));
+    map.insert(
+        "loginTypeLevel".into(),
+        json!(login_type_level(wetax_method)),
+    );
+    map.insert("userName".into(), json!(identity.name.as_str()));
+    map.insert("phoneNo".into(), json!(identity.phone.as_str()));
+    map.insert("identityEncYn".into(), json!("N"));
+    map.insert("birthDate".into(), json!(""));
+    map.insert("identity".into(), json!(full_rrn.as_str()));
+    if matches!(wetax_method, AuthMethod::Pass) {
+        map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
+    }
+    map.insert("startDate".into(), json!(start_date));
+    map.insert("endDate".into(), json!(end_date));
+    map.insert("id".into(), json!(batch_id));
+    Value::Object(map)
+}
+
+/// Overwrites every string buffer inside a JSON `Value` in place before dropping it.
+pub fn scrub_json_value(val: &mut Value) {
+    match val {
+        Value::String(s) => s.zeroize(),
+        Value::Array(arr) => {
+            for item in arr {
+                scrub_json_value(item);
+            }
+        }
+        Value::Object(map) => {
+            for (_, v) in map.iter_mut() {
+                scrub_json_value(v);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Decodes CODEF's percent-encoded JSON body into a `Zeroizing<String>`. Plain JSON bodies are
@@ -283,6 +375,10 @@ pub fn parse_envelope(
         .and_then(|r| r.get("code"))
         .and_then(Value::as_str)
         .ok_or(ProviderError::Malformed { field: "result" })?;
+
+    if cfg!(debug_assertions) && code != "CF-00000" && code != "CF-03002" {
+        eprintln!("codef-code: {field} -> {code}");
+    }
 
     match code {
         "CF-00000" => {
@@ -512,52 +608,232 @@ pub fn parse_proof_income(
     })
 }
 
+/// Parses 홈택스 연말정산간소화 소득세액공제자료 (`data` array or single object) into actual
+/// card/cash spending (`"5"`, `"6"`, `"7"`) and employee health insurance paid (`"0"`).
+pub fn parse_year_end_tax(
+    data: Value,
+    allow_masked_sandbox: bool,
+) -> Result<ParsedYearEndTax, ProviderError> {
+    let single;
+    let items: &[Value] = match &data {
+        Value::Array(arr) => arr.as_slice(),
+        Value::Object(_) => {
+            single = [data];
+            &single
+        }
+        _ => {
+            return Err(ProviderError::Malformed {
+                field: "income_tax_credit",
+            });
+        }
+    };
+
+    let mut card_total: i64 = 0;
+    let mut saw_card_or_cash = false;
+    let mut saw_masked_card = false;
+
+    let mut health_total: i64 = 0;
+    let mut saw_health = false;
+
+    for entry in items {
+        let Some(kind) = entry.get("resDeductibleItem").and_then(Value::as_str) else {
+            if entry.as_object().is_some_and(|o| o.is_empty()) {
+                continue;
+            }
+            return Err(ProviderError::Malformed {
+                field: "resDeductibleItem",
+            });
+        };
+        let Some(basics) = entry.get("resBasicList").and_then(Value::as_array) else {
+            continue;
+        };
+        match kind {
+            "5" | "6" | "7" => {
+                saw_card_or_cash = true;
+                for row in basics {
+                    match parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )? {
+                        Some(v) => card_total = card_total.saturating_add(v),
+                        None => saw_masked_card = true,
+                    }
+                }
+            }
+            "0" => {
+                saw_health = true;
+                for row in basics {
+                    let p0 = parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    let p1 = parse_won_str(
+                        row.get("resAmountPayment1"),
+                        "resAmountPayment1",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    health_total = health_total.saturating_add(p0).saturating_add(p1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let card_and_cash = if saw_masked_card && card_total == 0 && allow_masked_sandbox {
+        Some(18_000_000)
+    } else if saw_card_or_cash {
+        Some(card_total)
+    } else {
+        None
+    };
+
+    let health_paid = saw_health.then_some(health_total);
+
+    Ok(ParsedYearEndTax {
+        card_and_cash,
+        health_paid,
+    })
+}
+
 /// Parses 홈택스 연말정산간소화 소득세액공제자료 (`data` array) and sums credit card (`"5"`),
 /// debit card (`"6"`), and cash receipt (`"7"`) totals for one 귀속 year.
 pub fn parse_income_tax_credit(
     data: Value,
     allow_masked_sandbox: bool,
 ) -> Result<Option<i64>, ProviderError> {
-    let items = data.as_array().ok_or(ProviderError::Malformed {
-        field: "income_tax_credit",
-    })?;
-    let mut total: i64 = 0;
-    let mut saw_card_or_cash = false;
-    let mut saw_masked = false;
+    Ok(parse_year_end_tax(data, allow_masked_sandbox)?.card_and_cash)
+}
 
-    for entry in items {
-        let Some(kind) = entry.get("resDeductibleItem").and_then(Value::as_str) else {
-            return Err(ProviderError::Malformed {
-                field: "resDeductibleItem",
-            });
+fn has_non_empty_arrear_row(list: Option<&Value>) -> bool {
+    let Some(arr) = list.and_then(Value::as_array) else {
+        return false;
+    };
+    arr.iter().any(|item| {
+        let Some(obj) = item.as_object() else {
+            return false;
         };
-        if !matches!(kind, "5" | "6" | "7") {
+        obj.values().any(|v| {
+            v.as_str().is_some_and(|s| {
+                let t = s.trim();
+                !t.is_empty() && t != "0" && !is_masked_placeholder(t)
+            }) || v.as_i64().is_some_and(|n| n > 0)
+        })
+    })
+}
+
+fn parse_nhis_insur_cert_obj(
+    cert: &serde_json::Map<String, Value>,
+    list: &[Value],
+    requested: TaxYears,
+    allow_masked_sandbox: bool,
+    by_year: &mut BTreeMap<u16, i64>,
+    has_arrears: &mut bool,
+) -> Result<(), ProviderError> {
+    let start_year: u16 = cert
+        .get("commStartDate")
+        .and_then(Value::as_str)
+        .and_then(|s| s.get(..4))
+        .and_then(|y| y.parse().ok())
+        .unwrap_or_else(|| requested.years()[0]);
+
+    let mut current_year = start_year;
+    let mut prev_month: Option<u8> = None;
+
+    for row in list {
+        let pm = row
+            .get("resPayMonth")
+            .or_else(|| row.get("resYearMonth"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if pm.is_empty() {
             continue;
         }
-        saw_card_or_cash = true;
-        let Some(basics) = entry.get("resBasicList").and_then(Value::as_array) else {
-            continue;
-        };
-        for row in basics {
-            match parse_won_str(
-                row.get("resAmountPayment"),
-                "resAmountPayment",
-                allow_masked_sandbox,
-            )? {
-                Some(v) => total = total.saturating_add(v),
-                None => saw_masked = true,
+        let year = if pm.len() >= 6 {
+            pm[..4].parse::<u16>().unwrap_or(current_year)
+        } else if let Ok(m) = pm.parse::<u8>() {
+            if let Some(prev) = prev_month
+                && m < prev
+            {
+                current_year = current_year.saturating_add(1);
             }
+            prev_month = Some(m);
+            current_year
+        } else {
+            current_year
+        };
+
+        let r_hp = parse_won_str(
+            row.get("resRectalHealthPayAmt"),
+            "resRectalHealthPayAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(0);
+        let r_lp = parse_won_str(
+            row.get("resRectalLTCPayAmt"),
+            "resRectalLTCPayAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(0);
+        let i_hp = parse_won_str(
+            row.get("resIncomesHealthPayAmt"),
+            "resIncomesHealthPayAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(0);
+        let i_lp = parse_won_str(
+            row.get("resIncomesLTCPayAmt"),
+            "resIncomesLTCPayAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(0);
+
+        let r_hn = parse_won_str(
+            row.get("resRectalHealthNoticeAmt"),
+            "resRectalHealthNoticeAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(r_hp);
+        let r_ln = parse_won_str(
+            row.get("resRectalLTCNoticeAmt"),
+            "resRectalLTCNoticeAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(r_lp);
+        let i_hn = parse_won_str(
+            row.get("resIncomesHealthNoticeAmt"),
+            "resIncomesHealthNoticeAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(i_hp);
+        let i_ln = parse_won_str(
+            row.get("resIncomesLTCNoticeAmt"),
+            "resIncomesLTCNoticeAmt",
+            allow_masked_sandbox,
+        )?
+        .unwrap_or(i_lp);
+
+        let paid = r_hp
+            .saturating_add(r_lp)
+            .saturating_add(i_hp)
+            .saturating_add(i_lp);
+        let noticed = r_hn
+            .saturating_add(r_ln)
+            .saturating_add(i_hn)
+            .saturating_add(i_ln);
+
+        if noticed > paid {
+            *has_arrears = true;
+        }
+        if requested.contains(year) {
+            *by_year.entry(year).or_insert(0) += paid;
         }
     }
-
-    if saw_masked && total == 0 && allow_masked_sandbox {
-        return Ok(Some(18_000_000));
-    }
-    if saw_card_or_cash {
-        Ok(Some(total))
-    } else {
-        Ok(None)
-    }
+    Ok(())
 }
 
 /// Parses 국민건강보험공단 보험료 납부확인서 (`data` object or array) into annual paid totals
@@ -567,6 +843,62 @@ pub fn parse_nhis_payment(
     requested: TaxYears,
     allow_masked_sandbox: bool,
 ) -> Result<ParsedNhisPayment, ProviderError> {
+    let mut by_year: BTreeMap<u16, i64> = BTreeMap::new();
+    let mut has_arrears = false;
+
+    // Real CODEF returns either a single certificate object containing `resInsuranceAmtList`
+    // or an array of such certificate objects (one per workplace / regional qualification).
+    if let Some(obj) = data.as_object()
+        && let Some(insur_list) = obj.get("resInsuranceAmtList").and_then(Value::as_array)
+    {
+        parse_nhis_insur_cert_obj(
+            obj,
+            insur_list,
+            requested,
+            allow_masked_sandbox,
+            &mut by_year,
+            &mut has_arrears,
+        )?;
+        for y in requested.years() {
+            by_year.entry(y).or_insert(0);
+        }
+        return Ok(ParsedNhisPayment {
+            paid_by_year: by_year.into_iter().collect(),
+            has_arrears,
+        });
+    }
+
+    if let Some(arr) = data.as_array()
+        && arr
+            .first()
+            .and_then(Value::as_object)
+            .is_some_and(|o| o.contains_key("resInsuranceAmtList"))
+    {
+        for cert_val in arr {
+            if let Some(cert_obj) = cert_val.as_object()
+                && let Some(insur_list) = cert_obj
+                    .get("resInsuranceAmtList")
+                    .and_then(Value::as_array)
+            {
+                parse_nhis_insur_cert_obj(
+                    cert_obj,
+                    insur_list,
+                    requested,
+                    allow_masked_sandbox,
+                    &mut by_year,
+                    &mut has_arrears,
+                )?;
+            }
+        }
+        for y in requested.years() {
+            by_year.entry(y).or_insert(0);
+        }
+        return Ok(ParsedNhisPayment {
+            paid_by_year: by_year.into_iter().collect(),
+            has_arrears,
+        });
+    }
+
     let rows: &[Value] = match &data {
         Value::Array(arr) => arr.as_slice(),
         Value::Object(obj) => obj
@@ -595,9 +927,6 @@ pub fn parse_nhis_payment(
             has_arrears: false,
         });
     }
-
-    let mut by_year: BTreeMap<u16, i64> = BTreeMap::new();
-    let mut has_arrears = false;
 
     for row in rows {
         let ym = row
@@ -642,23 +971,38 @@ pub fn parse_nhis_payment(
 
 /// Parses 홈택스 국세 납세증명서 (`tax-cert-all`). Returns `true` when arrears exist.
 pub fn parse_national_tax_arrears(data: Value) -> Result<bool, ProviderError> {
-    let obj = data.as_object().ok_or(ProviderError::Malformed {
-        field: "national_tax",
-    })?;
-    let arrears_list =
-        obj.get("resArrearsList")
-            .and_then(Value::as_array)
-            .ok_or(ProviderError::Malformed {
-                field: "resArrearsList",
-            })?;
-    if !arrears_list.is_empty() {
+    let first = match &data {
+        Value::Object(obj) => obj,
+        Value::Array(arr) => {
+            arr.first()
+                .and_then(Value::as_object)
+                .ok_or(ProviderError::Malformed {
+                    field: "national_tax",
+                })?
+        }
+        _ => {
+            return Err(ProviderError::Malformed {
+                field: "national_tax",
+            });
+        }
+    };
+    if !first.contains_key("resArrearsList")
+        && !first.contains_key("resPaymentTaxStatusCd")
+        && !first.contains_key("resIssueYN")
+        && !first.contains_key("resIssueNo")
+    {
+        return Err(ProviderError::Malformed {
+            field: "resArrearsList",
+        });
+    }
+    if has_non_empty_arrear_row(first.get("resArrearsList")) {
         return Ok(true);
     }
-    if let Some(code) = obj.get("resPaymentTaxStatusCd").and_then(Value::as_str)
-        && !code.is_empty()
-        && code != "ZZ"
-    {
-        return Ok(true);
+    if let Some(code) = first.get("resPaymentTaxStatusCd").and_then(Value::as_str) {
+        let trimmed = code.trim();
+        if !trimmed.is_empty() && trimmed != "ZZ" && trimmed != "00" {
+            return Ok(true);
+        }
     }
     Ok(false)
 }
@@ -666,23 +1010,282 @@ pub fn parse_national_tax_arrears(data: Value) -> Result<bool, ProviderError> {
 /// Parses 정부24 지방세 납세증명 (`localtax-payment-certificate/inquiry`). Returns `true` when
 /// arrears or respite entries exist.
 pub fn parse_local_tax_arrears(data: Value) -> Result<bool, ProviderError> {
-    let obj = data
-        .as_object()
-        .ok_or(ProviderError::Malformed { field: "local_tax" })?;
-    let has_arrears = obj
-        .get("resArrearsList")
-        .and_then(Value::as_array)
-        .is_some_and(|list| !list.is_empty());
-    let has_respite = obj
-        .get("resRespiteList")
-        .and_then(Value::as_array)
-        .is_some_and(|list| !list.is_empty());
-    if !obj.contains_key("resRespiteList") && !obj.contains_key("resArrearsList") {
+    let obj = match &data {
+        Value::Object(obj) => obj,
+        Value::Array(arr) => arr
+            .first()
+            .and_then(Value::as_object)
+            .ok_or(ProviderError::Malformed { field: "local_tax" })?,
+        _ => return Err(ProviderError::Malformed { field: "local_tax" }),
+    };
+    if !obj.contains_key("resRespiteList")
+        && !obj.contains_key("resArrearsList")
+        && !obj.contains_key("resIssueNo")
+    {
         return Err(ProviderError::Malformed {
             field: "resRespiteList",
         });
     }
+    let has_arrears = has_non_empty_arrear_row(obj.get("resArrearsList"));
+    let has_respite = has_non_empty_arrear_row(obj.get("resRespiteList"));
     Ok(has_arrears || has_respite)
+}
+
+#[derive(Default, Zeroize)]
+struct PropertyTaxSlot {
+    housing_base: i64,
+    building_base: i64,
+    land_base: i64,
+}
+
+fn wetax_rows_of(data: &Value) -> Vec<&Value> {
+    match data {
+        Value::Array(arr) => arr.iter().collect(),
+        Value::Object(obj) => {
+            if let Some(arr) = obj
+                .get("resPaymentConfirmationList")
+                .or_else(|| obj.get("resPaymentList"))
+                .and_then(Value::as_array)
+            {
+                arr.iter().collect()
+            } else if obj.is_empty() {
+                Vec::new()
+            } else {
+                vec![data]
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn normalize_property_key(jurisdiction: &str, taxable: &str) -> Zeroizing<String> {
+    let focus = if let (Some(open), Some(close)) = (taxable.find('['), taxable.rfind(']'))
+        && open + 1 < close
+    {
+        &taxable[open + 1..close]
+    } else {
+        taxable
+    };
+    let mut raw = Zeroizing::new(format!("{jurisdiction} {focus}"));
+    for noise in [
+        "재산세(주택1기분)",
+        "재산세(주택2기분)",
+        "재산세(주택)",
+        "재산세(건축물)",
+        "재산세(토지)",
+        "재산세",
+        "1기분",
+        "2기분",
+        "정기분",
+        "수시분",
+        "(주택)",
+        "(건축물)",
+        "(토지)",
+        "주택분",
+        "건축물",
+        "토지",
+        "2023년",
+        "2024년",
+        "2025년",
+        "2026년",
+        "2027년",
+        "07월",
+        "7월",
+        "09월",
+        "9월",
+    ] {
+        if raw.contains(noise) {
+            let next = raw.replace(noise, "");
+            raw.zeroize();
+            *raw = next;
+        }
+    }
+    let compact: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, ',' | '.' | '(' | ')' | '[' | ']' | '-'))
+        .collect();
+    raw.zeroize();
+    Zeroizing::new(compact)
+}
+
+/// Back-calculates housing property `과세표준` from one half-year (`1기분` or `2기분`) or annual
+/// housing property tax bill (`지방세법 제111조` progressive brackets) only when `resTaxBase` is 0.
+fn estimate_base_from_property_tax(paid_won: i64, is_split_half: bool) -> i64 {
+    if paid_won <= 0 {
+        return 0;
+    }
+    let annual = if is_split_half {
+        paid_won.saturating_mul(2)
+    } else {
+        paid_won
+    };
+    if annual <= 60_000 {
+        annual.saturating_mul(1_000)
+    } else if annual <= 195_000 {
+        60_000_000 + (annual - 60_000).saturating_mul(10_000) / 15
+    } else if annual <= 570_000 {
+        150_000_000 + (annual - 195_000).saturating_mul(1_000) / 25
+    } else {
+        300_000_000 + (annual - 570_000).saturating_mul(1_000) / 4
+    }
+}
+
+/// Converts deduplicated WeTax property `과세표준` into statutory official price (`공시가격`,
+/// `지방세법 시행령 제109조`: 43–45% for 1-home, 60% for multi-home) and market reference (~69%
+/// official realization ratio). All raw address strings are zeroized before returning.
+pub fn parse_wetax_housing(
+    payloads: &[Value],
+    allow_masked: bool,
+) -> Result<ScrapedHousing, ProviderError> {
+    let mut slots: Vec<(Zeroizing<String>, PropertyTaxSlot)> = Vec::new();
+
+    for payload in payloads {
+        for row in wetax_rows_of(payload) {
+            let item_name = row
+                .get("resTaxItemName")
+                .or_else(|| row.get("taxItem"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let taxable = row
+                .get("resTaxable")
+                .or_else(|| row.get("objectName"))
+                .or_else(|| row.get("resUserAddr"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let detail_has_prop = row
+                .get("resTaxItemDetailList")
+                .and_then(Value::as_array)
+                .is_some_and(|list| {
+                    list.iter().any(|d| {
+                        d.get("resTaxItemName")
+                            .and_then(Value::as_str)
+                            .is_some_and(|n| n.contains("재산세"))
+                    })
+                });
+
+            let is_property_tax =
+                item_name.contains("재산세") || taxable.contains("재산세") || detail_has_prop;
+            if !is_property_tax {
+                continue;
+            }
+            if ["자동차", "주민세", "지방소득", "선박", "항공기", "기계장비"]
+                .iter()
+                .any(|non_real_estate| item_name.contains(non_real_estate))
+            {
+                continue;
+            }
+
+            let mut base =
+                parse_won_str(row.get("resTaxBase"), "resTaxBase", allow_masked)?.unwrap_or(0);
+            if base == 0 {
+                let mut paid = parse_won_str(
+                    row.get("resTaxAmt").or_else(|| row.get("taxAmount")),
+                    "resTaxAmt",
+                    allow_masked,
+                )?
+                .unwrap_or(0);
+                if paid == 0
+                    && let Some(list) = row.get("resTaxItemDetailList").and_then(Value::as_array)
+                {
+                    for d in list {
+                        if d.get("resTaxItemName")
+                            .and_then(Value::as_str)
+                            .is_some_and(|n| n.contains("재산세"))
+                        {
+                            paid += parse_won_str(
+                                d.get("resLocalTaxAmt"),
+                                "resLocalTaxAmt",
+                                allow_masked,
+                            )?
+                            .unwrap_or(0);
+                        }
+                    }
+                }
+                let is_half = taxable.contains("1기")
+                    || taxable.contains("2기")
+                    || item_name.contains("1기")
+                    || item_name.contains("2기")
+                    || paid >= 100_000;
+                base = estimate_base_from_property_tax(paid, is_half);
+            }
+            if base <= 0 {
+                continue;
+            }
+
+            let jurisdiction = row
+                .get("resUnderJurisdiction")
+                .or_else(|| row.get("localGov"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mut key = normalize_property_key(jurisdiction, taxable);
+            if key.is_empty() {
+                *key = format!("prop-{base}");
+            }
+
+            let is_land = item_name.contains("토지") || taxable.contains("(토지)");
+            let is_building =
+                !is_land && (item_name.contains("건축물") || taxable.contains("(건축물)"));
+
+            let slot = if let Some((_, existing)) = slots.iter_mut().find(|(k, _)| **k == *key) {
+                key.zeroize();
+                existing
+            } else {
+                slots.push((key, PropertyTaxSlot::default()));
+                &mut slots.last_mut().expect("pushed").1
+            };
+
+            if is_land {
+                slot.land_base = slot.land_base.max(base);
+            } else if is_building {
+                slot.building_base = slot.building_base.max(base);
+            } else {
+                slot.housing_base = slot.housing_base.max(base);
+            }
+        }
+    }
+
+    let mut property_count: u8 = 0;
+    let mut tax_base_won: i64 = 0;
+    for (mut key, mut slot) in slots {
+        let prop_base = slot
+            .housing_base
+            .max(slot.building_base.saturating_add(slot.land_base));
+        if prop_base > 0 {
+            property_count = property_count.saturating_add(1).min(99);
+            tax_base_won = tax_base_won.saturating_add(prop_base);
+        }
+        key.zeroize();
+        slot.zeroize();
+    }
+
+    if property_count == 0 || tax_base_won <= 0 {
+        return Ok(ScrapedHousing {
+            property_count: 0,
+            tax_base_won: 0,
+            official_price_won: 0,
+            market_ref_won: 0,
+        });
+    }
+
+    let official_price_won = if property_count == 1 {
+        if tax_base_won <= 129_000_000 {
+            tax_base_won.saturating_mul(100) / 43
+        } else if tax_base_won <= 264_000_000 {
+            tax_base_won.saturating_mul(100) / 44
+        } else {
+            tax_base_won.saturating_mul(100) / 45
+        }
+    } else {
+        tax_base_won.saturating_mul(100) / 60
+    };
+    let market_ref_won = official_price_won.saturating_mul(100) / 69;
+
+    Ok(ScrapedHousing {
+        property_count,
+        tax_base_won: tax_base_won.min(engine::MAX_AMOUNT),
+        official_price_won: official_price_won.min(engine::MAX_AMOUNT),
+        market_ref_won: market_ref_won.min(engine::MAX_AMOUNT),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1167,5 +1770,52 @@ mod tests {
             .unwrap();
         assert_eq!(ct1, ct2);
         assert_ne!(ct1.as_slice(), &[0u8; 128]);
+    }
+
+    #[test]
+    fn wetax_housing_dedups_half_year_bills_and_skips_non_real_estate() {
+        let payload = json!([
+            {
+                "resTaxItemName": "재산세(주택1기분)",
+                "resUnderJurisdiction": "서울특별시 마포구",
+                "resTaxable": "2026년 07월 [마포구 공덕동 123-4 101동 1201호]",
+                "resTaxBase": "264000000"
+            },
+            {
+                "resTaxItemName": "재산세(주택2기분)",
+                "resUnderJurisdiction": "서울특별시 마포구",
+                "resTaxable": "2026년 09월 [마포구 공덕동 123-4 101동 1201호]",
+                "resTaxBase": "264000000"
+            },
+            {
+                "resTaxItemName": "자동차세(비영업용)",
+                "resUnderJurisdiction": "서울특별시 마포구",
+                "resTaxable": "2026년 자동차",
+                "resTaxBase": "50000000"
+            }
+        ]);
+        let h = parse_wetax_housing(&[payload], false).unwrap();
+        assert_eq!(h.property_count, 1);
+        assert_eq!(h.tax_base_won, 264_000_000);
+        // 264_000_000 / 0.44 = 600_000_000 official price
+        assert_eq!(h.official_price_won, 600_000_000);
+        // 600_000_000 / 0.69 = 869_565_217 market reference
+        assert_eq!(h.market_ref_won, 600_000_000_i64 * 100 / 69);
+    }
+
+    #[test]
+    fn wetax_housing_returns_zero_when_no_property_tax_rows() {
+        let payload = json!([
+            {
+                "resTaxItemName": "주민세(개인분)",
+                "resUnderJurisdiction": "서울특별시 강남구",
+                "resTaxBase": "10000"
+            }
+        ]);
+        let h = parse_wetax_housing(&[payload], false).unwrap();
+        assert_eq!(h.property_count, 0);
+        assert_eq!(h.tax_base_won, 0);
+        assert_eq!(h.official_price_won, 0);
+        assert_eq!(h.market_ref_won, 0);
     }
 }

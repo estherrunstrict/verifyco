@@ -43,6 +43,7 @@ fn person(name: &str) -> Identity {
             day: 9,
         },
         phone: "01000000000".into(),
+        rrn_back: String::new(),
         carrier: Carrier::LgUplus,
     }
 }
@@ -371,7 +372,7 @@ async fn spawn_mock_codef(state: Arc<MockCodefState>) -> String {
                         }
                     }
                     "/v1/kr/public/nt/etc-yearend-tax/income-tax-credit" => {
-                        let fix = match req.get("searchYear").and_then(Value::as_str) {
+                        let fix = match req.get("searchStartYear").and_then(Value::as_str) {
                             Some("2023") => FIX_CREDIT_2023,
                             Some("2024") => FIX_CREDIT_2024,
                             _ => FIX_CREDIT_2025,
@@ -578,6 +579,7 @@ async fn codef_live_sandbox_smoke() {
             day: 1,
         },
         phone: "01012345678".into(),
+        rrn_back: String::new(),
         carrier: Carrier::Skt,
     });
     let pending = provider.start(&sample, AuthMethod::Kakao).await.unwrap();

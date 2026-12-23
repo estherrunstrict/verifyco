@@ -256,12 +256,21 @@ fn main() -> ExitCode {
         ProviderKind::CodefSandbox | ProviderKind::Codef => {
             let forced_env =
                 matches!(args.provider, ProviderKind::CodefSandbox).then_some(CodefEnv::Sandbox);
+            let one_shot = matches!(args.provider, ProviderKind::Codef)
+                && std::env::var("CODEF_FULL_DOCS").as_deref() != Ok("1");
+            let skip_tax_cert = one_shot
+                && (std::env::var("CODEF_SKIP_TAX_CERT").as_deref() == Ok("1")
+                    || std::env::var("VERIFIED_CHECKS")
+                        .ok()
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("none")));
             let cfg = match CodefConfig::from_env(
                 |name| std::env::var(name).ok(),
                 forced_env,
                 args.is_prod,
             ) {
-                Ok(cfg) => cfg,
+                Ok(cfg) => cfg
+                    .with_one_shot_hometax(one_shot)
+                    .with_skip_tax_cert(skip_tax_cert),
                 Err(code) => {
                     eprintln!("verify-enclave: {code}");
                     return ExitCode::from(2);
@@ -295,6 +304,7 @@ fn main() -> ExitCode {
         web_sessions: Arc::new(WebSessions::new()),
         report_ttl_secs: args.report_ttl_secs,
         dev_fake: loaded.dev_fake,
+        codef: codef_provider.clone(),
         app_origin: args.app_origin,
     });
 

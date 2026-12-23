@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use askama::Template;
 use enclave::{
-    Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CombineError, DisclosureChoice,
-    Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken, ProviderError,
-    ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec, SessionStore,
-    TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
+    Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CodefProvider, CombineError,
+    DisclosureChoice, Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken,
+    ProviderError, ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec,
+    SessionStore, TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
 };
-use engine::{NetAssets, PercentileTable};
+use engine::{AllowanceToParents, NetAssets, OtherTransfers, PercentileTable, RentByTransfer};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode, header};
@@ -139,6 +139,7 @@ pub struct EnclaveState {
     pub web_sessions: Arc<WebSessions>,
     pub report_ttl_secs: i64,
     pub dev_fake: Option<Arc<FakeProvider>>,
+    pub codef: Option<Arc<CodefProvider>>,
     pub app_origin: Option<String>,
 }
 
@@ -154,6 +155,7 @@ struct ApprovePage {
     session_id: String,
     approvals_per_person: u8,
     fake_approve_path: Option<String>,
+    fact_only: bool,
 }
 
 #[derive(Template)]
@@ -162,6 +164,7 @@ struct QuestionsPage {
     session_id: String,
     checks_json: String,
     ready: bool,
+    fact_only: bool,
 }
 
 #[derive(Template)]
@@ -220,20 +223,32 @@ struct AuthResponse {
 }
 
 #[derive(Serialize)]
+struct ProgressInfo {
+    step: u8,
+    total: u8,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
 struct StatusResponse {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     return_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<ProgressInfo>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswersRequest {
-    #[serde(flatten)]
-    answers: Answers,
+    allowance_to_parents: AllowanceToParents,
+    rent_by_transfer: RentByTransfer,
+    other_transfers: OtherTransfers,
     net_assets: NetAssets,
+    #[serde(default)]
+    spending_monthly: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -332,20 +347,35 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 return error_reply(StatusCode::NOT_FOUND, "session_not_found");
             };
             return match state.sessions.poll_auth(&sid) {
-                Ok(AuthPoll::Pending) => json_reply(
-                    StatusCode::OK,
-                    &StatusResponse {
-                        state: "pending",
-                        reason: None,
-                        return_url: None,
-                    },
-                ),
+                Ok(AuthPoll::Pending) => {
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    let progress = state
+                        .codef
+                        .as_ref()
+                        .and_then(|c| {
+                            handle
+                                .as_deref()
+                                .and_then(|h| c.progress_for(h))
+                                .or_else(|| c.current_progress())
+                        })
+                        .map(|(step, total, label)| ProgressInfo { step, total, label });
+                    json_reply(
+                        StatusCode::OK,
+                        &StatusResponse {
+                            state: "pending",
+                            reason: None,
+                            return_url: None,
+                            progress,
+                        },
+                    )
+                }
                 Ok(AuthPoll::Approved) => json_reply(
                     StatusCode::OK,
                     &StatusResponse {
                         state: "approved",
                         reason: None,
                         return_url: None,
+                        progress: None,
                     },
                 ),
                 Err(err) => {
@@ -358,6 +388,7 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                             state: "failed",
                             reason: Some(session_error_reason(err)),
                             return_url,
+                            progress: None,
                         },
                     )
                 }
@@ -495,6 +526,12 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             return error_reply(StatusCode::NOT_FOUND, "session_not_found");
         };
         return match action {
+            "confirm" => {
+                if let Some(codef) = state.codef.as_ref() {
+                    codef.confirm_waiting();
+                }
+                json_reply(StatusCode::OK, &serde_json::json!({ "ok": true }))
+            }
             "auth" => {
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
@@ -524,10 +561,17 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
                 drop(body);
-                match state
-                    .sessions
-                    .set_answers(&sid, req.answers, req.net_assets)
-                {
+                let answers = Answers {
+                    allowance_to_parents: req.allowance_to_parents,
+                    rent_by_transfer: req.rent_by_transfer,
+                    other_transfers: req.other_transfers,
+                };
+                match state.sessions.set_answers_with_spending(
+                    &sid,
+                    answers,
+                    req.net_assets,
+                    req.spending_monthly,
+                ) {
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
@@ -664,18 +708,29 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                         .and_then(|m| m.handle.as_deref())
                         .map(|h| format!("/dev/approve/{h}?s={sid_hex}"))
                 });
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
                 render_template(ApprovePage {
                     session_id: sid_hex,
                     approvals_per_person,
                     fake_approve_path,
+                    fact_only,
                 })
             }
         },
         Some("questions") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
                 match state.sessions.poll_auth(&sid) {
-                    Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level, false),
+                    Ok(AuthPoll::Approved) => {
+                        render_questions(sid_hex, &snapshot.level, false, fact_only)
+                    }
                     Ok(AuthPoll::Pending) => redirect(&format!("/s/{sid_hex}/approve")),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
@@ -693,9 +748,19 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                 redirect(&format!("/s/{sid_hex}/notice"))
             }
             SessionPhase::Collecting { approved: true } | SessionPhase::Finishing => {
-                render_questions(sid_hex, &snapshot.level, false)
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
+                render_questions(sid_hex, &snapshot.level, false, fact_only)
             }
-            SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level, true),
+            SessionPhase::ReadyToMint => {
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
+                render_questions(sid_hex, &snapshot.level, true, fact_only)
+            }
         },
         Some("notice") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
@@ -728,6 +793,7 @@ fn render_questions(
     session_id: String,
     level: &VerifiedLevel,
     ready: bool,
+    fact_only: bool,
 ) -> Response<Full<Bytes>> {
     let items: Vec<CheckItem> = CheckKind::ALL
         .into_iter()
@@ -742,6 +808,7 @@ fn render_questions(
         session_id,
         checks_json,
         ready,
+        fact_only,
     })
 }
 
@@ -1146,6 +1213,7 @@ mod tests {
             session_id: sid.clone(),
             approvals_per_person: 3,
             fake_approve_path: Some(format!("/dev/approve/fake-1?s={sid}")),
+            fact_only: false,
         }
         .render()
         .unwrap();
@@ -1157,6 +1225,7 @@ mod tests {
             }])
             .unwrap(),
             ready: false,
+            fact_only: false,
         }
         .render()
         .unwrap();
@@ -1384,6 +1453,7 @@ mod tests {
                 web_sessions: Arc::new(WebSessions::new()),
                 report_ttl_secs: 3600,
                 dev_fake: dev_mode.then_some(fake),
+                codef: None,
                 app_origin,
             });
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1484,6 +1554,7 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: None,
         };
         let now = UnixSeconds::now();
@@ -1516,6 +1587,7 @@ mod tests {
                 day: 17,
             },
             phone: "01012345678".to_owned(),
+            rrn_back: String::new(),
             carrier: Carrier::Kt,
         };
         let handle = state
@@ -1581,6 +1653,7 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: Some("https://verify.co".to_owned()),
         });
         let now = UnixSeconds::now();
@@ -1615,6 +1688,7 @@ mod tests {
                 day: 17,
             },
             phone: "01012345678".to_owned(),
+            rrn_back: String::new(),
             carrier: Carrier::Kt,
         };
         let handle = state
@@ -1723,6 +1797,7 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: Some("https://verify.co".to_owned()),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

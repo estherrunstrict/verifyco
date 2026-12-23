@@ -4,20 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="robots" content="noindex">
 <title>우리 둘이 함께하면 · FairProve</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FairProve">
+<meta property="og:title" content="우리 둘이 함께하면 어떤 미래일까? · FairProve">
+<meta property="og:description" content="서로의 연봉과 잔고는 비공개로 두고, 두 사람의 합산 결과만 함께 확인해요.">
+<meta property="og:image" content="https://fairprove.com/fairprove-hero.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./fairprove-logo.jpg" type="image/jpeg">
 <link rel="preload" href="./PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./room.css">
-
-
+<script src="./static-app.js" defer></script>
 </head>
 <body data-page="start">
 <div class="app">
-<main>
+<main id="fp-app">
+<header class="top"><a href="./" class="brand brand-link">FairProve</a><span class="top-pill" data-top-pill>2인 비공개 방</span></header>
 
-<header class="top"><a href="./" class="brand brand-link">FairProve</a><span class="top-pill">2인 비공개 방</span></header>
-<div class="content gap-18">
+<!-- VIEW 1: START / LEVEL CHOOSER -->
+<div class="content gap-18" data-view="start">
 <section class="service-hero" aria-label="서비스 시작 안내">
 <div class="service-hero-top">
 <span class="chip chip-indigo">숫자는 서로 보이지 않아요</span>
@@ -28,12 +33,11 @@
 <p class="lead lead-15">서로의 연봉과 잔고는 각자의 것으로 두고, 둘이 함께 그릴 그림만 투명하게 정리해 드릴게요.</p>
 </div>
 </section>
-<section class="stack-12" aria-label="참여 단계 선택" data-level-chooser>
+
+<section class="stack-12" aria-label="참여 단계 선택">
 <div class="card card-dark gap-14 level-card">
 <div class="level-head">
-
 <span class="chip chip-navy">추천 · 2인 합산</span>
-
 <span class="level-price tnum">19,900원</span>
 </div>
 <div class="stack-4">
@@ -45,11 +49,10 @@
 <span class="dark-pill">최근 3년 실측 현금흐름</span>
 <span class="dark-pill">클린 체크</span>
 </div>
-
-<p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 28 / 30건</p>
-<button type="button" class="btn btn-accent" data-action="create" data-level="VERIFIED">간편인증 리포트 시작</button>
-
+<p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>동의 및 카카오톡 초대 미리보기 체험 가능</p>
+<button type="button" class="btn btn-accent" data-start-mode="VERIFIED">간편인증 리포트 시작</button>
 </div>
+
 <div class="card gap-14 level-card">
 <div class="level-head">
 <span class="chip chip-gray">직접 입력 · 예상치</span>
@@ -57,30 +60,184 @@
 </div>
 <div class="stack-4">
 <h2 class="h2">무료 계산</h2>
-<p class="sub">각자 숫자를 직접 입력해 합친 자산 위치와 모으는 속도를 먼저 계산해 봐요.</p>
+<p class="sub">각자 숫자를 직접 입력하고 카카오톡으로 상대를 초대해 합친 자산 위치와 모으는 속도를 바로 계산해 봐요.</p>
 </div>
-<button type="button" class="btn btn-secondary" data-action="create" data-level="SELF_TYPED">무료 계산 시작</button>
+<button type="button" class="btn btn-secondary" data-start-mode="SELF_TYPED">무료 계산 시작</button>
 </div>
-<p class="note center">초대받은 상대도 같은 단계로 마쳐야 리포트가 열려요. 더 낮은 단계로는 참여할 수 없어요.</p>
+<p class="note center">초대받은 상대도 같은 단계로 마쳐야 리포트가 열려요. 원본 숫자는 서버에 저장하지 않아요.</p>
+</section>
+</div>
+
+<!-- VIEW 2: VERIFIED CONSENT (PREVIEW) -->
+<div class="content gap-16" data-view="consent" hidden>
+<div class="stepper" style="padding:0"><div class="stepper-bars"><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span><span class="stepper-bar"></span></div><span class="stepper-meta">2 / 4</span></div>
+<div class="card card-amber gap-8">
+<p class="amber-note">현재 fairprove.com은 정적 페이지(GitHub Pages)로 연결되어 있어 간편인증 동의 및 카카오톡 초대 흐름 미리보기로 동작해요. 실제 공적자료 조회는 백엔드 서버 연결 시 즉시 활성화됩니다.</p>
+</div>
+<div class="stack-8">
+<span class="chip chip-indigo">간편인증 안내</span>
+<h1 class="h1 h1-md">불러오는 자료를<br>확인하고 동의해 주세요</h1>
+<p class="sub">모든 항목에 동의하면 다음 단계로 진행해요.</p>
+</div>
+<div class="card gap-12">
+<p class="eyebrow">불러오는 자료 (모두 필수)</p>
+<label class="consent-all"><input type="checkbox" data-consent-all><span>모두 동의하기</span></label>
+<div class="consent-list">
+<label class="consent-item"><input type="checkbox" data-consent-item><span>소득금액증명 (최근 3년 세전·결정세액)</span></label>
+<label class="consent-item"><input type="checkbox" data-consent-item><span>연말정산 카드·직불·현금영수증·건보 실측 합계 (최근 3년)</span></label>
+<label class="consent-item"><input type="checkbox" data-consent-item><span>국세·지방세·건강보험료 납부 상태</span></label>
+</div>
+</div>
+<div class="actions actions-flush">
+<button type="button" class="btn" data-consent-next disabled>동의하고 카카오톡 초대 화면 보기</button>
+<button type="button" class="btn btn-secondary" data-go-view="start">처음으로</button>
+</div>
+</div>
+
+<!-- VIEW 3: PARTNER B JOIN SCREEN (WHEN OPENED FROM KAKAOTALK) -->
+<div class="content gap-16" data-view="join" hidden>
+<div class="chat-user chat-user-ok">✓ 초대한 분이 먼저 참여했어요</div>
+<div class="stack-8">
+<span class="chip chip-indigo" data-join-badge>무료 계산 · 2인 합산</span>
+<h1 class="h1 h1-md">두 분이 모두 참여하면<br>합산 결과가 열려요</h1>
+<p class="sub">초대한 분의 정확한 숫자는 보이지 않아요. 내 숫자만 입력하면 두 사람의 합산 구간이 바로 열려요.</p>
+</div>
+<div class="card gap-12">
+<p class="eyebrow">이건 절대 보이지 않아요</p>
+<p class="note">· 상대와 나의 정확한 연봉과 통장 잔고</p>
+<p class="note">· 개별 순자산과 매달 쓰는 돈</p>
+<p class="note">· 입력한 원본 숫자 (구간 계산 직후 즉시 소거)</p>
+</div>
+<div class="card gap-12">
+<p class="eyebrow">대신 같이 볼 수 있어요</p>
+<p class="item">· 두 사람 합산 순자산 구간</p>
+<p class="item">· 함께 살 때 월 합산 저축 여력 및 저축률</p>
+</div>
+<div class="actions actions-flush">
+<button type="button" class="btn" data-join-start>내 정보는 비공개로 참여하기</button>
+<p class="hint center">직접 입력 1분 · 서류 없음 · 서버 저장 없음</p>
+</div>
+</div>
+
+<!-- VIEW 4: SELF-TYPED INPUT FORM -->
+<form class="content gap-18" data-view="input" data-form="static-input" hidden novalidate>
+<div class="stack-8">
+<span class="chip chip-indigo" data-input-badge>무료 계산 · 예상치</span>
+<h1 class="h1 h1-md">숫자를 직접 넣어 볼게요</h1>
+<p class="sub">입력한 숫자는 상대에게 보이지 않아요. 넓은 구간으로 묶어 합산 결과만 계산해요.</p>
+</div>
+<div class="card gap-16">
+<p class="eyebrow">기본 금액 (만 원 단위)</p>
+<div class="field"><label class="field-label" for="s-net">순자산</label><span class="input-wrap"><input id="s-net" name="net" inputmode="text" autocomplete="off" placeholder="예: 12000" required><span class="unit">만 원</span></span><p class="help">가진 자산에서 대출·빚을 뺀 금액이에요. 빚이 많으면 앞에 - 를 붙여요.</p></div>
+<div class="field"><label class="field-label" for="s-income">월 실수령액</label><span class="input-wrap"><input id="s-income" name="income" inputmode="numeric" autocomplete="off" placeholder="예: 400" required><span class="unit">만 원</span></span><p class="help">세금과 보험료를 뺀 한 달 실수령액이에요.</p></div>
+<div class="field"><label class="field-label" for="s-spend">월 평균 지출 (카드·현금·고정비)</label><span class="input-wrap"><input id="s-spend" name="spend" inputmode="numeric" autocomplete="off" placeholder="예: 190" required><span class="unit">만 원</span></span><p class="help">월세, 용돈, 정기 이체를 포함한 월 지출이에요.</p></div>
+</div>
+<div class="alert" role="alert" data-input-err hidden><div><p class="alert-title" data-input-err-text></p></div></div>
+<div class="actions actions-flush">
+<button type="submit" class="btn" data-input-submit>결과 계산하고 초대 만들기</button>
+<button type="button" class="btn btn-secondary" data-go-view="start">뒤로</button>
+</div>
+</form>
+
+<!-- VIEW 5: KAKAOTALK INVITE MESSAGE FORM -->
+<div class="content gap-16" data-view="invite" hidden>
+<div class="chat-user chat-user-ok" data-invite-done-badge>✓ 나는 참여 완료</div>
+<div class="stack-8">
+<span class="chip chip-indigo" data-invite-level-badge>간편인증 실측 리포트 (미리보기)</span>
+<h1 class="h1 h1-md">카카오톡으로 초대 메시지를<br>보내 보세요</h1>
+<p class="sub">아래 메시지 그대로 카카오톡에 붙여 넣으면 초대 카드와 링크가 함께 전송돼요.</p>
+</div>
+
+<section class="kakao-stage" aria-label="카카오톡 메시지 미리보기">
+<div class="kakao-stage-bar">
+<span class="kakao-stage-title">카카오톡 전송 미리보기</span>
+<span class="kakao-stage-badge">숫자 비공개</span>
+</div>
+<div class="kakao-bubble-wrap">
+<div class="kakao-bubble">
+<p class="kakao-bubble-text" data-kakao-preview></p>
+<div class="kakao-link-card">
+<img class="kakao-link-thumb" src="./fairprove-hero.jpg" alt="" width="320" height="168">
+<div class="kakao-link-body">
+<p class="kakao-link-title">우리 둘이 함께하면 어떤 미래일까?</p>
+<p class="kakao-link-desc">서로의 연봉과 잔고는 비공개로 두고, 합산 결과만 함께 확인해요.</p>
+<span class="kakao-link-domain">fairprove.com</span>
+</div>
+</div>
+</div>
+<span class="kakao-time">방금</span>
+</div>
 </section>
 
-<div class="alert" role="alert" data-create-error hidden><div><p class="alert-title">방을 만들지 못했어요</p><p class="alert-body" data-create-error-body>잠시 후 다시 눌러 주세요.</p></div></div>
+<section class="card gap-12" aria-label="카카오톡 초대 메시지 편집">
+<div class="row-between">
+<label class="field-label" for="kakao-message-input">카카오톡 메시지 내용</label>
+<div class="kakao-presets" role="group" aria-label="메시지 말투 선택">
+<button type="button" class="kakao-preset is-active" data-kakao-preset="warm">부드럽게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="calm">담백하게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="short">간단히</button>
+</div>
+</div>
+<textarea id="kakao-message-input" class="kakao-textarea" rows="4" data-kakao-input></textarea>
+<p class="help">복사하거나 공유할 때 아래 초대 링크가 마지막 줄에 자동으로 붙어요.</p>
+<div class="link-box">
+<label class="field-label" for="invite-link">초대 링크 (끝까지 포함)</label>
+<input id="invite-link" class="link-input" readonly data-invite-link>
+</div>
+</section>
+
+<div class="chat-dock" style="margin:0 -20px -24px">
+<button type="button" class="btn btn-kakao" data-copy="message">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.88 5.33 4.71 6.75l-.96 3.55c-.09.32.27.58.55.39l4.2-2.79c.49.07.99.1 1.5.1 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
+카카오톡 초대 메시지 복사
+</button>
+<div class="dock-row">
+<button type="button" class="btn btn-secondary" data-action="share" data-has-share hidden>앱으로 공유</button>
+<button type="button" class="btn btn-outline" data-copy="link">링크만 복사</button>
+</div>
+<p class="copy-feedback center" data-copied aria-live="polite"></p>
+<button type="button" class="btn btn-text" data-go-view="report-sample" data-sample-report-btn hidden>합산 리포트 예시 미리보기</button>
+<button type="button" class="btn btn-text" data-go-view="start">새 방 만들기</button>
+</div>
+</div>
+
+<!-- VIEW 6: COMBINED COUPLE REPORT -->
+<div class="content gap-16" data-view="report" hidden>
+<div class="chat-user chat-user-ok" data-report-status-pill>✓ 두 분 모두 참여 완료</div>
+<div class="row-wrap">
+<span class="chip chip-green">두 분 모두 참여</span>
+<span class="chip chip-indigo" data-report-mode-chip>무료 계산 · 예상치</span>
+</div>
+<section class="card card-dark gap-14 pad-20" aria-label="합산 저축 여력">
+<span class="eyebrow-dark" data-report-eyebrow>두 사람 합산 월 저축 여력 구간</span>
+<div class="stack-4">
+<span class="tier" data-report-savings>월 400만~600만 원</span>
+<span class="tier-range tnum" data-report-rate>합산 실수령액 중 저축 40~50%</span>
+</div>
+<p class="tier-basis" data-report-assets>합산 순자산 구간 · 2억~3억 원</p>
+<p class="dark-note">넓은 구간으로만 보여 드려요. 이 결과로는 상대의 정확한 금액을 알 수 없어요.</p>
+</section>
+<section class="card card-sm gap-8 card-clean-clear" data-report-clean hidden>
+<div class="clean-head"><span class="eyebrow">클린 패스 (예시)</span><span class="chip chip-green">모두 이상 없음</span></div>
+<p class="clean-title">두 분 모두 클린이에요</p>
+<p class="help">실제 공적자료 간편인증 백엔드 연결 시 국세·지방세·건강보험료 납부 상태를 확인해 표시해요.</p>
+</section>
+<div class="actions actions-flush">
+<button type="button" class="btn" data-go-view="start">새 방 만들기</button>
+<a class="btn btn-secondary" href="./">FairProve 홈으로</a>
+</div>
 </div>
 
 </main>
-<aside class="cookie-banner" role="region" aria-label="쿠키 안내" data-cookie-notice hidden>
-<p class="cookie-text"><code>vc_client</code> 쿠키는 한 브라우저에서 두 자리를 모두 채웠는지 통계로 확인하는 데만 쓰이며 8일간 유지돼요. 다른 추적은 하지 않아요.</p>
-<button type="button" class="cookie-btn" data-action="ack-cookie">확인</button>
-</aside>
 <footer class="site-footer" aria-label="정책 및 약관">
 <nav class="footer-links">
 <a href="./">소개</a>
 <span class="footer-sep" aria-hidden="true">·</span>
-<a href="./#trust">개인정보처리방침</a>
+<a href="./#trust">보안 원칙</a>
 <span class="footer-sep" aria-hidden="true">·</span>
-<a href="./#scope">이용약관</a>
+<a href="./#scope">조회 항목</a>
 <span class="footer-sep" aria-hidden="true">·</span>
-<a href="./#pricing">환불정책</a>
+<a href="./#pricing">요금</a>
 </nav>
 </footer>
 </div>

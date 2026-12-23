@@ -5,21 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>추가 질문 · Verify.co</title>
+<title>추가 질문 · FairProve</title>
+<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill" data-top-title>{% if ready %}내 결과 미리보기{% else %}거의 다 됐어요{% endif %}</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-top-title>{% if ready %}내 결과 미리보기{% else %}거의 다 됐어요{% endif %}</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="4" data-stepper>
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span></div>
 <span class="stepper-meta">4 / 4</span>
 </div>
 <form method="post" class="content gap-18" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
 <div class="stack-8">
-<span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2F6B51" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>인증 완료</span>
+<span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>인증 완료</span>
 <h1 class="h1 h1-md">카드로 안 나가는 돈만 골라 주세요</h1>
 <p class="sub">카드와 현금영수증 지출은 이미 불러왔어요. 계좌이체로 나가는 돈만 대략 알려 주세요.</p>
 </div>

@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>인증 승인 대기 · Verify.co</title>
+<title>인증 승인 대기 · FairProve</title>
+<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="approve" data-session="{{ session_id }}"{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">3 / 4 · 승인 대기</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">3 / 4 · 승인 대기</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar" data-stepper-final></span></div>
 <span class="stepper-meta" data-stepper-meta>3 / 4</span>
@@ -89,7 +90,7 @@
 </div>
 </div>
 {% else %}
-<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#D86B53" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>
+<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>
 <div class="stack-8">
 <h1 class="h1">휴대폰에서 인증을 승인해 주세요</h1>
 {% if approvals_per_person > 1 %}

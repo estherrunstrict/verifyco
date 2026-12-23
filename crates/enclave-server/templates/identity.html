@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>간편인증 본인 확인 · Verify.co</title>
+<title>간편인증 본인 확인 · FairProve</title>
+<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-pill">3 / 4 · 간편인증</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">3 / 4 · 간편인증</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
 <span class="stepper-meta">3 / 4</span>
@@ -60,7 +61,7 @@
 <label class="field-label" for="id-rrn-back">주민등록번호 뒷자리 <span class="chip chip-gray">선택 · 주택 보유 조회</span></label>
 <span class="field-ready" data-ready-for="rrn_back" hidden></span>
 </div>
-<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="off" placeholder="7자리 숫자 (위택스 재산세 자동 조회)" maxlength="7"></span>
+<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="7자리 숫자 (위택스 재산세 자동 조회)" maxlength="7"></span>
 <p class="help">입력하면 주소 입력 없이 위택스 재산세로 자가 보유 · 공시가격 구간까지 확인해요. 계산 직후 메모리에서 즉시 소거돼요. (토스 선택 시 3차 위택스 인증은 카카오톡으로 전송돼요)</p>
 <p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
 </div>

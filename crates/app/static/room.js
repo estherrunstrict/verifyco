@@ -15,9 +15,34 @@
     return parseHash(location.hash);
   }
 
+  const FRAG_TTL_MS = 30 * 60 * 1000;
+
   function fragStorageKey() {
     const tok = token();
     return tok ? "verify:frag:" + tok : null;
+  }
+
+  function fragFallbackKey() {
+    const tok = token();
+    return tok ? "verify:frag_ttl:" + tok : null;
+  }
+
+  function sweepExpiredFallbackFragments() {
+    try {
+      const now = Date.now();
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith("verify:frag_ttl:")) continue;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(k) || "{}");
+          if (!parsed.exp || parsed.exp < now) localStorage.removeItem(k);
+        } catch {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
   }
 
   function readSavedFragment() {
@@ -25,8 +50,24 @@
     if (!key) return null;
     try {
       const saved = sessionStorage.getItem(key);
-      if (!saved) return null;
-      const frag = parseHash(saved);
+      if (saved) {
+        const frag = parseHash(saved);
+        if (frag.key) return frag;
+      }
+    } catch {
+      // Fall through to TTL localStorage fallback (survives KakaoTalk WebView app switches).
+    }
+    const fbKey = fragFallbackKey();
+    if (!fbKey) return null;
+    try {
+      const raw = localStorage.getItem(fbKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.h !== "string" || !parsed.exp || parsed.exp < Date.now()) {
+        localStorage.removeItem(fbKey);
+        return null;
+      }
+      const frag = parseHash(parsed.h);
       return frag.key ? frag : null;
     } catch {
       return null;
@@ -43,15 +84,31 @@
     } catch {
       // Storage unavailable in restricted browser mode.
     }
+    const fbKey = fragFallbackKey();
+    if (!fbKey) return;
+    try {
+      localStorage.setItem(fbKey, JSON.stringify({ h: serialized, exp: Date.now() + FRAG_TTL_MS }));
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
   }
 
   function clearSavedFragment() {
     const key = fragStorageKey();
-    if (!key) return;
-    try {
-      sessionStorage.removeItem(key);
-    } catch {
-      // Storage unavailable in restricted browser mode.
+    if (key) {
+      try {
+        sessionStorage.removeItem(key);
+      } catch {
+        // Storage unavailable in restricted browser mode.
+      }
+    }
+    const fbKey = fragFallbackKey();
+    if (fbKey) {
+      try {
+        localStorage.removeItem(fbKey);
+      } catch {
+        // Storage unavailable in restricted browser mode.
+      }
     }
   }
 
@@ -109,6 +166,7 @@
   function init() {
     authInFlight = false;
     pendingRetry = null;
+    sweepExpiredFallbackFragments();
     initCookieNotice();
     restoreFragment();
     if (page() === "checkout") {
@@ -131,6 +189,7 @@
     const field = one("[data-invite-link]");
     if (field && link) field.value = link;
     for (const el of all("[data-has-share]")) el.hidden = !(link && navigator.share);
+    if (page() === "invite" && link) initKakaoForm();
 
     if (page() === "consent") syncConsent();
     if (page() === "return") handleReturn();
@@ -875,8 +934,78 @@
     }
   }
 
+  function kakaoPresetText(preset) {
+    const isVerified = document.body.dataset.verified === "true";
+    if (preset === "calm") {
+      return isVerified
+        ? "[FairProve] 우리 둘 합산 리포트 방을 만들었어요.\n서로의 연봉과 잔고는 비공개이고, 공적자료로 합산 저축 여력과 클린 패스만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요."
+        : "[FairProve] 우리 둘 합산 계산 방을 만들었어요.\n서로 입력한 숫자는 보이지 않고, 합친 결과만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요.";
+    }
+    if (preset === "short") {
+      return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘 👇";
+    }
+    return isVerified
+      ? "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n연봉이랑 잔고는 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액만 같이 확인해 보자 😊"
+      : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 미래 그림만 같이 확인해 보자 😊";
+  }
+
+  function syncKakaoPreview() {
+    const input = one("[data-kakao-input]");
+    const preview = one("[data-kakao-preview]");
+    if (!input || !preview) return;
+    preview.textContent = input.value.trim() || kakaoPresetText("warm");
+  }
+
+  function initKakaoForm() {
+    const input = one("[data-kakao-input]");
+    if (!input) return;
+    if (!input.value.trim()) input.value = kakaoPresetText("warm");
+    syncKakaoPreview();
+  }
+
+  function selectKakaoPreset(button) {
+    const preset = button.dataset.kakaoPreset || "warm";
+    for (const btn of all("[data-kakao-preset]")) {
+      btn.classList.toggle("is-active", btn === button);
+    }
+    const input = one("[data-kakao-input]");
+    if (input) {
+      input.value = kakaoPresetText(preset);
+      syncKakaoPreview();
+    }
+  }
+
+  function shareBody() {
+    const input = one("[data-kakao-input]");
+    if (input && input.value.trim()) return input.value.trim();
+    return kakaoPresetText("warm");
+  }
+
   function shareText(link) {
-    return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대\n우리 둘이 함께하면 어떤 미래일까?\n" + link;
+    return shareBody() + "\n\n" + link;
+  }
+
+  function copyWithTextareaFallback(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "0";
+    area.style.left = "-9999px";
+    area.style.opacity = "0";
+    area.style.fontSize = "16px";
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(area);
+    return ok;
   }
 
   async function copy(kind) {
@@ -884,26 +1013,34 @@
     if (!link) return;
     const text = kind === "message" ? shareText(link) : link;
     let done = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      done = true;
-    } catch {
-      const field = one("[data-invite-link]");
-      if (field) {
-        field.value = text;
-        field.select();
-        done = document.execCommand("copy");
-        field.value = link;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        done = true;
+      } catch {
+        done = false;
       }
     }
-    for (const el of all("[data-copied]")) el.textContent = done ? "복사했어요. 상대에게 보내 주세요." : "복사하지 못했어요. 링크를 길게 눌러 복사해 주세요.";
+    if (!done) {
+      done = copyWithTextareaFallback(text);
+    }
+    const okMsg = kind === "message"
+      ? "카카오톡 초대 메시지를 복사했어요. 대화창에 바로 붙여 넣어 주세요."
+      : "초대 링크를 복사했어요. 카카오톡 대화창에 붙여 넣어 주세요.";
+    for (const el of all("[data-copied]")) {
+      el.textContent = done ? okMsg : "복사하지 못했어요. 위 메시지나 링크를 길게 눌러 복사해 주세요.";
+    }
   }
 
   async function share() {
     const link = inviteLink(fragment());
     if (!link || !navigator.share) return;
     try {
-      await navigator.share({ title: "우리 둘이 함께하면 어떤 미래일까?", text: shareText(link) });
+      await navigator.share({
+        title: "우리 둘이 함께하면 어떤 미래일까? · FairProve",
+        text: shareBody(),
+        url: link,
+      });
     } catch {
       // The person closed the share sheet.
     }
@@ -969,9 +1106,10 @@
   }
 
   document.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash]");
+    const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash], [data-kakao-preset]");
     if (!target || target.disabled) return;
-    if (target.dataset.action === "create") create(target);
+    if (target.dataset.kakaoPreset) selectKakaoPreset(target);
+    else if (target.dataset.action === "create") create(target);
     else if (target.dataset.action === "toss-pay") requestTossPayment(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "keep-hold") keepHold();
@@ -1020,6 +1158,10 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-kakao-input]")) {
+      syncKakaoPreview();
+      return;
+    }
     if (event.target.matches("[data-won-input]")) updateWonPreview(event.target);
     const box = event.target.closest(".has-error");
     if (box) setError(box.closest("form"), box.dataset.field, "");

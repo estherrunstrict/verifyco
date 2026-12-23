@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}간편인증 결과 확인 · Verify.co{% endblock %}
+{% block title %}간편인증 결과 확인 · FairProve{% endblock %}
 {% block body %}data-page="return" data-token="{{ token }}"{% if is_error %} data-return-error-mode="true"{% endif %}{% if is_reverify %} data-return-reverify="true"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-title">간편인증</span></header>
 <div class="content gap-20">
 {% if is_error %}
 <div class="stack-8">

@@ -322,6 +322,13 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         );
     }
 
+    if *method == Method::GET && path == "/static/fairprove-logo.jpg" {
+        return static_asset(
+            include_bytes!("../../app/static/fairprove-logo.jpg"),
+            "image/jpeg",
+        );
+    }
+
     if *method == Method::GET && path == "/v1/attestation" {
         let Some(nonce_hex) = query.and_then(|q| query_param(q, "nonce")) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_nonce");
@@ -949,7 +956,7 @@ fn render_template(page: impl Template) -> Response<Full<Bytes>> {
 fn session_ended_page(status: StatusCode) -> Response<Full<Bytes>> {
     html_response(
         status,
-        r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>인증 세션 만료 · Verify.co</title><link rel="stylesheet" href="/static/auth.css"></head><body data-page="ended"><div class="app"><main><header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header><div class="content gap-16"><h1 class="h1 h1-md">인증 세션이 끝났어요</h1><p class="sub">시간이 지났거나 이미 끝난 인증이에요. 방 화면으로 돌아가 다시 시작해 주세요.</p></div></main></div></body></html>"#.to_owned(),
+        r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>인증 세션 만료 · FairProve</title><link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg"><link rel="stylesheet" href="/static/auth.css"></head><body data-page="ended"><div class="app"><main><header class="top"><span class="brand">FairProve</span></header><div class="content gap-16"><h1 class="h1 h1-md">인증 세션이 끝났어요</h1><p class="sub">시간이 지났거나 이미 끝난 인증이에요. 방 화면으로 돌아가 다시 시작해 주세요.</p></div></main></div></body></html>"#.to_owned(),
     )
 }
 

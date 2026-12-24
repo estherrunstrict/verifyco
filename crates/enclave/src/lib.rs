@@ -22,7 +22,7 @@ pub use keys::{
 pub use provider::codef::{
     CODEF_DEMO_API_BASE, CODEF_OAUTH_BASE, CODEF_PROD_API_BASE, CODEF_SANDBOX_API_BASE,
     CodefConfig, CodefCredentials, CodefEnv, CodefProvider, DEFAULT_CODEF_POLL_INTERVAL,
-    DEFAULT_CODEF_TIMEOUT,
+    DEFAULT_CODEF_TIMEOUT, StepProgress,
 };
 pub use provider::codef_products::CALLS_PER_PARTNER_THREE_YEARS;
 pub use provider::fake::{DEFAULT_TIMEOUT, FakeProvider, PERSONAS};

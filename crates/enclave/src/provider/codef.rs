@@ -277,6 +277,44 @@ fn default_expires_in() -> u64 {
     3600
 }
 
+/// Zero-PII live progress state for an in-flight 간편인증 session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepProgress {
+    pub step: u8,
+    pub total: u8,
+    pub label: &'static str,
+    /// `true` while sending an initial push or verifying a `simpleAuth="1"` signature with CODEF.
+    pub checking: bool,
+    /// Number of `simpleAuth="1"` checks in the current step that returned `CF-03002` (not yet signed).
+    pub retry_count: u8,
+}
+
+struct QueuedOutcomeTask(Option<tokio::task::JoinHandle<Result<CodefOutcome, ProviderError>>>);
+
+impl QueuedOutcomeTask {
+    fn spawn<F>(fut: F) -> Self
+    where
+        F: std::future::Future<Output = Result<CodefOutcome, ProviderError>> + Send + 'static,
+    {
+        Self(Some(tokio::spawn(fut)))
+    }
+
+    async fn join(mut self) -> Result<CodefOutcome, ProviderError> {
+        match self.0.take() {
+            Some(h) => h.await.map_err(|_| ProviderError::Unavailable)?,
+            None => Err(ProviderError::Unavailable),
+        }
+    }
+}
+
+impl Drop for QueuedOutcomeTask {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            h.abort();
+        }
+    }
+}
+
 #[derive(Zeroize, ZeroizeOnDrop)]
 struct PendingSession {
     identity: Secret<Identity>,
@@ -287,6 +325,8 @@ struct PendingSession {
     two_way: Option<TwoWayInfo>,
     prefetched_income: Option<ParsedProofIncome>,
     #[zeroize(skip)]
+    queued_national_tax: Option<QueuedOutcomeTask>,
+    #[zeroize(skip)]
     created_at: Instant,
 }
 
@@ -296,8 +336,9 @@ pub struct CodefProvider {
     token: AsyncMutex<Option<CachedToken>>,
     pending: Mutex<HashMap<Handle, PendingSession>>,
     confirm_notify: Arc<Notify>,
-    progress: Mutex<HashMap<Handle, (u8, u8, &'static str)>>,
-    calls: AtomicU64,
+    confirm_by_handle: Mutex<HashMap<Handle, Arc<Notify>>>,
+    progress: Mutex<HashMap<Handle, StepProgress>>,
+    calls: Arc<AtomicU64>,
 }
 
 struct ProgressClear<'a> {
@@ -309,6 +350,11 @@ impl Drop for ProgressClear<'_> {
     fn drop(&mut self) {
         self.provider
             .progress
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.handle);
+        self.provider
+            .confirm_by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.handle);
@@ -334,14 +380,44 @@ impl CodefProvider {
             token: AsyncMutex::new(None),
             pending: Mutex::new(HashMap::new()),
             confirm_notify: Arc::new(Notify::new()),
+            confirm_by_handle: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
-            calls: AtomicU64::new(0),
+            calls: Arc::new(AtomicU64::new(0)),
         })
     }
 
-    /// Signals a waiting 2-way 간편인증 loop (e.g. on mobile tab return) to check immediately.
+    /// Signals all waiting 2-way 간편인증 loops to check immediately.
     pub fn confirm_waiting(&self) {
         self.confirm_notify.notify_waiters();
+        let handles: Vec<Arc<Notify>> = self
+            .confirm_by_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        for notify in handles {
+            notify.notify_one();
+        }
+    }
+
+    /// Signals a specific session handle's waiting 2-way 간편인증 loop after the user taps confirm.
+    pub fn confirm_for(&self, handle_raw: Option<&str>) {
+        if let Some(raw) = handle_raw
+            && let Some(handle) = Handle::parse(raw)
+        {
+            let notify = self
+                .confirm_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&handle)
+                .cloned();
+            if let Some(n) = notify {
+                n.notify_one();
+                return;
+            }
+        }
+        self.confirm_waiting();
     }
 
     /// Whether this provider runs in 2-push fact-only Hometax 간편인증 mode.
@@ -351,6 +427,18 @@ impl CodefProvider {
 
     /// Zero-PII step progress `(step, total, korean_label)` for a specific provider handle.
     pub fn progress_for(&self, handle_raw: &str) -> Option<(u8, u8, &'static str)> {
+        self.step_progress_for(handle_raw)
+            .map(|p| (p.step, p.total, p.label))
+    }
+
+    /// Fallback zero-PII step progress when handle lookup is not yet attached.
+    pub fn current_progress(&self) -> Option<(u8, u8, &'static str)> {
+        self.current_step_progress()
+            .map(|p| (p.step, p.total, p.label))
+    }
+
+    /// Detailed zero-PII step progress for a specific provider handle.
+    pub fn step_progress_for(&self, handle_raw: &str) -> Option<StepProgress> {
         let handle = Handle::parse(handle_raw)?;
         self.progress
             .lock()
@@ -359,8 +447,8 @@ impl CodefProvider {
             .copied()
     }
 
-    /// Fallback zero-PII step progress when handle lookup is not yet attached.
-    pub fn current_progress(&self) -> Option<(u8, u8, &'static str)> {
+    /// Fallback detailed zero-PII step progress when handle lookup is not yet attached.
+    pub fn current_step_progress(&self) -> Option<StepProgress> {
         self.progress
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -369,42 +457,109 @@ impl CodefProvider {
             .copied()
     }
 
-    fn set_progress(&self, handle: &Handle, step: u8, total: u8, label: &'static str) {
-        let mut map = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
-        if map.len() < MAX_PENDING_SESSIONS || map.contains_key(handle) {
-            map.insert(handle.clone(), (step, total, label));
+    fn set_progress(
+        &self,
+        handle: &Handle,
+        step: u8,
+        total: u8,
+        label: &'static str,
+        checking: bool,
+    ) {
+        {
+            let mut map = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            if map.len() < MAX_PENDING_SESSIONS || map.contains_key(handle) {
+                map.insert(
+                    handle.clone(),
+                    StepProgress {
+                        step,
+                        total,
+                        label,
+                        checking,
+                        retry_count: 0,
+                    },
+                );
+            }
+        }
+        let mut cmap = self
+            .confirm_by_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if cmap.len() < MAX_PENDING_SESSIONS || cmap.contains_key(handle) {
+            cmap.insert(handle.clone(), Arc::new(Notify::new()));
         }
     }
 
-    async fn wait_two_way_slot(&self, step: u8, attempt: usize) {
-        if self.config.manual_confirm {
-            self.confirm_notify.notified().await;
-            return;
+    fn stagger_delay(&self) -> Duration {
+        if self.config.poll_interval < DEFAULT_CODEF_POLL_INTERVAL {
+            Duration::from_millis(5)
+        } else {
+            Duration::from_millis(600)
         }
-        if self.config.one_shot_hometax && self.config.poll_interval >= DEFAULT_CODEF_POLL_INTERVAL
+    }
+
+    fn queued_settle_delay(&self) -> Duration {
+        if self.config.poll_interval < DEFAULT_CODEF_POLL_INTERVAL {
+            self.config.poll_interval
+        } else {
+            Duration::from_millis(300)
+        }
+    }
+
+    async fn wait_two_way_slot(&self, handle: &Handle, _step: u8, attempt: usize) {
+        let notify = {
+            let fresh = Arc::new(Notify::new());
+            let mut cmap = self
+                .confirm_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if cmap.len() < MAX_PENDING_SESSIONS || cmap.contains_key(handle) {
+                cmap.insert(handle.clone(), Arc::clone(&fresh));
+            }
+            fresh
+        };
         {
-            // Hometax permits up to 3 `simpleAuth="1"` checks per push before `CF-12872`.
-            // Pace automatic checks across realistic human phone-approval windows while waking
-            // immediately if the mobile tab returns from KakaoTalk/Toss/PASS.
-            let secs = match (step, attempt) {
-                (1, 0) => 15,
-                (1, 1) => 25,
-                (1, _) => 45,
-                (3, 0) => 15,
-                (3, 1) => 25,
-                (3, _) => 45,
-                (_, 0) => 15,
-                (_, 1) => 25,
-                (_, _) => 45,
-            };
+            let mut pmap = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(p) = pmap.get_mut(handle) {
+                p.checking = false;
+                p.retry_count = attempt.min(u8::MAX as usize) as u8;
+            }
+        }
+
+        if self.config.manual_confirm {
             tokio::select! {
-                () = tokio::time::sleep(Duration::from_secs(secs)) => {}
+                () = notify.notified() => {}
                 () = self.confirm_notify.notified() => {}
             }
-            return;
-        }
-        if attempt > 0 {
+        } else if self.config.one_shot_hometax
+            && self.config.poll_interval >= DEFAULT_CODEF_POLL_INTERVAL
+        {
+            // Hometax allows only 2 unapproved `simpleAuth="1"` retries before permanently
+            // terminating the transaction with `CF-12872`. Never auto-poll every 15s/25s before
+            // the user finishes biometric/PIN signing in KakaoTalk/Toss/PASS; wait for the user's
+            // explicit confirmation button (with a single late safety check before 2-way expiry).
+            tokio::select! {
+                () = notify.notified() => {}
+                () = self.confirm_notify.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(165)) => {}
+            }
+        } else if attempt > 0 {
             tokio::time::sleep(self.config.poll_interval).await;
+        }
+
+        {
+            let mut cmap = self
+                .confirm_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if cmap.contains_key(handle) {
+                cmap.insert(handle.clone(), Arc::new(Notify::new()));
+            }
+        }
+        {
+            let mut pmap = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(p) = pmap.get_mut(handle) {
+                p.checking = true;
+            }
         }
     }
 
@@ -495,21 +650,18 @@ impl CodefProvider {
         Ok(access_token)
     }
 
-    async fn post_product(
-        &self,
-        path: &str,
-        body: &Value,
-        field: &'static str,
+    async fn post_product_raw(
+        http: &Client,
+        calls: &AtomicU64,
+        url: &str,
+        token: Zeroizing<String>,
+        payload: Zeroizing<Vec<u8>>,
+        meta: (&'static str, bool, bool),
     ) -> Result<CodefOutcome, ProviderError> {
-        let token = self.bearer_token().await?;
-        let url = format!("{}{}", self.config.api_base, path);
-        let payload = Zeroizing::new(
-            serde_json::to_vec(body).map_err(|_| ProviderError::Malformed { field })?,
-        );
-        self.calls.fetch_add(1, Ordering::Relaxed);
-        let resp = self
-            .http
-            .post(&url)
+        let (field, is_2way, debug_non_prod) = meta;
+        calls.fetch_add(1, Ordering::Relaxed);
+        let resp = http
+            .post(url)
             .bearer_auth(token.as_str())
             .header("Content-Type", "application/json")
             .body(payload.to_vec())
@@ -530,7 +682,7 @@ impl CodefProvider {
                 .to_vec(),
         );
         let outcome = parse_envelope(raw, field);
-        if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
+        if debug_non_prod {
             let status = match &outcome {
                 Ok(CodefOutcome::Ok(_)) => "ok",
                 Ok(CodefOutcome::TwoWay(_)) => "two_way(CF-03002)",
@@ -540,10 +692,33 @@ impl CodefProvider {
                 Err(ProviderError::Unavailable) => "unavailable",
                 Err(ProviderError::Malformed { .. }) => "malformed",
             };
-            let is_2way = body.get("is2Way").and_then(Value::as_bool).unwrap_or(false);
             eprintln!("codef-debug: {field} is_2way={is_2way} -> {status}");
         }
         outcome
+    }
+
+    async fn post_product(
+        &self,
+        path: &str,
+        body: &Value,
+        field: &'static str,
+    ) -> Result<CodefOutcome, ProviderError> {
+        let token = self.bearer_token().await?;
+        let url = format!("{}{}", self.config.api_base, path);
+        let payload = Zeroizing::new(
+            serde_json::to_vec(body).map_err(|_| ProviderError::Malformed { field })?,
+        );
+        let is_2way = body.get("is2Way").and_then(Value::as_bool).unwrap_or(false);
+        let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
+        Self::post_product_raw(
+            &self.http,
+            &self.calls,
+            &url,
+            token,
+            payload,
+            (field, is_2way, debug_non_prod),
+        )
+        .await
     }
 
     async fn start_inner(
@@ -577,6 +752,41 @@ impl CodefProvider {
             Some(&encrypted_identity),
         );
 
+        // Ensure OAuth token is warm before starting Push 1 so the 600ms-staggered `national_tax`
+        // request lands inside CODEF's 0.5~1.0s 다건 요청 window while `proof_income` is in flight.
+        let token = self.bearer_token().await?;
+        let queued_national_tax = if self.config.one_shot_hometax && !self.config.skip_tax_cert {
+            let mut nat_val = build_national_tax_body(inner, method, &batch_id);
+            let nat_payload = Zeroizing::new(serde_json::to_vec(&nat_val).map_err(|_| {
+                ProviderError::Malformed {
+                    field: "national_tax",
+                }
+            })?);
+            scrub_json_value(&mut nat_val);
+            drop(nat_val);
+            let http = self.http.clone();
+            let calls = Arc::clone(&self.calls);
+            let url = format!("{}{}", self.config.api_base, NATIONAL_TAX_CERT_PATH);
+            let nat_token = token.clone();
+            let delay = self.stagger_delay();
+            let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
+            Some(QueuedOutcomeTask::spawn(async move {
+                tokio::time::sleep(delay).await;
+                Self::post_product_raw(
+                    &http,
+                    &calls,
+                    &url,
+                    nat_token,
+                    nat_payload,
+                    ("national_tax", false, debug_non_prod),
+                )
+                .await
+            }))
+        } else {
+            None
+        };
+        drop(token);
+
         let outcome = self
             .post_product(PROOF_INCOME_PATH, &body, "proof_income")
             .await?;
@@ -591,6 +801,7 @@ impl CodefProvider {
         };
 
         let handle = Handle::new(format!("codef-{}", Self::random_hex_16()));
+        let waiting_for_push1 = two_way.is_some();
         let session = PendingSession {
             identity: Self::clone_identity(identity),
             method,
@@ -598,6 +809,7 @@ impl CodefProvider {
             encrypted_identity,
             two_way,
             prefetched_income,
+            queued_national_tax,
             created_at: Instant::now(),
         };
 
@@ -621,9 +833,15 @@ impl CodefProvider {
             } else {
                 "1단계 · 홈택스 소득 3개년 · 납세증명"
             };
-            self.set_progress(&handle, 1, total_steps, label);
+            self.set_progress(&handle, 1, total_steps, label, !waiting_for_push1);
         } else {
-            self.set_progress(&handle, 1, 7, "홈택스 소득금액증명 (3개년)");
+            self.set_progress(
+                &handle,
+                1,
+                7,
+                "홈택스 소득금액증명 (3개년)",
+                !waiting_for_push1,
+            );
         }
         Ok(Pending::new(handle))
     }
@@ -670,6 +888,9 @@ impl CodefProvider {
         session: &mut PendingSession,
         years: TaxYears,
     ) -> Result<Scrape, ProviderError> {
+        let queued_nat = session.queued_national_tax.take();
+        let two_way_opt = session.two_way.take();
+        let prefetched_opt = session.prefetched_income.take();
         let identity = session.identity.expose();
         let method = session.method;
         let hometax_batch_id = session.batch_id.clone();
@@ -683,15 +904,16 @@ impl CodefProvider {
             } else {
                 "1단계 · 홈택스 소득 3개년 · 납세증명"
             };
-            self.set_progress(handle, 1, total_steps, label);
+            self.set_progress(handle, 1, total_steps, label, two_way_opt.is_none());
             let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
 
-            // Push 1 (홈택스 0001 다건 요청): `proof-income` (3 years) + 600ms-staggered `national-tax`.
+            // Push 1 (홈택스 0001 다건 요청): `proof-income` (3 years) + 600ms-staggered `national-tax`
+            // already launched concurrently inside `start_inner`.
             let income_fut = async {
-                if let Some(mut two_way) = session.two_way.take() {
+                if let Some(mut two_way) = two_way_opt {
                     let mut attempt = 0usize;
                     loop {
-                        self.wait_two_way_slot(1, attempt).await;
+                        self.wait_two_way_slot(handle, 1, attempt).await;
                         let base = build_proof_income_body(
                             identity,
                             method,
@@ -717,7 +939,7 @@ impl CodefProvider {
                             }
                         }
                     }
-                } else if let Some(prefetched) = session.prefetched_income.take() {
+                } else if let Some(prefetched) = prefetched_opt {
                     Ok(prefetched)
                 } else {
                     Err(ProviderError::NotFound)
@@ -725,12 +947,17 @@ impl CodefProvider {
             };
 
             let (income_parsed, national_tax_opt) = if skip_tax_cert {
+                drop(queued_nat);
                 (income_fut.await?, None)
             } else {
                 let nat_queued_fut = async {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
-                    self.post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
-                        .await
+                    if let Some(task) = queued_nat {
+                        task.join().await
+                    } else {
+                        tokio::time::sleep(self.stagger_delay()).await;
+                        self.post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
+                            .await
+                    }
                 };
                 let (income_res, nat_res) = tokio::join!(income_fut, nat_queued_fut);
                 let income_parsed = income_res?;
@@ -739,7 +966,11 @@ impl CodefProvider {
                     CodefOutcome::TwoWay(mut two_way) => {
                         let mut attempt = 0usize;
                         loop {
-                            self.wait_two_way_slot(1, attempt).await;
+                            if attempt == 0 {
+                                tokio::time::sleep(self.queued_settle_delay()).await;
+                            } else {
+                                self.wait_two_way_slot(handle, 1, attempt).await;
+                            }
                             let cont =
                                 build_two_way_continue_body(nat_body.clone(), &two_way, true);
                             match self
@@ -759,18 +990,20 @@ impl CodefProvider {
             };
 
             // Push 2 (연말정산간소화 0004 다건 요청): stagger all 3 귀속 years 600ms apart under
-            // one `yeartax_batch_id` so all 3 years share a single KakaoTalk/PASS approval.
+            // one `yeartax_batch_id` so all 3 years share a single KakaoTalk/Toss/PASS approval.
             self.set_progress(
                 handle,
                 2,
                 total_steps,
                 "2단계 · 연말정산 실측 지출 · 보험료 (최근 3년)",
+                true,
             );
             let yeartax_batch_id = format!("vc-yt-{}", Self::random_hex_16());
             let ys = years.years();
             let body0 = build_income_tax_credit_body(identity, method, &yeartax_batch_id, ys[0]);
             let body1 = build_income_tax_credit_body(identity, method, &yeartax_batch_id, ys[1]);
             let body2 = build_income_tax_credit_body(identity, method, &yeartax_batch_id, ys[2]);
+            let stagger = self.stagger_delay();
 
             let yt0_fut = async {
                 let first = self
@@ -783,7 +1016,7 @@ impl CodefProvider {
                     CodefOutcome::TwoWay(mut two_way) => {
                         let mut attempt = 0usize;
                         loop {
-                            self.wait_two_way_slot(2, attempt).await;
+                            self.wait_two_way_slot(handle, 2, attempt).await;
                             let cont = build_two_way_continue_body(body0.clone(), &two_way, true);
                             match self
                                 .post_product(INCOME_TAX_CREDIT_PATH, &cont, "income_tax_credit")
@@ -805,20 +1038,24 @@ impl CodefProvider {
                 }
             };
             let yt1_queued = async {
-                tokio::time::sleep(Duration::from_millis(600)).await;
+                tokio::time::sleep(stagger).await;
                 self.post_product(INCOME_TAX_CREDIT_PATH, &body1, "income_tax_credit")
                     .await
             };
             let yt2_queued = async {
-                tokio::time::sleep(Duration::from_millis(1_200)).await;
+                tokio::time::sleep(stagger * 2).await;
                 self.post_product(INCOME_TAX_CREDIT_PATH, &body2, "income_tax_credit")
                     .await
             };
 
             let (yt0_res, yt1_raw, yt2_raw) = tokio::join!(yt0_fut, yt1_queued, yt2_queued);
             let yt0 = yt0_res?;
-            let yt1 = self.resolve_queued_yeartax(&body1, yt1_raw?).await?;
-            let yt2 = self.resolve_queued_yeartax(&body2, yt2_raw?).await?;
+            let yt1 = self
+                .resolve_queued_yeartax(handle, &body1, yt1_raw?)
+                .await?;
+            let yt2 = self
+                .resolve_queued_yeartax(handle, &body2, yt2_raw?)
+                .await?;
 
             let mut yt_map: HashMap<u16, ParsedYearEndTax> = HashMap::new();
             yt_map.insert(ys[0], yt0);
@@ -868,6 +1105,7 @@ impl CodefProvider {
                     3,
                     total_steps,
                     "3단계 · 위택스 재산세 · 보유 주택 공시가격",
+                    true,
                 );
                 let today = CivilDate::from_unix_korea(UnixSeconds::now().0);
                 let wetax_batch_id = format!("vc-wt-{}", Self::random_hex_16());
@@ -875,6 +1113,7 @@ impl CodefProvider {
                 let mut payloads: Vec<Value> = Vec::with_capacity(2);
                 match self
                     .expect_ok_at_step(
+                        handle,
                         WETAX_PAYMENT_RESULT_PATH,
                         &wetax_body,
                         "wetax_payment_result",
@@ -893,6 +1132,7 @@ impl CodefProvider {
                 if payloads.is_empty()
                     && let Ok(data) = self
                         .expect_ok_at_step(
+                            handle,
                             WETAX_PAYMENT_CONFIRM_PATH,
                             &wetax_body,
                             "wetax_payment_confirm",
@@ -951,11 +1191,17 @@ impl CodefProvider {
         let gov24_batch_id = format!("vc-gv-{}", Self::random_hex_16());
 
         // 1. Complete 2-way 간편인증 if pending, or use prefetched 소득금액증명.
-        self.set_progress(handle, 1, 7, "홈택스 소득금액증명 (3개년)");
-        let income_parsed = if let Some(mut two_way) = session.two_way.take() {
+        self.set_progress(
+            handle,
+            1,
+            7,
+            "홈택스 소득금액증명 (3개년)",
+            two_way_opt.is_none(),
+        );
+        let income_parsed = if let Some(mut two_way) = two_way_opt {
             let mut attempt = 0usize;
             loop {
-                self.wait_two_way_slot(1, attempt).await;
+                self.wait_two_way_slot(handle, 1, attempt).await;
                 let base = build_proof_income_body(
                     identity,
                     method,
@@ -977,7 +1223,7 @@ impl CodefProvider {
                     }
                 }
             }
-        } else if let Some(prefetched) = session.prefetched_income.take() {
+        } else if let Some(prefetched) = prefetched_opt {
             let matches_years = prefetched.years.iter().all(|(y, _)| years.contains(*y));
             if matches_years {
                 prefetched
@@ -990,7 +1236,7 @@ impl CodefProvider {
                     Some(&session.encrypted_identity),
                 );
                 let data = self
-                    .expect_ok(PROOF_INCOME_PATH, &body, "proof_income")
+                    .expect_ok(handle, PROOF_INCOME_PATH, &body, "proof_income")
                     .await?;
                 parse_proof_income(data, years, self.config.allow_masked_sandbox)?
             }
@@ -1006,36 +1252,36 @@ impl CodefProvider {
                 1 => "연말정산 카드·현금영수증 (2/3년)",
                 _ => "연말정산 카드·현금영수증 (3/3년)",
             };
-            self.set_progress(handle, (idx as u8) + 2, 7, label);
+            self.set_progress(handle, (idx as u8) + 2, 7, label, true);
             let body = build_income_tax_credit_body(identity, method, &yeartax_batch_id, year);
             let data = self
-                .expect_ok(INCOME_TAX_CREDIT_PATH, &body, "income_tax_credit")
+                .expect_ok(handle, INCOME_TAX_CREDIT_PATH, &body, "income_tax_credit")
                 .await?;
             let total = parse_income_tax_credit(data, self.config.allow_masked_sandbox)?;
             card_by_year.insert(year, total);
         }
 
         // 3. 국민건강보험공단 보험료 납부확인서 (covers annual health_paid + health arrears).
-        self.set_progress(handle, 5, 7, "건강보험료 납부확인서 (3개년)");
+        self.set_progress(handle, 5, 7, "건강보험료 납부확인서 (3개년)", true);
         let nhis_body = build_nhis_payment_body(identity, method, &nhis_batch_id, years);
         let nhis_data = self
-            .expect_ok(NHIS_PAYMENT_PATH, &nhis_body, "nhis_payment")
+            .expect_ok(handle, NHIS_PAYMENT_PATH, &nhis_body, "nhis_payment")
             .await?;
         let nhis = parse_nhis_payment(nhis_data, years, self.config.allow_masked_sandbox)?;
 
         // 4. 국세 납세증명서 (홈택스, same 0001 batch id as proof_income).
-        self.set_progress(handle, 6, 7, "국세 납세증명서");
+        self.set_progress(handle, 6, 7, "국세 납세증명서", true);
         let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
         let nat_data = self
-            .expect_ok(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
+            .expect_ok(handle, NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
             .await?;
         let national_tax = parse_national_tax_arrears(nat_data)?;
 
         // 5. 지방세 납세증명 (정부24).
-        self.set_progress(handle, 7, 7, "지방세 납세증명서");
+        self.set_progress(handle, 7, 7, "지방세 납세증명서", true);
         let loc_body = build_local_tax_body(identity, method, &gov24_batch_id);
         let loc_data = self
-            .expect_ok(LOCAL_TAX_CERT_PATH, &loc_body, "local_tax")
+            .expect_ok(handle, LOCAL_TAX_CERT_PATH, &loc_body, "local_tax")
             .await?;
         let local_tax = parse_local_tax_arrears(loc_data)?;
 
@@ -1086,6 +1332,7 @@ impl CodefProvider {
 
     async fn resolve_queued_yeartax(
         &self,
+        handle: &Handle,
         body: &Value,
         outcome: CodefOutcome,
     ) -> Result<ParsedYearEndTax, ProviderError> {
@@ -1094,7 +1341,11 @@ impl CodefProvider {
             CodefOutcome::TwoWay(mut two_way) => {
                 let mut attempt = 0usize;
                 loop {
-                    self.wait_two_way_slot(2, attempt).await;
+                    if attempt == 0 {
+                        tokio::time::sleep(self.queued_settle_delay()).await;
+                    } else {
+                        self.wait_two_way_slot(handle, 2, attempt).await;
+                    }
                     let cont = build_two_way_continue_body(body.clone(), &two_way, true);
                     match self
                         .post_product(INCOME_TAX_CREDIT_PATH, &cont, "income_tax_credit")
@@ -1115,15 +1366,17 @@ impl CodefProvider {
 
     async fn expect_ok(
         &self,
+        handle: &Handle,
         path: &str,
         body: &Value,
         field: &'static str,
     ) -> Result<Value, ProviderError> {
-        self.expect_ok_at_step(path, body, field, 2).await
+        self.expect_ok_at_step(handle, path, body, field, 2).await
     }
 
     async fn expect_ok_at_step(
         &self,
+        handle: &Handle,
         path: &str,
         body: &Value,
         field: &'static str,
@@ -1134,7 +1387,7 @@ impl CodefProvider {
             CodefOutcome::TwoWay(mut two_way) => {
                 let mut attempt = 0usize;
                 loop {
-                    self.wait_two_way_slot(step, attempt).await;
+                    self.wait_two_way_slot(handle, step, attempt).await;
                     let cont = build_two_way_continue_body(body.clone(), &two_way, true);
                     match self.post_product(path, &cont, field).await? {
                         CodefOutcome::Ok(data) => return Ok(data),

@@ -227,6 +227,8 @@ struct ProgressInfo {
     step: u8,
     total: u8,
     label: &'static str,
+    checking: bool,
+    retry_count: u8,
 }
 
 #[derive(Serialize)]
@@ -362,10 +364,16 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                         .and_then(|c| {
                             handle
                                 .as_deref()
-                                .and_then(|h| c.progress_for(h))
-                                .or_else(|| c.current_progress())
+                                .and_then(|h| c.step_progress_for(h))
+                                .or_else(|| c.current_step_progress())
                         })
-                        .map(|(step, total, label)| ProgressInfo { step, total, label });
+                        .map(|p| ProgressInfo {
+                            step: p.step,
+                            total: p.total,
+                            label: p.label,
+                            checking: p.checking,
+                            retry_count: p.retry_count,
+                        });
                     json_reply(
                         StatusCode::OK,
                         &StatusResponse {
@@ -535,7 +543,8 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         return match action {
             "confirm" => {
                 if let Some(codef) = state.codef.as_ref() {
-                    codef.confirm_waiting();
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    codef.confirm_for(handle.as_deref());
                 }
                 json_reply(StatusCode::OK, &serde_json::json!({ "ok": true }))
             }

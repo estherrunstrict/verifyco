@@ -351,11 +351,11 @@
 
     if (step === 2) {
       if (agentState) agentState.textContent = "1차 수집 완료 · 2차 요청 실행 중";
-      if (title) title.textContent = "두 번째 인증 요청을 보냈어요";
+      if (title) title.textContent = "두 번째 인증을 승인해 주세요";
       if (lead) {
         lead.textContent = hasWetax
-          ? "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 알림을 승인하면 마지막 재산세 조회로 자동 전환돼요."
-          : "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 알림만 승인하면 내 3개년 실측 결과가 바로 열려요.";
+          ? "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 연말정산 알림을 앱에서 승인한 뒤 아래 버튼을 눌러 주세요."
+          : "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 연말정산 알림을 앱에서 승인한 뒤 아래 버튼을 누르면 내 3개년 실측 결과가 바로 열려요.";
       }
       if (box1) box1.className = "trace-node is-done";
       if (marker1) marker1.textContent = "✓";
@@ -375,7 +375,7 @@
       if (agentState) agentState.textContent = "2차 수집 완료 · 3차 위택스 요청 중";
       if (title) title.textContent = "마지막 주택 보유 확인 요청을 보냈어요";
       if (lead) {
-        lead.textContent = "위택스 재산세 알림만 승인하면 주소 입력 없이 자가 보유 여부와 공시가격 구간까지 완료돼요.";
+        lead.textContent = "위택스 재산세 알림을 앱에서 승인한 뒤 아래 버튼을 누르면 자가 보유 여부와 공시가격 구간까지 완료돼요.";
       }
       if (box1) box1.className = "trace-node is-done";
       if (marker1) marker1.textContent = "✓";
@@ -437,6 +437,71 @@
     }
   }
 
+  let triggerImmediateStatusPoll = null;
+
+  function confirmButtonLabel(step, totalSteps) {
+    const total = Number(totalSteps || 2);
+    if (step === 1) return "1차 인증 승인 완료했어요 →";
+    if (step === 2) {
+      return total >= 3
+        ? "2차 인증 승인 완료했어요 →"
+        : "2차 인증 승인 완료 · 내 리포트 열기 →";
+    }
+    return "3차 인증 승인 완료 · 내 리포트 열기 →";
+  }
+
+  function syncConfirmControl(progress) {
+    const card = one("[data-manual-confirm-card]");
+    const btn = one('[data-action="confirm-phone-approval"]');
+    const guide = one("[data-confirm-guide]");
+    const retryBox = one("[data-confirm-retry-box]");
+    const retryText = one("[data-confirm-retry-text]");
+    if (!btn || !progress) return;
+
+    const step = Number(progress.step || 1);
+    const total = Number(progress.total || 2);
+    const checking = Boolean(progress.checking);
+    const retries = Number(progress.retry_count || 0);
+
+    if (card) card.hidden = false;
+
+    if (guide) {
+      if (checking) {
+        guide.textContent = step >= 2
+          ? step + "차 인증 알림 발송 또는 기관 서명 완료 여부를 확인하고 있어요. 잠시만 기다려 주세요."
+          : "기관에서 서명 완료 여부를 확인하고 있어요. 잠시만 기다려 주세요.";
+      } else if (step === 1) {
+        guide.textContent = "1차 홈택스 인증 알림을 휴대폰으로 보냈어요. 인증 앱(카카오·토스·PASS)에서 서명을 완료한 뒤에만 아래 버튼을 눌러 주세요.";
+      } else if (step === 2) {
+        guide.textContent = "2차 연말정산 인증 알림을 휴대폰으로 보냈어요. 인증 앱에서 두 번째 서명을 완료한 뒤 아래 버튼을 눌러 주세요.";
+      } else {
+        guide.textContent = "3차 위택스 재산세 인증 알림을 휴대폰으로 보냈어요. 인증 앱에서 서명을 완료한 뒤 아래 버튼을 눌러 주세요.";
+      }
+    }
+
+    if (checking) {
+      btn.disabled = true;
+      btn.textContent = "기관 서명 확인 및 요청 처리 중…";
+      if (retryBox) retryBox.hidden = true;
+      return;
+    }
+
+    btn.disabled = false;
+    btn.textContent = confirmButtonLabel(step, total);
+
+    if (retryBox && retryText) {
+      if (retries === 1) {
+        retryText.textContent = "아직 인증 앱에서 서명이 완료되지 않았어요. 카카오톡·토스·PASS 앱에서 비밀번호·생체인증 완료 화면을 확인한 뒤 눌러 주세요. (남은 확인 1회)";
+        retryBox.hidden = false;
+      } else if (retries >= 2) {
+        retryText.textContent = "주의: 아직 서명 완료가 반영되지 않았어요. 미완료 상태로 한 번 더 누르면 홈택스 보안 정책상 처음부터 다시 요청해야 하니, 반드시 앱에서 인증 완료를 확인한 뒤 눌러 주세요.";
+        retryBox.hidden = false;
+      } else {
+        retryBox.hidden = true;
+      }
+    }
+  }
+
   function startApprovePoll() {
     const isFactOnly = document.body.dataset.factOnly === "true";
     let stopped = false;
@@ -446,9 +511,6 @@
     const pageStartedAt = Date.now();
     let currentStep = 1;
     let totalSteps = 2;
-    let stepStartedAt = Date.now();
-    let hiddenDuringStep = false;
-    let confirmSentForStep = 0;
 
     if (isFactOnly) {
       const timerEl = one("[data-agent-timer]");
@@ -461,35 +523,12 @@
         const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
         const ss = String(elapsed % 60).padStart(2, "0");
         if (timerEl) timerEl.textContent = mm + ":" + ss;
-
-        const stepSec = Math.floor((Date.now() - stepStartedAt) / 1000);
-        if (currentStep === 1) {
-          const sec1 = one('[data-log-secondary="1"]');
-          if (sec1 && !sec1.hidden) {
-            if (stepSec >= 10) sec1.textContent = "홈택스 증명 승인 여부를 자동으로 확인하고 있어요...";
-            else if (stepSec >= 4) sec1.textContent = "휴대폰 앱에서 서명을 마치면 자동으로 2차 요청으로 넘어가요";
-          }
-        } else if (currentStep === 2) {
-          const sec2 = one('[data-log-secondary="2"]');
-          if (sec2 && !sec2.hidden) {
-            if (stepSec >= 8) sec2.textContent = "연말정산 3개년 공제 응답을 자동으로 확인하고 있어요...";
-            else if (stepSec >= 3) sec2.textContent = totalSteps >= 3
-              ? "승인 완료 시 마지막 위택스 재산세 조회로 자동 전환돼요"
-              : "승인 완료 직후 나만 보는 3개년 실측 리포트가 열려요";
-          }
-        } else if (currentStep === 3 && totalSteps >= 3) {
-          const sec3 = one('[data-log-secondary="3"]');
-          if (sec3 && !sec3.hidden) {
-            if (stepSec >= 8) sec3.textContent = "위택스 재산세 납부 내역을 자동으로 확인하고 있어요...";
-            else if (stepSec >= 3) sec3.textContent = "승인 직후 주소는 소거되고 주택 공시가격 구간만 열려요";
-          }
-        }
       }, 1000);
     }
 
     const nextDelay = () => {
       if (document.hidden) return 2500;
-      if (isFactOnly) return 800;
+      if (isFactOnly) return 750;
       if (ticks < 20) return 150;
       if (ticks < 40) return 500;
       return 1500;
@@ -499,6 +538,7 @@
       window.clearTimeout(timer);
       timer = window.setTimeout(pollOnce, delay);
     };
+    triggerImmediateStatusPoll = () => schedule(200);
     const pollOnce = async () => {
       if (stopped) return;
       ticks += 1;
@@ -510,14 +550,15 @@
           if (nextTotal > totalSteps || data.progress.step > currentStep) {
             totalSteps = Math.max(totalSteps, nextTotal);
             currentStep = Math.max(currentStep, Number(data.progress.step || 1));
-            stepStartedAt = Date.now();
-            hiddenDuringStep = false;
             applyApproveStep(currentStep, totalSteps);
           }
+          syncConfirmControl(data.progress);
         }
         if (data.state === "approved") {
           stopped = true;
           if (ticker) window.clearInterval(ticker);
+          const confirmCard = one("[data-manual-confirm-card]");
+          if (confirmCard) confirmCard.hidden = true;
           if (isFactOnly) {
             applyApproveStep(totalSteps + 1, totalSteps);
             const ansRes = await fetch("/v1/sessions/" + sessionId() + "/answers", {
@@ -560,25 +601,7 @@
       if (!stopped) schedule(nextDelay());
     };
     document.addEventListener("visibilitychange", () => {
-      if (stopped) return;
-      if (document.hidden) {
-        hiddenDuringStep = true;
-        return;
-      }
-      if (
-        isFactOnly &&
-        hiddenDuringStep &&
-        confirmSentForStep !== currentStep &&
-        Date.now() - stepStartedAt >= 3000
-      ) {
-        confirmSentForStep = currentStep;
-        fetch("/v1/sessions/" + sessionId() + "/confirm", {
-          method: "POST",
-          cache: "no-store",
-          headers: { "content-type": "application/json" },
-          body: "{}",
-        }).catch(() => {});
-      }
+      if (stopped || document.hidden) return;
       schedule(150);
     });
     pollOnce();
@@ -1025,20 +1048,22 @@
       mintToken(target, target.dataset.choice);
     } else if (target.dataset.action === "confirm-phone-approval") {
       target.disabled = true;
-      const orig = target.textContent;
-      target.textContent = "승인 상태 확인 중...";
+      target.textContent = "기관에서 서명 완료 확인 중…";
+      const retryBox = one("[data-confirm-retry-box]");
+      if (retryBox) retryBox.hidden = true;
       fetch("/v1/sessions/" + sessionId() + "/confirm", {
         method: "POST",
         cache: "no-store",
         headers: { "content-type": "application/json" },
         body: "{}",
       })
-        .catch(() => {})
+        .catch(() => {
+          target.disabled = false;
+        })
         .finally(() => {
-          window.setTimeout(() => {
-            target.disabled = false;
-            target.textContent = orig;
-          }, 1800);
+          if (typeof triggerImmediateStatusPoll === "function") {
+            triggerImmediateStatusPoll();
+          }
         });
     }
   });

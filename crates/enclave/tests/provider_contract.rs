@@ -562,6 +562,62 @@ async fn codef_provider_enforces_call_count_two_year_truncation_and_same_level()
 }
 
 #[tokio::test]
+async fn codef_one_shot_hometax_waits_for_explicit_confirm_without_burning_retries() {
+    let h = CodefHarness::new(false).await;
+    let cfg = CodefConfig::new(
+        CodefEnv::Sandbox,
+        CodefCredentials {
+            client_id: "sandbox-cid".into(),
+            client_secret: "sandbox-csec".into(),
+            public_key: test_spki_b64(),
+        },
+        Some(h.base_url.clone()),
+        Some(h.base_url.clone()),
+        false,
+    )
+    .unwrap()
+    .with_one_shot_hometax(true)
+    .with_allow_masked_sandbox(false);
+    let provider = Arc::new(CodefProvider::new(cfg).unwrap());
+
+    let known = Secret::new(h.known());
+    let pending = provider.start(&known, AuthMethod::Kakao).await.unwrap();
+    let handle = pending.handle().clone();
+    let handle_str = handle.to_string();
+
+    let p_clone = Arc::clone(&provider);
+    let fetch_task = tokio::spawn(async move { p_clone.fetch(pending, years()).await });
+
+    // Wait briefly so `fetch` enters `wait_two_way_slot` on step 1 and the 600ms-staggered
+    // `national_tax` batch request lands, while ensuring NO `is2Way=true` call fires on its own.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let p0 = provider.step_progress_for(&handle_str).unwrap();
+    assert_eq!(p0.step, 1);
+    assert!(!p0.checking);
+    assert_eq!(p0.retry_count, 0);
+    assert_eq!(provider.call_count(), 2); // 1 proof_income + 1 staggered national_tax, 0 retries!
+
+    // Early click BEFORE signing on phone -> 1 retry recorded (`CF-03002`), still waiting cleanly.
+    provider.confirm_for(Some(&handle_str));
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let p1 = provider.step_progress_for(&handle_str).unwrap();
+    assert_eq!(p1.step, 1);
+    assert!(!p1.checking);
+    assert_eq!(p1.retry_count, 1);
+
+    // Now the user completes phone signing and taps confirm -> completes Push 1 & Push 2 cleanly.
+    h.approve(&handle);
+    provider.confirm_for(Some(&handle_str));
+    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+        .await
+        .expect("completed within timeout")
+        .unwrap()
+        .unwrap();
+    assert_eq!(scrape.years.len(), 3);
+    assert_eq!(scrape.arrears.national_tax, Some(false));
+}
+
+#[tokio::test]
 #[ignore = "calls live https://sandbox.codef.io; run with CODEF_SANDBOX_CLIENT_ID/SECRET/PUBLIC_KEY set"]
 async fn codef_live_sandbox_smoke() {
     let cfg = CodefConfig::from_env(

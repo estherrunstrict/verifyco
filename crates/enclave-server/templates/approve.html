@@ -29,8 +29,15 @@
 <div class="chat-body">
 <span class="chat-sender">보안 에이전트</span>
 <h1 class="chat-title" data-approve-title>첫 번째 인증을 승인해 주세요</h1>
-<p class="chat-text" data-approve-lead>휴대폰 앱에서 승인만 마치면 버튼 클릭 없이 다음 인증 요청으로 자동 전환돼요.</p>
+<p class="chat-text" data-approve-lead>휴대폰 인증 앱(카카오·토스·PASS)에서 서명을 끝까지 마친 뒤, 아래 승인 완료 버튼을 눌러 다음 단계로 진행해 주세요.</p>
 </div>
+</div>
+<div class="card gap-12" data-manual-confirm-card>
+<p class="sub" data-confirm-guide>1차 홈택스 인증 요청을 휴대폰으로 보냈어요. 앱에서 서명을 완료한 뒤에만 아래 버튼을 눌러 주세요.</p>
+<div class="alert" role="alert" data-confirm-retry-box hidden>
+<div><p class="alert-title" data-confirm-retry-text></p></div>
+</div>
+<button type="button" class="btn" data-action="confirm-phone-approval">1차 인증 승인 완료했어요 →</button>
 </div>
 <div class="agent-trace">
 <div class="trace-node is-active" data-step-box="1">
@@ -44,7 +51,7 @@
 <div class="trace-shimmer" data-step-shimmer="1"></div>
 <div class="trace-log" data-step-log="1">
 <div class="trace-log-line" data-log-primary="1">→ 휴대폰 간편인증 앱으로 1차 요청 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="1">승인 완료 시 자동으로 감지해 2차 요청을 시작해요</div>
+<div class="trace-log-line is-muted" data-log-secondary="1">앱에서 서명을 완료한 뒤 위 승인 완료 버튼을 눌러 주세요</div>
 </div>
 </div>
 </div>
@@ -59,7 +66,7 @@
 <div class="trace-shimmer" data-step-shimmer="2" hidden></div>
 <div class="trace-log" data-step-log="2" hidden>
 <div class="trace-log-line" data-log-primary="2">→ 2차 간편인증 요청이 휴대폰으로 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="2">승인 직후 내 3개년 실측 리포트가 바로 열려요</div>
+<div class="trace-log-line is-muted" data-log-secondary="2">앱에서 2차 서명 완료 후 위 버튼을 누르면 리포트가 열려요</div>
 </div>
 </div>
 </div>
@@ -74,7 +81,7 @@
 <div class="trace-shimmer" data-step-shimmer="3" hidden></div>
 <div class="trace-log" data-step-log="3" hidden>
 <div class="trace-log-line" data-log-primary="3">→ 3차 간편인증 요청이 휴대폰으로 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="3">승인 완료 직후 주소는 소거되고 구간 결과만 열려요</div>
+<div class="trace-log-line is-muted" data-log-secondary="3">앱에서 3차 서명 완료 후 위 버튼을 누르면 구간 결과가 열려요</div>
 </div>
 </div>
 </div>
@@ -88,10 +95,6 @@
 <p class="help">초대 전 나만 보는 3개년 상세 분석을 먼저 보여드려요</p>
 </div>
 </div>
-</div>
-<div class="card gap-12" data-manual-confirm-card>
-<p class="sub">휴대폰 앱(카카오·토스·PASS)에서 서명 승인을 마쳤는데도 화면이 바로 넘어가지 않으면 아래 버튼을 눌러 즉시 확인해 주세요.</p>
-<button type="button" class="btn btn-secondary" data-action="confirm-phone-approval">휴대폰에서 승인 완료했어요</button>
 </div>
 {% else %}
 <div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>

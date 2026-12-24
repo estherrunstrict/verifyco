@@ -13,49 +13,44 @@
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">🔐 3 / 4</span></header>
-<div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
-<div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
-</div>
-<form method="post" class="content flow-screen" data-form="identity" novalidate>
-<div class="flow-head">
-<div class="row-between">
-<span class="glass-chip">🫧 조회 직후 즉시 소거</span>
+<header class="top">
+<span class="brand">FairProve</span>
 <span class="glass-chip" data-id-readiness>0 / 4</span>
-</div>
+<button type="submit" form="identity-form" class="top-submit-btn">완료 →</button>
+</header>
+<form id="identity-form" method="post" class="content flow-screen" data-form="identity" novalidate>
+<div class="row-between">
 <h1 class="flow-title">🔐 본인 확인</h1>
+<span class="glass-chip">🫧 즉시 소거</span>
 </div>
 <div class="kakao-inapp-strip" data-kakao-inapp-banner hidden>
-<strong>💬 카톡 인앱 연결됨 · 앱 전환 없이 바로 지갑 서명</strong>
+<strong>💬 카톡 인앱 연결됨 · 앱 전환 없이 지갑 서명</strong>
 </div>
-<div class="card glass-card gap-10">
+<div class="card glass-card gap-8">
 <div class="grid2">
 <div class="field" data-field="name">
 <label class="field-label" for="id-name">👤 이름 <span class="field-ready" data-ready-for="name" hidden></span></label>
-<span class="input-wrap input-sm"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
+<span class="input-wrap input-sm"><input id="id-name" name="name" type="text" autocomplete="name" enterkeyhint="next" placeholder="홍길동"></span>
 <p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
 <label class="field-label" for="id-birth">🎂 생년월일 <span class="field-ready" data-ready-for="birth_date" hidden></span></label>
-<span class="input-wrap input-sm"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
+<span class="input-wrap input-sm"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" enterkeyhint="next" placeholder="19930417" maxlength="10"></span>
 <p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
 <div class="grid2">
 <div class="field" data-field="phone">
 <label class="field-label" for="id-phone">📱 휴대폰 <span class="field-ready" data-ready-for="phone" hidden></span></label>
-<span class="input-wrap input-sm"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
+<span class="input-wrap input-sm"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" enterkeyhint="next" placeholder="01012345678" maxlength="13"></span>
 <p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="rrn_back">
 <label class="field-label" for="id-rrn-back">🔑 주민번호 뒤 7자리 <span class="field-ready" data-ready-for="rrn_back" hidden></span></label>
-<span class="input-wrap input-sm"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="•••••••" maxlength="7"></span>
+<span class="input-wrap input-sm"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" enterkeyhint="done" placeholder="•••••••" maxlength="7"></span>
 <p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
-<label class="opt-check opt-compact"><input type="checkbox" name="include_wetax" value="1"><span>🏠 보유 주택 공시가격 구간도 함께 조회 (선택)</span></label>
-</div>
-<div class="card glass-card gap-8">
 <fieldset class="choice" data-field="method">
 <legend class="field-label">📲 인증 앱</legend>
 <div class="pills pills-grid-4">
@@ -74,12 +69,13 @@
 </div>
 <p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
+<label class="opt-check opt-compact"><input type="checkbox" name="include_wetax" value="1"><span>🏠 주택 공시가격 구간도 함께 조회 (선택)</span></label>
 </div>
 <div class="alert alert-compact" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>
 </div>
 <div class="flow-dock">
-<button type="submit" class="btn">🚀 인증 요청하기</button>
+<button type="submit" class="btn">✅ 본인확인 완료 · 인증 시작</button>
 </div>
 </form>
 </main>

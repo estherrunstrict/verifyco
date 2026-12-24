@@ -1603,33 +1603,30 @@ body {
   padding: 8px 18px 0;
 }
 
-/* Lock ALL non-result flow pages to 100dvh zero-scroll; keep report, private, home, and legal docs scrollable */
+/* Single-Viewport Flow Layout: fits 100svh on one screen without clipping bottom CTA buttons when mobile WebView chrome or virtual keyboards shrink the viewport */
 body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) {
-  height: 100dvh;
-  max-height: 100dvh;
+  min-height: 100svh;
+  min-height: 100dvh;
   padding: 6px;
-  overflow: hidden;
 }
 body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) .app {
   max-width: 520px;
-  height: calc(100dvh - 12px);
-  min-height: 0;
-  max-height: calc(100dvh - 12px);
+  min-height: calc(100svh - 12px);
+  min-height: calc(100dvh - 12px);
   border-radius: 26px;
-  overflow: hidden;
 }
 html[data-inapp="kakao"] body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) {
   padding: 0;
 }
 html[data-inapp="kakao"] body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) .app {
-  height: 100dvh;
-  max-height: 100dvh;
+  min-height: 100svh;
+  min-height: 100dvh;
   border-radius: 0;
 }
 body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) main {
   flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]):not([data-page="privacy"]):not([data-page="terms"]):not([data-page="refund"]) .site-footer {
   padding: 4px 14px calc(6px + env(safe-area-inset-bottom));
@@ -1654,21 +1651,18 @@ body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]
 
 .flow-screen {
   flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
-  padding: 12px 14px 8px;
-  overflow: hidden;
+  gap: 8px;
+  padding: 10px 14px 8px;
 }
 .flow-slide {
   flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 .flow-center {
   align-items: center;
@@ -1677,12 +1671,12 @@ body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]
 .flow-head {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
 }
 .flow-title {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 850;
   line-height: 1.24;
   letter-spacing: -0.03em;
@@ -1693,16 +1687,20 @@ body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.42;
   color: var(--muted);
   word-break: keep-all;
 }
 .flow-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
   width: 100%;
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-top: auto;
+  padding-top: 6px;
 }
 .flow-foot-stack {
   display: flex;

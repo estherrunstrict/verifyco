@@ -149,7 +149,7 @@
       rrnBadge.hidden = true;
     }
 
-    const counter = one("[data-id-readiness]", form);
+    const counter = one("[data-id-readiness]");
     if (counter) {
       counter.textContent = readyCount === 4 ? "READY ✓" : readyCount + " / 4";
     }
@@ -280,8 +280,8 @@
       return;
     }
 
-    const button = one('button[type="submit"]', form);
-    button.disabled = true;
+    const submitButtons = Array.from(document.querySelectorAll('button[type="submit"]'));
+    for (const btn of submitButtons) btn.disabled = true;
     try {
       const res = await fetch("/v1/sessions/" + sessionId() + "/auth", {
         method: "POST",
@@ -313,7 +313,7 @@
     } catch {
       showBox("[data-auth-error]", "[data-auth-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
     }
-    button.disabled = false;
+    for (const btn of submitButtons) btn.disabled = false;
   }
 
   function setBadgeWithDot(el, className, text, withDot) {
@@ -1314,8 +1314,8 @@
       return;
     }
 
-    const button = one('button[type="submit"]', form);
-    button.disabled = true;
+    const submitButtons = Array.from(document.querySelectorAll('button[type="submit"]'));
+    for (const btn of submitButtons) btn.disabled = true;
     try {
       const ansRes = await fetch("/v1/sessions/" + sessionId() + "/answers", {
         method: "POST",

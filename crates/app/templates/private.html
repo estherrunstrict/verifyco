@@ -2,19 +2,23 @@
 {% block title %}나만 보는 결과 · FairProve{% endblock %}
 {% block body %}data-page="private" data-token="{{ token }}"{% if verified %} data-verified="true" data-checks="{{ checks_json }}" data-needs-key{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-title">나만 보는 결과</span></header>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill">나만 보는 결과</span></header>
 <div class="content gap-18">
 <span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
 {% if verified %}
 <div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 나만 보는 결과를 열 수 있어요.</p></div></div>
 <div class="alert" role="alert" data-private-error hidden><div><p class="alert-title" data-private-error-text></p></div></div>
-<div class="card gap-12 pad-24" data-private-card hidden>
-<div class="row-between"><span class="eyebrow">홈택스 인증 요약</span><span class="chip chip-green">직접 입력 0개</span></div>
+<div class="card gap-16 pad-24" data-private-card hidden>
+<div class="row-between"><span class="eyebrow" data-private-segment>1인 가구 중 순자산</span><span class="chip chip-green">공적자료 실측 완료</span></div>
+<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num" data-private-top></span><span class="big-pct">%</span></span></div>
+<progress class="meter" max="100" value="0" data-private-meter></progress>
+<div class="meter-ends"><span>하위</span><span>상위</span></div>
 <div class="stack-8">
 <div class="check-row"><span class="item">최근 3년 소득금액증명 · 결정세액 실측</span><span class="chip chip-green">확인 완료</span></div>
 <div class="check-row"><span class="item">최근 3년 연말정산 카드·현금영수증 지출 실측</span><span class="chip chip-green">확인 완료</span></div>
-<div class="check-row"><span class="item">4대 보험 · 연금 공제 반영</span><span class="chip chip-green">확인 완료</span></div>
 </div>
+<p class="help" data-private-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
+<div data-private-source></div>
 <p class="help">원본 금액은 어디에도 남기지 않았어요.</p>
 </div>
 <div class="card gap-12" data-private-checks-card hidden>

@@ -1,40 +1,40 @@
 <section class="stack-12" aria-label="참여 단계 선택" data-level-chooser>
-<div class="card card-dark gap-14 level-card">
+<div class="card card-dark gap-14 level-card" data-level-card="VERIFIED">
 <div class="level-head">
 {% if daily_cap_reached %}
 <span class="chip chip-amber">오늘 접수 마감</span>
 {% else %}
-<span class="chip chip-navy">추천 · 2인 합산</span>
+<span class="chip chip-navy">예비 부부 추천 · 2인 합산</span>
 {% endif %}
 <span class="level-price tnum">{{ verified_price_display }}</span>
 </div>
 <div class="stack-4">
 <h2 class="card-dark-title">간편인증 실측 리포트</h2>
-<p class="dark-note">직접 입력 설문 없이 홈택스 최근 3년 소득·실제 지출·클린 체크 사실만으로 합산 저축 여력을 확인해요. 원본은 즉시 삭제돼요.</p>
+<p class="dark-note">직접 입력 설문 없이 홈택스·위택스 최근 3년 공적자료와 클린 체크 사실만으로 나만 보는 리포트를 먼저 확인·봉인한 뒤 파트너를 초대해요. 원본은 즉시 소거돼요.</p>
 </div>
 <div class="dark-pills" aria-hidden="true">
-<span class="dark-pill">직접 입력 0개</span>
-<span class="dark-pill">최근 3년 실측 현금흐름</span>
-<span class="dark-pill">클린 체크</span>
+<span class="dark-pill">1 · 결제 및 동의</span>
+<span class="dark-pill">2 · 휴대폰 간편인증</span>
+<span class="dark-pill">3 · 내 3개년 봉인 후 초대</span>
 </div>
 {% if daily_cap_reached %}
 <p class="dark-cap-notice" role="status">오늘은 접수가 끝났어요. 내일 다시 열려요.</p>
 <button type="button" class="btn btn-accent" disabled>오늘은 접수가 끝났어요</button>
 {% else %}
-<p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건</p>
+<p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건 · 7일 미참여 100% 자동 환불</p>
 <button type="button" class="btn btn-accent" data-action="create" data-level="VERIFIED">간편인증 리포트 시작</button>
 {% endif %}
 </div>
-<div class="card gap-14 level-card">
+<div class="card gap-14 level-card" data-level-card="SELF_TYPED">
 <div class="level-head">
-<span class="chip chip-gray">직접 입력 · 예상치</span>
+<span class="chip chip-gray">가벼운 첫 대화 · 예상치</span>
 <span class="level-price level-price-free">무료</span>
 </div>
 <div class="stack-4">
-<h2 class="h2">무료 계산</h2>
-<p class="sub">각자 숫자를 직접 입력해 합친 자산 위치와 모으는 속도를 먼저 계산해 봐요.</p>
+<h2 class="h2">무료 계산 리포트</h2>
+<p class="sub">각자 숫자를 비공개로 입력해 신혼 출발선이 될 합산 순자산 위치와 월 저축 속도를 공표통계 기준으로 먼저 맞춰봐요.</p>
 </div>
 <button type="button" class="btn btn-secondary" data-action="create" data-level="SELF_TYPED">무료 계산 시작</button>
 </div>
-<p class="note center">초대받은 상대도 같은 단계로 마쳐야 리포트가 열려요. 더 낮은 단계로는 참여할 수 없어요.</p>
+<p class="note center">초대받은 파트너도 같은 단계로 마쳐야 리포트가 열려요. 더 낮은 단계로는 참여할 수 없어요.</p>
 </section>

@@ -191,6 +191,18 @@
     for (const el of all("[data-has-share]")) el.hidden = !(link && navigator.share);
     if (page() === "invite" && link) initKakaoForm();
 
+    if (page() === "start") {
+      const mode = new URLSearchParams(location.search).get("mode");
+      const targetLevel = mode === "verified" ? "VERIFIED" : mode === "free" ? "SELF_TYPED" : null;
+      if (targetLevel) {
+        const card = one('[data-level-card="' + targetLevel + '"]');
+        if (card) {
+          card.classList.add("is-highlighted");
+          const btn = one('[data-action="create"]', card);
+          if (btn && !btn.disabled) btn.focus({ preventScroll: true });
+        }
+      }
+    }
     if (page() === "consent") syncConsent();
     if (page() === "return") handleReturn();
     if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();

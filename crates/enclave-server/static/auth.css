@@ -936,6 +936,29 @@ a.btn-secondary:hover { color: #ffffff; }
 .chat-text { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--ink-2); word-break: keep-all; overflow-wrap: break-word; }
 .chat-user { align-self: flex-end; max-width: 82%; padding: 8px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 13px; font-weight: 750; color: var(--ink); line-height: 1.4; word-break: keep-all; }
 
+html[data-inapp="kakao"] body { padding: 0; background: var(--bg); }
+html[data-inapp="kakao"] .app { border-radius: 0; min-height: 100vh; min-height: 100dvh; }
+.kakao-inapp-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff9cc 0%, #fee500 100%);
+  border: 1px solid rgba(25, 25, 25, 0.14);
+  color: #191919;
+}
+.kakao-inapp-strip strong {
+  font-size: 12.5px;
+  font-weight: 850;
+}
+.kakao-inapp-strip span {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: rgba(25, 25, 25, 0.8);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .content { animation: none; }
   .status-dot { animation: none; }

@@ -57,6 +57,8 @@ pub struct RoomsOptions {
     pub approvals_per_person: u8,
     pub result_retention_days: u32,
     pub rate_limiter: Arc<RateLimiter>,
+    pub kakao_js_key: Option<String>,
+    pub alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
 }
 
 #[derive(Clone)]
@@ -71,6 +73,8 @@ pub struct Rooms {
     approvals_per_person: u8,
     result_retention_days: u32,
     rate_limiter: Arc<RateLimiter>,
+    kakao_js_key: Option<String>,
+    alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
 }
 
 impl Rooms {
@@ -96,6 +100,8 @@ impl Rooms {
                 approvals_per_person: DEFAULT_APPROVALS_PER_PERSON,
                 result_retention_days: DEFAULT_RESULT_RETENTION_DAYS,
                 rate_limiter: Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
+                kakao_js_key: None,
+                alimtalk: None,
             },
         )
     }
@@ -116,6 +122,8 @@ impl Rooms {
             approvals_per_person: options.approvals_per_person,
             result_retention_days: options.result_retention_days,
             rate_limiter: options.rate_limiter,
+            kakao_js_key: options.kakao_js_key,
+            alimtalk: options.alimtalk,
         }
     }
 }
@@ -191,8 +199,10 @@ async fn origin_guard(
     if matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) || matches!(request.uri().path(), "/api/pay/webhook" | "/a2a/jsonrpc")
-    {
+    ) || matches!(
+        request.uri().path(),
+        "/api/pay/webhook" | "/a2a/jsonrpc" | "/api/kakao/skill"
+    ) {
         return next.run(request).await;
     }
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
@@ -271,6 +281,15 @@ async fn log_request(request: Request, next: middleware::Next) -> Response {
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; \
     img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; \
+    frame-ancestors 'none'";
+
+const KAKAO_INVITE_CSP: &str = "default-src 'self'; \
+    script-src 'self' https://t1.kakaocdn.net; \
+    style-src 'self'; font-src 'self'; \
+    img-src 'self' data: https://*.kakaocdn.net; \
+    connect-src 'self' https://*.kakao.com; \
+    frame-src https://*.kakao.com; \
+    base-uri 'none'; form-action 'self' https://*.kakao.com; \
     frame-ancestors 'none'";
 
 const HSTS: &str = "max-age=31536000; includeSubDomains";
@@ -464,6 +483,8 @@ struct InvitePage {
     verified: bool,
     level_label: &'static str,
     arrears_item: Option<String>,
+    kakao_js_key: Option<String>,
+    alimtalk_subscribed: bool,
 }
 
 #[derive(Template)]
@@ -475,6 +496,7 @@ struct WaitingPage {
     me_done: bool,
     other_done: bool,
     days_left: i64,
+    alimtalk_subscribed: bool,
 }
 
 #[derive(Template)]
@@ -992,7 +1014,7 @@ async fn room_page(
         ),
         Stage::Input if verified => render_consent(&rooms, &token, &seat, addr, "/r/{token}").await,
         Stage::Input => input(&token, &seat),
-        Stage::Waiting => waiting(&token, &seat, now),
+        Stage::Waiting => waiting(&rooms, &token, &seat, now),
         Stage::Held => held(&rooms, &token, &seat).await,
         Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&token, &seat).await,
@@ -1222,23 +1244,39 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
         return failure_page(Failure::NotFound);
     }
     let verified = seat.view.level.base == BaseLevel::Verified;
-    match seat_stage(&seat, OffsetDateTime::now_utc()) {
+    let now = OffsetDateTime::now_utc();
+    match seat_stage(&seat, now) {
         Stage::PendingPayment => to_checkout(&token).into_response(),
         Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::Opened | Stage::Held => to_room(&token).into_response(),
         stage if verified && stage != Stage::Waiting => to_room(&token).into_response(),
-        stage => render(
-            InvitePage {
-                token: token.to_hex(),
-                me_done: stage == Stage::Waiting,
-                verified,
-                level_label: level_label(&seat.view.level),
-                arrears_item: verified
-                    .then(|| format_arrears_item(&seat.view.level.checks))
-                    .flatten(),
-            },
-            StatusCode::OK,
-        ),
+        stage => {
+            let alimtalk_subscribed = rooms
+                .alimtalk
+                .as_ref()
+                .is_some_and(|q| q.has_subscription(seat.room_id, seat.partner, now));
+            let mut resp = render(
+                InvitePage {
+                    token: token.to_hex(),
+                    me_done: stage == Stage::Waiting,
+                    verified,
+                    level_label: level_label(&seat.view.level),
+                    arrears_item: verified
+                        .then(|| format_arrears_item(&seat.view.level.checks))
+                        .flatten(),
+                    kakao_js_key: rooms.kakao_js_key.clone(),
+                    alimtalk_subscribed,
+                },
+                StatusCode::OK,
+            );
+            if rooms.kakao_js_key.is_some() {
+                resp.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static(KAKAO_INVITE_CSP),
+                );
+            }
+            resp
+        }
     }
 }
 
@@ -1253,13 +1291,22 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
         Stage::Opened => report(&rooms, &token, &seat, now).await,
         Stage::Expired => rooms.ended(&token, &seat).await,
         Stage::Held => held(&rooms, &token, &seat).await,
-        Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&token, &seat, now),
+        Stage::Join { .. } | Stage::Input | Stage::Waiting => waiting(&rooms, &token, &seat, now),
     }
 }
 
-fn waiting(token: &ParticipantToken, seat: &ParticipantSeat, now: OffsetDateTime) -> Response {
+fn waiting(
+    rooms: &Rooms,
+    token: &ParticipantToken,
+    seat: &ParticipantSeat,
+    now: OffsetDateTime,
+) -> Response {
     let me_done = seat.view.sealed_by.contains(&seat.partner);
     let other_done = seat.view.sealed_by.contains(&seat.partner.other());
+    let alimtalk_subscribed = rooms
+        .alimtalk
+        .as_ref()
+        .is_some_and(|q| q.has_subscription(seat.room_id, seat.partner, now));
     render(
         WaitingPage {
             token: token.to_hex(),
@@ -1268,6 +1315,7 @@ fn waiting(token: &ParticipantToken, seat: &ParticipantSeat, now: OffsetDateTime
             me_done,
             other_done,
             days_left: days_left(seat, now),
+            alimtalk_subscribed,
         },
         StatusCode::OK,
     )
@@ -1329,7 +1377,7 @@ async fn report(
         ),
         Ok(ReportRead::Expired | ReportRead::Swept) => render(ExpiredPage, StatusCode::OK),
         Ok(ReportRead::Held) => held(rooms, token, seat).await,
-        Ok(ReportRead::Waiting) => waiting(token, seat, now),
+        Ok(ReportRead::Waiting) => waiting(rooms, token, seat, now),
         Err(err) => {
             tracing::error!(error = %err, "report page failed");
             failure_page(Failure::Internal)
@@ -1694,6 +1742,12 @@ async fn submit(
         return api_error(StatusCode::CONFLICT, "already_submitted");
     }
 
+    if outcome.to == RoomStatus::Opened
+        && let Some(alimtalk) = rooms.alimtalk.as_ref()
+    {
+        alimtalk.notify_room_opened(seat.room_id).await;
+    }
+
     match &submission {
         Submission::SelfTyped { input, .. } => {
             let private = match engine::private_result(input.engine(), &rooms.table) {
@@ -1738,11 +1792,19 @@ async fn disclose(
         };
     };
     match rooms.store.disclose_by_token(&token, &key).await {
-        Ok(outcome) => Json(json!({
-            "from": outcome.from.as_str(),
-            "to": outcome.to.as_str(),
-        }))
-        .into_response(),
+        Ok(outcome) => {
+            if outcome.to == RoomStatus::Opened
+                && let Some(alimtalk) = rooms.alimtalk.as_ref()
+                && let Ok(Some(seat)) = rooms.store.seat(&token).await
+            {
+                alimtalk.notify_room_opened(seat.room_id).await;
+            }
+            Json(json!({
+                "from": outcome.from.as_str(),
+                "to": outcome.to.as_str(),
+            }))
+            .into_response()
+        }
         Err(err) => room_error_response(err),
     }
 }
@@ -1782,11 +1844,19 @@ async fn reverify(
         .reverify_by_token(&token, &key, &partner_token)
         .await
     {
-        Ok(outcome) => Json(json!({
-            "from": outcome.from.as_str(),
-            "to": outcome.to.as_str(),
-        }))
-        .into_response(),
+        Ok(outcome) => {
+            if outcome.to == RoomStatus::Opened
+                && let Some(alimtalk) = rooms.alimtalk.as_ref()
+                && let Ok(Some(seat)) = rooms.store.seat(&token).await
+            {
+                alimtalk.notify_room_opened(seat.room_id).await;
+            }
+            Json(json!({
+                "from": outcome.from.as_str(),
+                "to": outcome.to.as_str(),
+            }))
+            .into_response()
+        }
         Err(err) => room_error_response(err),
     }
 }

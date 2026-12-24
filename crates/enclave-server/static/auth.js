@@ -1510,7 +1510,32 @@
     }
   }
 
+  function syncKakaoInAppSheet() {
+    const ua = navigator.userAgent || "";
+    const params = new URLSearchParams(window.location.search);
+    let active = ua.includes("KAKAOTALK") || params.get("inapp") === "kakao";
+    if (!active) {
+      try {
+        active = sessionStorage.getItem("verify:inapp") === "kakao";
+      } catch {
+        active = false;
+      }
+    }
+    if (!active) return;
+    document.documentElement.dataset.inapp = "kakao";
+    try {
+      sessionStorage.setItem("verify:inapp", "kakao");
+    } catch {
+      // Restricted WebView storage.
+    }
+    const banner = one("[data-kakao-inapp-banner]");
+    if (banner) banner.hidden = false;
+    const kakaoRadio = one('input[name="method"][value="kakao"]');
+    if (kakaoRadio) kakaoRadio.checked = true;
+  }
+
   function init() {
+    syncKakaoInAppSheet();
     if (page() === "identity") updateIdentityReadiness(one('[data-form="identity"]'));
     else if (page() === "approve") startApprovePoll();
     else if (page() === "questions" && document.body.dataset.ready === "true") loadReadyPreview();

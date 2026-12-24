@@ -132,8 +132,41 @@
   const all = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const one = (sel, root = document) => root.querySelector(sel);
 
+  const INAPP_KEY = "verify:inapp";
+
+  function detectKakaoInApp() {
+    const ua = navigator.userAgent || "";
+    const params = new URLSearchParams(location.search);
+    let active =
+      ua.includes("KAKAOTALK") ||
+      params.get("inapp") === "kakao" ||
+      document.body.dataset.inappEntry === "kakao";
+    if (!active) {
+      try {
+        active = sessionStorage.getItem(INAPP_KEY) === "kakao";
+      } catch {
+        active = false;
+      }
+    }
+    if (active) {
+      document.documentElement.dataset.inapp = "kakao";
+      try {
+        sessionStorage.setItem(INAPP_KEY, "kakao");
+      } catch {
+        // Storage unavailable in restricted browser mode.
+      }
+    }
+    return active;
+  }
+
+  function isKakaoInApp() {
+    return document.documentElement.dataset.inapp === "kakao";
+  }
+
   function inviteLink(frag) {
-    return frag.key && frag.peer ? location.origin + "/r/" + frag.peer + "#" + frag.key : null;
+    if (!frag.key || !frag.peer) return null;
+    const suffix = isKakaoInApp() ? "?inapp=kakao" : "";
+    return location.origin + "/r/" + frag.peer + suffix + "#" + frag.key;
   }
 
   let authInFlight = false;
@@ -166,6 +199,7 @@
   function init() {
     authInFlight = false;
     pendingRetry = null;
+    detectKakaoInApp();
     sweepExpiredFallbackFragments();
     initCookieNotice();
     restoreFragment();
@@ -293,6 +327,14 @@
 
   async function create(button) {
     const level = button.dataset.level || "SELF_TYPED";
+    if (button.dataset.inapp === "kakao") {
+      document.documentElement.dataset.inapp = "kakao";
+      try {
+        sessionStorage.setItem(INAPP_KEY, "kakao");
+      } catch {
+        // Storage unavailable in restricted browser mode.
+      }
+    }
     const buttons = all('[data-action="create"]');
     for (const btn of buttons) btn.disabled = true;
     const error = one("[data-create-error]");
@@ -319,8 +361,9 @@
         throw new Error(String(res.status));
       }
       const room = await res.json();
-      const target = room.checkout_path || ("/r/" + room.token_a);
-      location.assign(target + "#" + room.key + "." + room.token_b);
+      const baseTarget = room.checkout_path || ("/r/" + room.token_a);
+      const query = isKakaoInApp() ? "?inapp=kakao" : "";
+      location.assign(baseTarget + query + "#" + room.key + "." + room.token_b);
     } catch {
       if (error) error.hidden = false;
       for (const btn of buttons) btn.disabled = false;
@@ -363,7 +406,10 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.redirect_url) {
-        location.assign(data.redirect_url);
+        const nextUrl = isKakaoInApp()
+          ? data.redirect_url + (data.redirect_url.includes("?") ? "&" : "?") + "inapp=kakao"
+          : data.redirect_url;
+        location.assign(nextUrl);
         return;
       }
       clearSavedFragment();
@@ -1124,6 +1170,251 @@
     }
   }
 
+  function kakaoInviteLink(frag) {
+    if (!frag.key || !frag.peer) return null;
+    return location.origin + "/r/" + frag.peer + "?inapp=kakao#" + frag.key;
+  }
+
+  async function sendViaKakao() {
+    const frag = fragment();
+    const link = kakaoInviteLink(frag);
+    if (!link) return;
+    const jsKey = (document.body.dataset.kakaoJsKey || "").trim();
+    if (jsKey && window.Kakao && window.Kakao.Share) {
+      try {
+        if (!window.Kakao.isInitialized()) {
+          window.Kakao.init(jsKey);
+        }
+        window.Kakao.Share.sendDefault({
+          objectType: "feed",
+          content: {
+            title: "우리 둘이 함께하면 어떤 미래일까? · FairProve",
+            description: shareBody(),
+            imageUrl: location.origin + "/static/fairprove-hero.jpg",
+            link: {
+              mobileWebUrl: link,
+              webUrl: link,
+            },
+          },
+          buttons: [
+            {
+              title: "카톡 안에서 바로 참여하기",
+              link: {
+                mobileWebUrl: link,
+                webUrl: link,
+              },
+            },
+          ],
+        });
+        return;
+      } catch {
+        // Fall through to native mobile share or clipboard fallback.
+      }
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "우리 둘이 함께하면 어떤 미래일까? · FairProve",
+          text: shareBody(),
+          url: link,
+        });
+        return;
+      } catch {
+        return;
+      }
+    }
+    await copy("message");
+  }
+
+  async function subscribeAlimtalk(button) {
+    const phoneInput = one("[data-notify-phone]");
+    const errEl = one("[data-notify-error]");
+    const formEl = one("[data-notify-form]");
+    const doneEl = one("[data-notify-done]");
+    if (!phoneInput) return;
+    if (errEl) errEl.hidden = true;
+    const raw = phoneInput.value.trim();
+    if (!raw) {
+      if (errEl) {
+        errEl.textContent = "휴대폰 번호를 입력해 주세요.";
+        errEl.hidden = false;
+      }
+      return;
+    }
+    button.disabled = true;
+    try {
+      const res = await fetch("/api/r/" + token() + "/kakao/notify", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phone: raw }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.subscribed) {
+        phoneInput.value = "";
+        if (formEl) formEl.hidden = true;
+        if (doneEl) doneEl.hidden = false;
+        return;
+      }
+      if (errEl) {
+        errEl.textContent = data.error === "invalid_phone"
+          ? "올바른 휴대폰 번호(010으로 시작하는 10~11자리)를 입력해 주세요."
+          : "알림톡 신청에 실패했어요. 잠시 후 다시 시도해 주세요.";
+        errEl.hidden = false;
+      }
+    } catch {
+      if (errEl) {
+        errEl.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
+        errEl.hidden = false;
+      }
+    }
+    button.disabled = false;
+  }
+
+  function renderKakaoBotButtons(container, buttons) {
+    if (!Array.isArray(buttons) || buttons.length === 0) return;
+    const wrap = document.createElement("div");
+    wrap.className = "kakao-bot-btns";
+    for (const btn of buttons) {
+      if (btn.action === "webLink" && typeof btn.webLinkUrl === "string") {
+        const a = document.createElement("a");
+        a.className = "btn btn-kakao kakao-bot-btn";
+        a.href = btn.webLinkUrl;
+        a.textContent = btn.label || "열기";
+        wrap.append(a);
+      } else {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-outline kakao-bot-btn";
+        b.dataset.action = "kakao-bot-send";
+        b.dataset.utterance = btn.messageText || btn.label || "";
+        if (btn.extra && btn.extra.intent) b.dataset.intent = btn.extra.intent;
+        if (btn.extra && btn.extra.level) b.dataset.level = btn.extra.level;
+        if (btn.extra && btn.extra.room_token) b.dataset.roomToken = btn.extra.room_token;
+        b.textContent = btn.label || "선택";
+        wrap.append(b);
+      }
+    }
+    container.append(wrap);
+  }
+
+  function appendKakaoBotReply(logEl, data) {
+    const outputs = (data && data.template && data.template.outputs) || [];
+    const msg = document.createElement("div");
+    msg.className = "kakao-bot-msg";
+    const sender = document.createElement("span");
+    sender.className = "kakao-bot-name";
+    sender.textContent = "FairProve 공식 채널 봇";
+    msg.append(sender);
+
+    for (const out of outputs) {
+      if (out.simpleText && out.simpleText.text) {
+        const card = document.createElement("div");
+        card.className = "kakao-bot-card";
+        const p = document.createElement("p");
+        p.textContent = out.simpleText.text;
+        card.append(p);
+        msg.append(card);
+      } else if (out.textCard || out.basicCard) {
+        const src = out.textCard || out.basicCard;
+        const card = document.createElement("div");
+        card.className = "kakao-bot-card";
+        if (src.title) {
+          const title = document.createElement("strong");
+          title.textContent = src.title;
+          card.append(title);
+        }
+        if (src.description) {
+          const desc = document.createElement("p");
+          desc.textContent = src.description;
+          card.append(desc);
+        }
+        renderKakaoBotButtons(card, src.buttons);
+        msg.append(card);
+      } else if (out.carousel && Array.isArray(out.carousel.items)) {
+        const grid = document.createElement("div");
+        grid.className = "kakao-bot-carousel";
+        for (const item of out.carousel.items) {
+          const card = document.createElement("div");
+          card.className = "kakao-bot-card";
+          if (item.title) {
+            const title = document.createElement("strong");
+            title.textContent = item.title;
+            card.append(title);
+          }
+          if (item.description) {
+            const desc = document.createElement("p");
+            desc.textContent = item.description;
+            card.append(desc);
+          }
+          renderKakaoBotButtons(card, item.buttons);
+          grid.append(card);
+        }
+        msg.append(grid);
+      } else if (out.itemCard) {
+        const ic = out.itemCard;
+        const card = document.createElement("div");
+        card.className = "kakao-bot-card";
+        if (ic.head && ic.head.title) {
+          const title = document.createElement("strong");
+          title.textContent = ic.head.title;
+          card.append(title);
+        }
+        if (Array.isArray(ic.itemList)) {
+          const dl = document.createElement("dl");
+          dl.className = "source-list";
+          for (const row of ic.itemList) {
+            const dt = document.createElement("dt");
+            dt.textContent = row.title || "";
+            const dd = document.createElement("dd");
+            dd.textContent = row.description || "";
+            dl.append(dt, dd);
+          }
+          card.append(dl);
+        }
+        renderKakaoBotButtons(card, ic.buttons);
+        msg.append(card);
+      }
+    }
+    logEl.append(msg);
+    msg.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  async function sendKakaoBotUtterance(button) {
+    const logEl = one("[data-kakao-bot-log]");
+    if (!logEl) return;
+    const utterance = button.dataset.utterance || "메뉴";
+    const clientExtra = {};
+    if (button.dataset.intent) clientExtra.intent = button.dataset.intent;
+    if (button.dataset.level) clientExtra.level = button.dataset.level;
+    if (button.dataset.roomToken) clientExtra.room_token = button.dataset.roomToken;
+
+    const userBubble = document.createElement("div");
+    userBubble.className = "kakao-bot-user";
+    userBubble.textContent = utterance;
+    logEl.append(userBubble);
+
+    button.disabled = true;
+    try {
+      const res = await fetch("/api/kakao/skill", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          userRequest: { utterance, timezone: "Asia/Seoul" },
+          action: { clientExtra },
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        appendKakaoBotReply(logEl, data);
+      }
+    } catch {
+      // Keep UI responsive on transient error.
+    }
+    button.disabled = false;
+  }
+
   async function interest(button) {
     button.disabled = true;
     const done = one("[data-interest-done]");
@@ -1194,6 +1485,9 @@
     else if (target.dataset.action === "disclose") discloseNotice();
     else if (target.dataset.action === "retry-return" && pendingRetry) pendingRetry();
     else if (target.dataset.action === "refresh-report") refreshReport(target);
+    else if (target.dataset.action === "kakao-send") sendViaKakao();
+    else if (target.dataset.action === "subscribe-alimtalk") subscribeAlimtalk(target);
+    else if (target.dataset.action === "kakao-bot-send") sendKakaoBotUtterance(target);
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);
     else if (target.dataset.action === "ack-cookie") ackCookieNotice();

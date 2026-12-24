@@ -1298,6 +1298,259 @@ a.btn-secondary:hover { color: #ffffff; }
   word-break: keep-all;
 }
 
+/* KakaoTalk Mode 3 In-App Launcher, Chatbot Simulator & AlimTalk Opt-in */
+.top-pill-kakao {
+  background: #fee500;
+  color: #191919;
+  font-weight: 850;
+}
+html[data-inapp="kakao"] body {
+  padding: 0;
+  background: var(--bg);
+}
+html[data-inapp="kakao"] .app {
+  border-radius: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.kakao-entry-banner {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff9cc 0%, #fee500 100%);
+  border: 1px solid rgba(25, 25, 25, 0.14);
+  color: #191919;
+  text-decoration: none;
+  transition: transform 120ms ease, box-shadow 140ms ease;
+}
+.kakao-entry-banner:hover {
+  color: #191919;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.25);
+}
+.kakao-entry-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: #191919;
+  color: #fee500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kakao-entry-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.kakao-entry-copy strong {
+  font-size: 13.5px;
+  font-weight: 850;
+  line-height: 1.3;
+}
+.kakao-entry-copy span {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: rgba(25, 25, 25, 0.72);
+}
+.kakao-entry-arrow {
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.kakao-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 18px;
+  border-radius: 22px;
+  background:
+    radial-gradient(280px 160px at 96% 0%, rgba(254, 229, 0, 0.35), transparent 72%),
+    var(--card);
+  border: 1.5px solid rgba(25, 25, 25, 0.14);
+  box-shadow: var(--shadow-card);
+}
+.kakao-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #fee500;
+  color: #191919;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+}
+.kakao-flow-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.kakao-flow-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+.kakao-flow-steps span {
+  font-size: 10.5px;
+  font-weight: 850;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.kakao-flow-steps strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.kakao-flow-steps em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kakao-bot-sim {
+  border-radius: 18px;
+  background: #bacee0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kakao-bot-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+.kakao-bot-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.kakao-bot-name {
+  font-size: 11px;
+  font-weight: 750;
+  color: rgba(25, 25, 25, 0.72);
+  padding-left: 2px;
+}
+.kakao-bot-carousel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.kakao-bot-card {
+  width: 100%;
+  max-width: 94%;
+  padding: 12px 13px;
+  border-radius: 4px 16px 16px 16px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.16);
+}
+.kakao-bot-card strong {
+  font-size: 13.5px;
+  font-weight: 850;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.kakao-bot-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--ink-2);
+  white-space: pre-line;
+  word-break: keep-all;
+}
+.kakao-bot-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.kakao-bot-btn {
+  height: 40px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.kakao-bot-user {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 8px 12px;
+  border-radius: 14px 4px 14px 14px;
+  background: #fee500;
+  color: #191919;
+  font-size: 13px;
+  font-weight: 700;
+}
+.kakao-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+.kakao-quick-chip {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 25, 25, 0.15);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.kakao-quick-chip:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.notify-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.notify-input-wrap {
+  flex: 1;
+  height: 44px;
+  padding: 0 12px;
+}
+.notify-input-wrap input {
+  font-size: 15px;
+}
+.notify-btn {
+  flex: none;
+  width: auto;
+  height: 44px;
+  padding: 0 15px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.notify-done {
+  display: flex;
+  align-items: center;
+}
+
 [tabindex="-1"]:focus { outline: none; }
 
 .body-copy { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-soft); word-break: keep-all; overflow-wrap: anywhere; }

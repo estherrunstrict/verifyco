@@ -168,7 +168,7 @@ async fn serve(config: &Config, host: IpAddr, port: u16) -> Result<(), Box<dyn s
         shutdown_rx,
     ));
     let pool_for_close = pool.clone();
-    let app = verify::http::app_with_options(
+    let app = verify::http::app_with_kakao(
         pool,
         table,
         verify::http::AppServices {
@@ -184,6 +184,7 @@ async fn serve(config: &Config, host: IpAddr, port: u16) -> Result<(), Box<dyn s
             result_retention_days: config.result_retention_days,
             rate_limiter: None,
         },
+        config.kakao.clone(),
     );
     let addr = SocketAddr::from((host, port));
     let listener = tokio::net::TcpListener::bind(addr).await?;

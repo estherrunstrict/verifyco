@@ -1,6 +1,7 @@
 pub mod a2a;
 pub mod funnel;
 pub mod health;
+pub mod kakao;
 pub mod limit;
 pub mod pay;
 pub mod room;
@@ -15,7 +16,7 @@ use sqlx::PgPool;
 
 use crate::config::{
     DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_FAKE_WEBHOOK_SECRET,
-    DEFAULT_RESULT_RETENTION_DAYS, DEFAULT_VERIFIED_PRICE_WON,
+    DEFAULT_RESULT_RETENTION_DAYS, DEFAULT_VERIFIED_PRICE_WON, KakaoConfig,
 };
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::TrustedProxies;
@@ -93,6 +94,15 @@ pub fn app_with_services(
 }
 
 pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServices) -> Router {
+    app_with_kakao(pool, table, services, KakaoConfig::default())
+}
+
+pub fn app_with_kakao(
+    pool: PgPool,
+    table: PercentileTable,
+    services: AppServices,
+    kakao_config: KakaoConfig,
+) -> Router {
     let hsts = services
         .public_origin
         .as_deref()
@@ -102,6 +112,7 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
         .unwrap_or_else(|| Arc::new(RateLimiter::new(services.enclave_daily_cap)));
     let trusted_proxies = services.trusted_proxies;
     let public_origin = services.public_origin.clone();
+    let alimtalk = Arc::new(kakao::AlimtalkQueue::new(kakao_config.clone()));
     let a2a_state = a2a::A2aState::new(
         pool.clone(),
         table.clone(),
@@ -111,9 +122,21 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
         services.verified_checks.clone(),
         Arc::clone(&rate_limiter),
     );
+    let kakao_state = kakao::KakaoState::new(
+        pool.clone(),
+        table.clone(),
+        services.enclave.clone(),
+        services.public_origin.clone(),
+        services.verified_checks.clone(),
+        services.verified_price_won,
+        Arc::clone(&rate_limiter),
+        kakao_config.clone(),
+        Arc::clone(&alimtalk),
+    );
     room::wrap(
         router(pool.clone())
             .merge(a2a::routes(a2a_state))
+            .merge(kakao::routes(kakao_state))
             .merge(room::routes(room::Rooms::with_options(
                 pool.clone(),
                 table,
@@ -126,6 +149,8 @@ pub fn app_with_options(pool: PgPool, table: PercentileTable, services: AppServi
                     approvals_per_person: services.approvals_per_person,
                     result_retention_days: services.result_retention_days,
                     rate_limiter,
+                    kakao_js_key: kakao_config.js_key,
+                    alimtalk: Some(alimtalk),
                 },
             )))
             .merge(pay::routes(pay::PayState {

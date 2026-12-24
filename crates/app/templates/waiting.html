@@ -22,6 +22,23 @@
 <div class="card card-sm">
 <div class="row"><span class="status-dot status-dot-indigo" aria-hidden="true"></span><span class="sub">새로고침하지 않아도 준비되면 자동으로 열려요.</span></div>
 </div>
+{% if me_done %}
+<section class="card card-sm gap-10 zero-card" aria-label="합산 리포트 오픈 카카오톡 알림톡 신청">
+<div class="row-between">
+<span class="eyebrow">오픈 즉시 카카오톡 알림톡 받기 (선택)</span>
+<span class="chip chip-ink">DB 무저장</span>
+</div>
+<p class="help">이 화면을 닫아도 상대방이 완료하는 즉시 카카오톡 알림톡으로 리포트 열기 버튼을 보내 드리고 휴대폰 번호는 메모리에서 즉시 파기해요.</p>
+<div class="notify-done" data-notify-done{% if !alimtalk_subscribed %} hidden{% endif %}>
+<span class="chip chip-green">✓ 오픈 알림톡 등록 완료 (발송 즉시 번호 자동 소거)</span>
+</div>
+<div class="notify-row" data-notify-form{% if alimtalk_subscribed %} hidden{% endif %}>
+<span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13" aria-label="알림톡 받을 휴대폰 번호" data-notify-phone></span>
+<button type="button" class="btn btn-secondary notify-btn" data-action="subscribe-alimtalk">알림톡 신청</button>
+</div>
+<p class="field-error" data-notify-error role="alert" hidden></p>
+</section>
+{% endif %}
 </div>
 </div>
 </div>

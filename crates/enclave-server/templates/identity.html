@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>간편인증 본인 확인 · FairProve</title>
+<title>본인 확인 · FairProve</title>
 <link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
@@ -13,93 +13,73 @@
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">3 / 4 · 간편인증</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">🔐 3 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
-<span class="stepper-meta">3 / 4</span>
 </div>
-<form method="post" class="content gap-16" data-form="identity" novalidate>
-<div class="agent-bar">
-<span class="agent-bar-left"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span>독립 보안 에이전트 · 제로 저장</span></span>
-<span class="agent-timer" data-id-readiness>0 / 4</span>
+<form method="post" class="content flow-screen" data-form="identity" novalidate>
+<div class="flow-head">
+<div class="row-between">
+<span class="glass-chip">🫧 조회 직후 즉시 소거</span>
+<span class="glass-chip" data-id-readiness>0 / 4</span>
+</div>
+<h1 class="flow-title">🔐 본인 확인</h1>
 </div>
 <div class="kakao-inapp-strip" data-kakao-inapp-banner hidden>
-<strong>카카오톡 인앱 보안 시트 연결됨</strong>
-<span>간편인증 수단을 카카오톡으로 두면 앱 전환 없이 카카오톡 지갑 알림으로 바로 서명돼요.</span>
+<strong>💬 카톡 인앱 연결됨 · 앱 전환 없이 바로 지갑 서명</strong>
 </div>
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">보안 에이전트</span>
-<h1 class="chat-title">본인 확인 정보를 입력해 주세요</h1>
-<p class="chat-text">입력 즉시 공적자료 조회에만 쓰이고 계산 직후 메모리에서 소거돼요.</p>
-</div>
-</div>
-<div class="card gap-16">
+<div class="card glass-card gap-10">
+<div class="grid2">
 <div class="field" data-field="name">
-<div class="field-head">
-<label class="field-label" for="id-name">이름</label>
-<span class="field-ready" data-ready-for="name" hidden></span>
-</div>
-<span class="input-wrap"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
+<label class="field-label" for="id-name">👤 이름 <span class="field-ready" data-ready-for="name" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
 <p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
-<div class="field-head">
-<label class="field-label" for="id-birth">생년월일 (8자리)</label>
-<span class="field-ready" data-ready-for="birth_date" hidden></span>
-</div>
-<span class="input-wrap"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
+<label class="field-label" for="id-birth">🎂 생년월일 <span class="field-ready" data-ready-for="birth_date" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
 <p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
-<div class="field" data-field="phone">
-<div class="field-head">
-<label class="field-label" for="id-phone">휴대폰 번호</label>
-<span class="field-ready" data-ready-for="phone" hidden></span>
 </div>
-<span class="input-wrap"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
+<div class="grid2">
+<div class="field" data-field="phone">
+<label class="field-label" for="id-phone">📱 휴대폰 <span class="field-ready" data-ready-for="phone" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
 <p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="rrn_back">
-<div class="field-head">
-<label class="field-label" for="id-rrn-back">주민등록번호 뒷자리 (7자리) <span class="chip chip-indigo">홈택스 본인인증 필수</span></label>
-<span class="field-ready" data-ready-for="rrn_back" hidden></span>
-</div>
-<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="뒤 7자리 숫자 입력" maxlength="7"></span>
-<p class="help">홈택스 회원가입 여부와 관계없이 인증 알림을 정확히 보내는 데만 쓰이며, 조회 직후 메모리에서 즉시 소거돼요.</p>
+<label class="field-label" for="id-rrn-back">🔑 주민번호 뒤 7자리 <span class="field-ready" data-ready-for="rrn_back" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="•••••••" maxlength="7"></span>
 <p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
-<label class="opt-check"><input type="checkbox" name="include_wetax" value="1"><span>위택스 재산세로 보유 주택 · 공시가격 구간도 함께 조회하기 (선택 · 3차 추가 인증)</span></label>
 </div>
 </div>
-<div class="card gap-16">
+<label class="opt-check opt-compact"><input type="checkbox" name="include_wetax" value="1"><span>🏠 보유 주택 공시가격 구간도 함께 조회 (선택)</span></label>
+</div>
+<div class="card glass-card gap-8">
 <fieldset class="choice" data-field="method">
-<legend class="field-label">간편인증 수단 <span class="chip chip-gray">인증서가 발급된 앱 선택</span></legend>
-<div class="pills pills-grid-2">
-<label class="pill"><input type="radio" name="method" value="kakao" checked>카카오톡</label>
-<label class="pill"><input type="radio" name="method" value="toss">토스</label>
-<label class="pill"><input type="radio" name="method" value="naver">네이버</label>
-<label class="pill"><input type="radio" name="method" value="pass">통신사 PASS</label>
+<legend class="field-label">📲 인증 앱</legend>
+<div class="pills pills-grid-4">
+<label class="pill pill-sm"><input type="radio" name="method" value="kakao" checked>💬 카톡</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="toss">💙 토스</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="naver">💚 네이버</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="pass">📱 PASS</label>
 </div>
-<p class="help">선택한 앱 안에 민간인증서(카카오 인증서 · 토스인증서 · 네이버 인증서 · PASS 인증서)가 발급되어 있어야 알림이 도착해요.</p>
 <p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="carrier" data-carrier-box hidden>
-<legend class="field-label">통신사 (PASS · 네이버 인증 필수)</legend>
 <div class="pills pills-grid-3">
-<label class="pill"><input type="radio" name="carrier" value="skt">SKT · 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="kt">KT · 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+ · 알뜰폰</label>
+<label class="pill pill-sm"><input type="radio" name="carrier" value="skt">SKT · 알뜰</label>
+<label class="pill pill-sm"><input type="radio" name="carrier" value="kt">KT · 알뜰</label>
+<label class="pill pill-sm"><input type="radio" name="carrier" value="lg_uplus">U+ · 알뜰</label>
 </div>
-<p class="help">알뜰폰은 실제 사용 중인 통신망(SKT망 · KT망 · LG U+망)을 정확히 골라 주세요.</p>
 <p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
 </div>
-<div class="alert" role="alert" data-auth-error hidden>
+<div class="alert alert-compact" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>
 </div>
-<div class="actions actions-flush">
-<button type="submit" class="btn">인증 요청하기</button>
-<p class="hint center">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p>
+<div class="flow-dock">
+<button type="submit" class="btn">🚀 인증 요청하기</button>
 </div>
 </form>
 </main>

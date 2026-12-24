@@ -2,48 +2,42 @@
 {% block title %}간편인증 동의 · FairProve{% endblock %}
 {% block body %}data-page="consent" data-token="{{ token }}" data-needs-key{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill">2 / 4 · 동의</span></header>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill">✨ 2 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="2">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span><span class="stepper-bar"></span></div>
-<span class="stepper-meta">2 / 4</span>
 </div>
-<div class="content gap-16">
-<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 처음 받은 링크 전체를 다시 열어 주세요.</p></div></div>
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">FairProve · 간편인증 안내</span>
-<h1 class="chat-title">잠깐, 불러오는 자료를<br>확인하고 동의해 주세요</h1>
-<p class="chat-text">숫자를 직접 적는 대신 공공기관 자료로 계산해요. 모든 항목에 동의하면 독립 보안 화면으로 이동해 본인 간편인증을 진행해요.</p>
-<div class="card gap-12">
-<p class="eyebrow">불러오는 자료 (모두 필수)</p>
-<label class="consent-all"><input type="checkbox" data-consent-all><span>모두 동의하기</span></label>
-<div class="consent-list">
-<label class="consent-item"><input type="checkbox" data-consent-item><span>소득금액증명 (최근 3년)</span></label>
-<label class="consent-item"><input type="checkbox" data-consent-item><span>연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
-<label class="consent-item"><input type="checkbox" data-consent-item><span>건강보험료 납부내역 (최근 3년)</span></label>
+<div class="content flow-screen">
+<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title">🔗 받은 링크 전체(# 뒤 포함)로 다시 열어 주세요</p></div></div>
+<div class="flow-head">
+<div class="glass-chips-row">
+<span class="glass-chip">📲 총 {{ approvals_per_person }}번 승인해요</span>
+<span class="glass-chip">🫧 즉시 소거</span>
+</div>
+<h1 class="flow-title">✨ 불러올 공적자료 확인</h1>
+</div>
+
+<div class="card glass-card gap-6">
+<label class="consent-all consent-all-compact"><input type="checkbox" data-consent-all checked><span>✅ 전체 동의 완료 (원탭 시작)</span></label>
+<div class="consent-list consent-list-compact">
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span>📄 소득금액증명 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span>💳 연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span>🏥 건강보험료 납부내역 (최근 3년)</span></label>
 {% if let Some(item) = arrears_item %}
-<label class="consent-item"><input type="checkbox" data-consent-item><span>{{ item }}</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span>🛡️ {{ item }}</span></label>
 {% endif %}
 </div>
 </div>
-<div class="card card-sm gap-10">
-<p class="note">· 원본은 계산이 끝나면 바로 지워요. 어디에도 저장하지 않아요.</p>
-<p class="note">· 본인 인증과 나만 보는 리포트 봉인을 마쳐야 상대 초대가 열려요.</p>
-<p class="note">· AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p>
-<p class="note">· 간편인증은 총 {{ approvals_per_person }}번 승인해요.</p>
-</div>
-</div>
-</div>
+
 {% if limit_reached %}
-<div class="alert" role="alert"><div><p class="alert-title">간편인증 시도 횟수를 모두 사용했어요</p><p class="alert-body">한 방에서 최대 {{ max_attempts }}번까지 시도할 수 있어요. 방 상태는 그대로예요.</p></div></div>
+<div class="alert alert-compact" role="alert"><div><p class="alert-title">시도 횟수({{ max_attempts }}회)를 모두 사용했어요</p></div></div>
 {% endif %}
-<div class="alert" role="alert" data-auth-start-error hidden><div><p class="alert-title" data-auth-start-error-text></p></div></div>
-</div>
-<div class="chat-dock">
+<div class="alert alert-compact" role="alert" data-auth-start-error hidden><div><p class="alert-title" data-auth-start-error-text></p></div></div>
+
+<div class="flow-dock">
 {% if !limit_reached %}
-<button type="button" class="btn" data-action="start-auth" data-needs-key disabled>동의하고 간편인증 시작</button>
-<p class="hint center">남은 시도 {{ remaining_attempts }}회 · 독립 보안 화면으로 이동해요 · <a href="/privacy" class="link">개인정보처리방침</a> · <a href="/refund" class="link">환불정책</a></p>
+<button type="button" class="btn" data-action="start-auth" data-one-tap-consent="true" data-needs-key disabled>🚀 동의하고 바로 시작</button>
+<p class="hint center">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요. (남은 {{ remaining_attempts }}회)</p>
 {% endif %}
+</div>
 </div>
 {% endblock %}

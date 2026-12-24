@@ -333,9 +333,10 @@
     const hasWetax = Number(totalSteps || 2) >= 3;
     const stage = one("[data-approve-stage]");
     const agentState = one("[data-agent-state]");
+    const dotEl = one("[data-approve-dot]");
+    const emojiEl = one("[data-approve-emoji]");
     const title = one("[data-approve-title]");
     const lead = one("[data-approve-lead]");
-    const dotEl = one("[data-approve-dot]");
     const box1 = one('[data-step-box="1"]');
     const box2 = one('[data-step-box="2"]');
     const box3 = one('[data-step-box="3"]');
@@ -343,27 +344,10 @@
     const marker1 = one('[data-step-marker="1"]');
     const marker2 = one('[data-step-marker="2"]');
     const marker3 = one('[data-step-marker="3"]');
-    const markerReport = one('[data-step-marker="report"]');
-    const badge1 = one('[data-step-badge="1"]');
-    const badge2 = one('[data-step-badge="2"]');
-    const badge3 = one('[data-step-badge="3"]');
-    const badgeReport = one('[data-step-badge="report"]');
-    const shimmer1 = one('[data-step-shimmer="1"]');
-    const shimmer2 = one('[data-step-shimmer="2"]');
-    const shimmer3 = one('[data-step-shimmer="3"]');
-    const log2 = one('[data-step-log="2"]');
-    const log3 = one('[data-step-log="3"]');
-    const logPrimary1 = one('[data-log-primary="1"]');
-    const logSecondary1 = one('[data-log-secondary="1"]');
-    const logPrimary2 = one('[data-log-primary="2"]');
-    const logSecondary2 = one('[data-log-secondary="2"]');
-    const logPrimary3 = one('[data-log-primary="3"]');
-    const logSecondary3 = one('[data-log-secondary="3"]');
     const finalBar = one("[data-stepper-final]");
     const stepperMeta = one("[data-stepper-meta]");
 
     if (box3) box3.hidden = !hasWetax;
-    if (markerReport) markerReport.textContent = hasWetax ? "04" : "03";
 
     if (stage) {
       stage.classList.remove("is-swapping");
@@ -372,155 +356,108 @@
     }
 
     if (step === 2) {
-      if (agentState) agentState.textContent = "1차 수집 완료 · 2차 요청 실행 중";
-      if (title) title.textContent = "두 번째 인증을 승인해 주세요";
-      if (lead) {
-        lead.textContent = hasWetax
-          ? "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 연말정산 알림을 앱에서 승인한 뒤 아래 버튼을 눌러 주세요."
-          : "첫 번째 증명이 완료되었어요. 방금 도착한 두 번째 연말정산 알림을 앱에서 승인한 뒤 아래 버튼을 누르면 내 3개년 실측 결과가 바로 열려요.";
-      }
-      if (box1) box1.className = "trace-node is-done";
-      if (marker1) marker1.textContent = "✓";
-      setBadgeWithDot(badge1, "chip chip-green", "수집 완료", false);
-      if (shimmer1) shimmer1.hidden = true;
-      if (logPrimary1) {
-        logPrimary1.className = "trace-log-line is-ok";
-        logPrimary1.textContent = "✓ 최근 3년 소득금액증명 · 결정세액 수신 완료";
-      }
-      if (logSecondary1) logSecondary1.hidden = true;
-
-      if (box2) box2.className = "trace-node is-active";
-      setBadgeWithDot(badge2, "chip chip-indigo", "승인 대기", true);
-      if (shimmer2) shimmer2.hidden = false;
-      if (log2) log2.hidden = false;
+      if (emojiEl) emojiEl.textContent = "💳";
+      if (agentState) agentState.textContent = "2차 서명 자동 감지 중";
+      if (title) title.textContent = "2차 연말정산 서명해 주세요";
+      if (lead) lead.textContent = "앱에서 서명 후 돌아오면 버튼 없이 자동으로 넘어가요 ✨";
+      if (box1) box1.className = "rail-pill is-done";
+      if (marker1) marker1.textContent = "✅";
+      if (box2) box2.className = "rail-pill is-active";
     } else if (step === 3 && hasWetax) {
-      if (agentState) agentState.textContent = "2차 수집 완료 · 3차 위택스 요청 중";
-      if (title) title.textContent = "마지막 주택 보유 확인 요청을 보냈어요";
-      if (lead) {
-        lead.textContent = "위택스 재산세 알림을 앱에서 승인한 뒤 아래 버튼을 누르면 자가 보유 여부와 공시가격 구간까지 완료돼요.";
-      }
-      if (box1) box1.className = "trace-node is-done";
-      if (marker1) marker1.textContent = "✓";
-      setBadgeWithDot(badge1, "chip chip-green", "수집 완료", false);
-      if (shimmer1) shimmer1.hidden = true;
-      if (box2) box2.className = "trace-node is-done";
-      if (marker2) marker2.textContent = "✓";
-      setBadgeWithDot(badge2, "chip chip-green", "수집 완료", false);
-      if (shimmer2) shimmer2.hidden = true;
-      if (log2) log2.hidden = false;
-      if (logPrimary2) {
-        logPrimary2.className = "trace-log-line is-ok";
-        logPrimary2.textContent = "✓ 최근 3년 카드·직불·현금영수증 · 보험료 수신 완료";
-      }
-      if (logSecondary2) logSecondary2.hidden = true;
-
-      if (box3) box3.className = "trace-node is-active";
-      setBadgeWithDot(badge3, "chip chip-indigo", "승인 대기", true);
-      if (shimmer3) shimmer3.hidden = false;
-      if (log3) log3.hidden = false;
+      if (emojiEl) emojiEl.textContent = "🏠";
+      if (agentState) agentState.textContent = "3차 서명 자동 감지 중";
+      if (title) title.textContent = "3차 주택 확인 서명해 주세요";
+      if (lead) lead.textContent = "마지막 서명 후 돌아오면 리포트가 자동으로 열려요 ✨";
+      if (box1) box1.className = "rail-pill is-done";
+      if (marker1) marker1.textContent = "✅";
+      if (box2) box2.className = "rail-pill is-done";
+      if (marker2) marker2.textContent = "✅";
+      if (box3) box3.className = "rail-pill is-active";
     } else if (step >= 4 || (step >= 3 && !hasWetax)) {
-      if (agentState) agentState.textContent = "공적자료 수집 완료 · 개인 리포트 생성 중";
-      if (title) title.textContent = "내 실측 리포트를 정리하고 있어요";
-      if (lead) lead.textContent = "원본 숫자와 주소를 즉시 소거하고 초대 전 나만 보는 상세 결과를 열고 있어요...";
-      if (box1) box1.className = "trace-node is-done";
-      if (marker1) marker1.textContent = "✓";
-      setBadgeWithDot(badge1, "chip chip-green", "수집 완료", false);
-      if (shimmer1) shimmer1.hidden = true;
-
-      if (box2) box2.className = "trace-node is-done";
-      if (marker2) marker2.textContent = "✓";
-      setBadgeWithDot(badge2, "chip chip-green", "수집 완료", false);
-      if (shimmer2) shimmer2.hidden = true;
-      if (log2) log2.hidden = false;
-      if (logPrimary2) {
-        logPrimary2.className = "trace-log-line is-ok";
-        logPrimary2.textContent = "✓ 최근 3년 카드·직불·현금영수증 · 보험료 수신 완료";
-      }
-      if (logSecondary2) logSecondary2.hidden = true;
-
+      if (emojiEl) emojiEl.textContent = "✨";
+      if (agentState) agentState.textContent = "원본 소거 · 리포트 생성 중";
+      if (title) title.textContent = "실측 리포트를 열고 있어요";
+      if (lead) lead.textContent = "원본 숫자는 즉시 소거되고 나만 보는 결과가 바로 열려요 🫧";
+      if (box1) box1.className = "rail-pill is-done";
+      if (marker1) marker1.textContent = "✅";
+      if (box2) box2.className = "rail-pill is-done";
+      if (marker2) marker2.textContent = "✅";
       if (hasWetax && box3) {
-        box3.className = "trace-node is-done";
-        if (marker3) marker3.textContent = "✓";
-        setBadgeWithDot(badge3, "chip chip-green", "수집 완료", false);
-        if (shimmer3) shimmer3.hidden = true;
-        if (log3) log3.hidden = false;
-        if (logPrimary3) {
-          logPrimary3.className = "trace-log-line is-ok";
-          logPrimary3.textContent = "✓ 위택스 재산세 조회 · 원본 주소 소거 완료";
-        }
-        if (logSecondary3) logSecondary3.hidden = true;
+        box3.className = "rail-pill is-done";
+        if (marker3) marker3.textContent = "✅";
       }
-
-      if (boxReport) boxReport.className = "trace-node is-active";
-      setBadgeWithDot(badgeReport, "chip chip-indigo", "생성 중", true);
+      if (boxReport) boxReport.className = "rail-pill is-active";
       if (dotEl) dotEl.className = "status-dot status-dot-sm status-dot-green";
       if (finalBar) finalBar.className = "stepper-bar is-active";
-      if (stepperMeta) stepperMeta.textContent = "4 / 4";
+      if (stepperMeta) stepperMeta.textContent = "✨ 4 / 4";
     }
   }
 
   let triggerImmediateStatusPoll = null;
+  let confirmFlight = false;
 
-  function confirmButtonLabel(step, totalSteps) {
-    const total = Number(totalSteps || 2);
-    if (step === 1) return "1차 인증 승인 완료했어요 →";
-    if (step === 2) {
-      return total >= 3
-        ? "2차 인증 승인 완료했어요 →"
-        : "2차 인증 승인 완료 · 내 리포트 열기 →";
-    }
-    return "3차 인증 승인 완료 · 내 리포트 열기 →";
+  function fireConfirmCheck() {
+    if (confirmFlight) return;
+    confirmFlight = true;
+    const agentState = one("[data-agent-state]");
+    if (agentState) agentState.textContent = "🔍 서명 확인 중…";
+    fetch("/v1/sessions/" + sessionId() + "/confirm", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    })
+      .catch(() => {})
+      .finally(() => {
+        window.setTimeout(() => {
+          confirmFlight = false;
+        }, 1200);
+        if (typeof triggerImmediateStatusPoll === "function") {
+          triggerImmediateStatusPoll();
+        }
+      });
   }
 
   function syncConfirmControl(progress) {
     const card = one("[data-manual-confirm-card]");
     const btn = one('[data-action="confirm-phone-approval"]');
-    const guide = one("[data-confirm-guide]");
+    const agentState = one("[data-agent-state]");
     const retryBox = one("[data-confirm-retry-box]");
     const retryText = one("[data-confirm-retry-text]");
-    if (!btn || !progress) return;
+    if (!progress) return;
 
     const step = Number(progress.step || 1);
-    const total = Number(progress.total || 2);
     const checking = Boolean(progress.checking);
     const retries = Number(progress.retry_count || 0);
 
-    if (card) card.hidden = false;
-
-    if (guide) {
-      if (checking) {
-        guide.textContent = step >= 2
-          ? step + "차 인증 알림 발송 또는 기관 서명 완료 여부를 확인하고 있어요. 잠시만 기다려 주세요."
-          : "기관에서 서명 완료 여부를 확인하고 있어요. 잠시만 기다려 주세요.";
-      } else if (step === 1) {
-        guide.textContent = "1차 홈택스 인증 알림을 휴대폰으로 보냈어요. 인증 앱(카카오·토스·PASS)에서 서명을 완료한 뒤에만 아래 버튼을 눌러 주세요.";
-      } else if (step === 2) {
-        guide.textContent = "2차 연말정산 인증 알림을 휴대폰으로 보냈어요. 인증 앱에서 두 번째 서명을 완료한 뒤 아래 버튼을 눌러 주세요.";
-      } else {
-        guide.textContent = "3차 위택스 재산세 인증 알림을 휴대폰으로 보냈어요. 인증 앱에서 서명을 완료한 뒤 아래 버튼을 눌러 주세요.";
-      }
-    }
-
     if (checking) {
-      btn.disabled = true;
-      btn.textContent = "기관 서명 확인 및 요청 처리 중…";
+      if (agentState) agentState.textContent = "🔍 서명 완료 확인 중…";
+      if (card) card.hidden = true;
       if (retryBox) retryBox.hidden = true;
       return;
     }
 
-    btn.disabled = false;
-    btn.textContent = confirmButtonLabel(step, total);
+    if (agentState) {
+      agentState.textContent = step + "차 서명 자동 감지 중";
+    }
 
-    if (retryBox && retryText) {
-      if (retries === 1) {
-        retryText.textContent = "아직 인증 앱에서 서명이 완료되지 않았어요. 카카오톡·토스·PASS 앱에서 비밀번호·생체인증 완료 화면을 확인한 뒤 눌러 주세요. (남은 확인 1회)";
-        retryBox.hidden = false;
-      } else if (retries >= 2) {
-        retryText.textContent = "주의: 아직 서명 완료가 반영되지 않았어요. 미완료 상태로 한 번 더 누르면 홈택스 보안 정책상 처음부터 다시 요청해야 하니, 반드시 앱에서 인증 완료를 확인한 뒤 눌러 주세요.";
-        retryBox.hidden = false;
-      } else {
-        retryBox.hidden = true;
+    // Zero-button experience: keep the manual button completely hidden while automatic
+    // app-return and timed checks (< 2 retries) handle everything automatically.
+    // Only reveal the single-tap pill if 2 auto-checks already ran before the user signed,
+    // preventing CF-12872 while guaranteeing slow signers never get stuck.
+    if (retries >= 2) {
+      if (card) card.hidden = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "✅ 서명 마쳤다면 터치";
       }
+      if (retryBox && retryText) {
+        retryText.textContent = "앱에서 서명을 마친 뒤 위 버튼을 한 번만 눌러 주세요.";
+        retryBox.hidden = false;
+      }
+    } else {
+      if (card) card.hidden = true;
+      if (retryBox) retryBox.hidden = true;
     }
   }
 
@@ -530,9 +467,65 @@
     let ticks = 0;
     let timer = null;
     let ticker = null;
+    let stepAutoTimer1 = null;
+    let stepAutoTimer2 = null;
     const pageStartedAt = Date.now();
+    let stepEnteredAt = Date.now();
+    let hiddenSince = null;
     let currentStep = 1;
     let totalSteps = 2;
+    let latestChecking = false;
+    let latestRetries = 0;
+
+    function clearAutoTimers() {
+      if (stepAutoTimer1) window.clearTimeout(stepAutoTimer1);
+      if (stepAutoTimer2) window.clearTimeout(stepAutoTimer2);
+      stepAutoTimer1 = null;
+      stepAutoTimer2 = null;
+    }
+
+    function armStepAutoSense() {
+      clearAutoTimers();
+      if (!isFactOnly || stopped) return;
+      // Gentle multi-device / banner auto-recognition (strictly capped at < 2 retries so CF-12872 never triggers).
+      stepAutoTimer1 = window.setTimeout(() => {
+        if (!stopped && !document.hidden && !latestChecking && latestRetries === 0) {
+          fireConfirmCheck();
+        }
+      }, 15000);
+      stepAutoTimer2 = window.setTimeout(() => {
+        if (!stopped && !document.hidden && !latestChecking && latestRetries <= 1) {
+          fireConfirmCheck();
+        }
+      }, 32000);
+    }
+
+    function onLeaveScreen() {
+      if (!hiddenSince) hiddenSince = Date.now();
+    }
+
+    function onReturnToScreen() {
+      if (stopped || !isFactOnly) return;
+      const now = Date.now();
+      const awayMs = hiddenSince ? now - hiddenSince : 0;
+      hiddenSince = null;
+      if (awayMs >= 1200 && now - stepEnteredAt >= 2200 && !latestChecking && latestRetries < 2) {
+        window.setTimeout(() => {
+          if (!stopped && !latestChecking && latestRetries < 2) {
+            fireConfirmCheck();
+          }
+        }, 850);
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) onLeaveScreen();
+      else onReturnToScreen();
+    });
+    window.addEventListener("blur", onLeaveScreen);
+    window.addEventListener("focus", onReturnToScreen);
+
+    armStepAutoSense();
 
     if (isFactOnly) {
       const timerEl = one("[data-agent-timer]");
@@ -549,8 +542,8 @@
     }
 
     const nextDelay = () => {
-      if (document.hidden) return 2500;
-      if (isFactOnly) return 750;
+      if (document.hidden) return 2200;
+      if (isFactOnly) return 700;
       if (ticks < 20) return 150;
       if (ticks < 40) return 500;
       return 1500;
@@ -568,16 +561,27 @@
         const res = await fetch("/v1/sessions/" + sessionId() + "/status", { cache: "no-store" });
         const data = await res.json().catch(() => ({}));
         if (data.progress && isFactOnly) {
+          latestChecking = Boolean(data.progress.checking);
+          latestRetries = Number(data.progress.retry_count || 0);
           const nextTotal = Number(data.progress.total || 2);
-          if (nextTotal > totalSteps || data.progress.step > currentStep) {
+          const nextStep = Number(data.progress.step || 1);
+          if (nextTotal > totalSteps || nextStep > currentStep) {
             totalSteps = Math.max(totalSteps, nextTotal);
-            currentStep = Math.max(currentStep, Number(data.progress.step || 1));
+            const stepChanged = nextStep > currentStep;
+            currentStep = Math.max(currentStep, nextStep);
             applyApproveStep(currentStep, totalSteps);
+            if (stepChanged) {
+              stepEnteredAt = Date.now();
+              hiddenSince = null;
+              latestRetries = 0;
+              armStepAutoSense();
+            }
           }
           syncConfirmControl(data.progress);
         }
         if (data.state === "approved") {
           stopped = true;
+          clearAutoTimers();
           if (ticker) window.clearInterval(ticker);
           const confirmCard = one("[data-manual-confirm-card]");
           if (confirmCard) confirmCard.hidden = true;
@@ -1201,6 +1205,7 @@
   }
 
   function renderPreview(preview) {
+    document.body.dataset.ready = "true";
     const questionsView = one('[data-view="questions"]');
     const previewView = one('[data-view="preview"]');
     const stepper = one("[data-stepper]");
@@ -1434,26 +1439,13 @@
       mintToken(target, target.dataset.choice);
     } else if (target.dataset.action === "confirm-phone-approval") {
       target.disabled = true;
-      target.textContent = "기관에서 서명 완료 확인 중…";
+      target.textContent = "🔍 확인 중…";
       const retryBox = one("[data-confirm-retry-box]");
       if (retryBox) retryBox.hidden = true;
-      fetch("/v1/sessions/" + sessionId() + "/confirm", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      })
-        .catch(() => {
-          target.disabled = false;
-        })
-        .finally(() => {
-          if (typeof triggerImmediateStatusPoll === "function") {
-            triggerImmediateStatusPoll();
-          }
-        });
+      fireConfirmCheck();
     } else if (target.dataset.action === "reset-auth") {
       target.disabled = true;
-      target.textContent = "인증 화면으로 돌아가는 중…";
+      target.textContent = "🔄 이동 중…";
       fetch("/v1/sessions/" + sessionId() + "/reset", {
         method: "POST",
         cache: "no-store",
@@ -1466,11 +1458,11 @@
             return;
           }
           target.disabled = false;
-          target.textContent = "알림이 안 오나요? 다른 인증 앱 선택 · 번호 다시 입력";
+          target.textContent = "🔄 알림이 안 오나요? 인증 앱 변경";
         })
         .catch(() => {
           target.disabled = false;
-          target.textContent = "알림이 안 오나요? 다른 인증 앱 선택 · 번호 다시 입력";
+          target.textContent = "🔄 알림이 안 오나요? 인증 앱 변경";
         });
     }
   });
@@ -1478,7 +1470,20 @@
   document.addEventListener("input", (event) => {
     if (event.target.matches("[data-won-input]")) updateWonPreview(event.target);
     const idForm = event.target.closest('[data-form="identity"]');
-    if (idForm) updateIdentityReadiness(idForm);
+    if (idForm) {
+      updateIdentityReadiness(idForm);
+      if (event.target.name === "birth_date") {
+        const digits = event.target.value.replace(/\D/g, "");
+        if (digits.length === 8 && idForm.elements.phone) {
+          idForm.elements.phone.focus();
+        }
+      } else if (event.target.name === "phone") {
+        const digits = event.target.value.replace(/\D/g, "");
+        if (digits.length === 11 && idForm.elements.rrn_back) {
+          idForm.elements.rrn_back.focus();
+        }
+      }
+    }
     const box = event.target.closest(".has-error");
     if (box) setError(box.closest("form"), box.dataset.field, "");
   });

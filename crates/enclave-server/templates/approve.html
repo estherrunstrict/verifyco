@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>인증 승인 대기 · FairProve</title>
+<title>서명 자동 감지 · FairProve</title>
 <link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
@@ -13,117 +13,71 @@
 <body data-page="approve" data-session="{{ session_id }}"{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">3 / 4 · 승인 대기</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-stepper-meta>✨ 3 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar" data-stepper-final></span></div>
-<span class="stepper-meta" data-stepper-meta>3 / 4</span>
 </div>
-<div class="content gap-16" data-approve-stage>
+<div class="content flow-screen flow-center" data-approve-stage>
 {% if fact_only %}
-<div class="agent-bar">
-<span class="agent-bar-left"><span class="status-dot status-dot-sm" aria-hidden="true" data-approve-dot></span><span data-agent-state>실시간 공적자료 수집 에이전트</span></span>
-<span class="agent-timer" data-agent-timer>00:00</span>
+<div class="orb-stage">
+<div class="glass-orb-wrap">
+<span class="glass-orb-ring" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><span data-approve-emoji>📲</span></div>
 </div>
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">보안 에이전트</span>
-<h1 class="chat-title" data-approve-title>첫 번째 인증을 승인해 주세요</h1>
-<p class="chat-text" data-approve-lead>휴대폰 인증 앱(카카오·토스·PASS)에서 서명을 끝까지 마친 뒤, 아래 승인 완료 버튼을 눌러 다음 단계로 진행해 주세요.</p>
+<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true" data-approve-dot></span><span data-agent-state>서명 자동 감지 중</span> · <span data-agent-timer>00:00</span></span>
+<h1 class="flow-title center" data-approve-title>인증 앱에서 서명해 주세요</h1>
+<p class="flow-sub center" data-approve-lead>서명 후 돌아오면 버튼 없이 자동으로 넘어가요 ✨</p>
+</div>
+
+<div class="glass-rail" aria-label="수집 단계">
+<div class="rail-pill is-active" data-step-box="1">
+<span class="rail-icon" data-step-marker="1">📄</span>
+<span class="rail-lbl">소득 3년</span>
+</div>
+<div class="rail-pill" data-step-box="2">
+<span class="rail-icon" data-step-marker="2">💳</span>
+<span class="rail-lbl">지출 3년</span>
+</div>
+<div class="rail-pill" data-step-box="3" hidden>
+<span class="rail-icon" data-step-marker="3">🏠</span>
+<span class="rail-lbl">주택</span>
+</div>
+<div class="rail-pill" data-step-box="report">
+<span class="rail-icon" data-step-marker="report">📊</span>
+<span class="rail-lbl">리포트</span>
 </div>
 </div>
-<div class="card gap-12" data-manual-confirm-card>
-<p class="sub" data-confirm-guide>1차 홈택스 인증 요청을 휴대폰으로 보냈어요. 앱에서 서명을 완료한 뒤에만 아래 버튼을 눌러 주세요.</p>
-<div class="alert" role="alert" data-confirm-retry-box hidden>
+
+<div class="flow-dock">
+<div data-manual-confirm-card hidden>
+<button type="button" class="btn btn-glass" data-action="confirm-phone-approval">✅ 서명 마쳤다면 터치</button>
+</div>
+<div class="alert alert-compact" role="alert" data-confirm-retry-box hidden>
 <div><p class="alert-title" data-confirm-retry-text></p></div>
 </div>
-<button type="button" class="btn" data-action="confirm-phone-approval">1차 인증 승인 완료했어요 →</button>
-<p class="help">상단 배너가 뜨지 않으면 <strong>카카오톡(‘카카오 인증서’ 채팅방) · 토스 앱 · 네이버 앱 · PASS 앱</strong>을 직접 열어 대기 중인 서명 요청을 확인해 보세요.</p>
-<button type="button" class="btn btn-secondary" data-action="reset-auth">알림이 안 오나요? 다른 인증 앱 선택 · 번호 다시 입력</button>
-</div>
-<div class="agent-trace">
-<div class="trace-node is-active" data-step-box="1">
-<div class="trace-rail"><span class="trace-marker" data-step-marker="1">01</span><span class="trace-line"></span></div>
-<div class="trace-card">
-<div class="row-between">
-<span class="approve-step-title">홈택스 소득 · 납세증명</span>
-<span class="chip chip-indigo" data-step-badge="1"><span class="status-dot status-dot-sm" aria-hidden="true"></span>승인 대기</span>
-</div>
-<p class="help">최근 3년 소득금액증명 · 결정세액 · 납세 상태</p>
-<div class="trace-shimmer" data-step-shimmer="1"></div>
-<div class="trace-log" data-step-log="1">
-<div class="trace-log-line" data-log-primary="1">→ 휴대폰 간편인증 앱으로 1차 요청 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="1">앱에서 서명을 완료한 뒤 위 승인 완료 버튼을 눌러 주세요</div>
-</div>
-</div>
-</div>
-<div class="trace-node" data-step-box="2">
-<div class="trace-rail"><span class="trace-marker" data-step-marker="2">02</span><span class="trace-line"></span></div>
-<div class="trace-card">
-<div class="row-between">
-<span class="approve-step-title">연말정산 실측 지출 · 보험료</span>
-<span class="chip chip-gray" data-step-badge="2">대기</span>
-</div>
-<p class="help">최근 3년 카드·직불·현금영수증 지출 · 4대 보험</p>
-<div class="trace-shimmer" data-step-shimmer="2" hidden></div>
-<div class="trace-log" data-step-log="2" hidden>
-<div class="trace-log-line" data-log-primary="2">→ 2차 간편인증 요청이 휴대폰으로 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="2">앱에서 2차 서명 완료 후 위 버튼을 누르면 리포트가 열려요</div>
-</div>
-</div>
-</div>
-<div class="trace-node" data-step-box="3" hidden>
-<div class="trace-rail"><span class="trace-marker" data-step-marker="3">03</span><span class="trace-line"></span></div>
-<div class="trace-card">
-<div class="row-between">
-<span class="approve-step-title">위택스 재산세 · 보유 주택 공시가격</span>
-<span class="chip chip-gray" data-step-badge="3">대기</span>
-</div>
-<p class="help">주소 입력 없이 자가 보유 여부와 공시가격 구간을 자동 확인해요</p>
-<div class="trace-shimmer" data-step-shimmer="3" hidden></div>
-<div class="trace-log" data-step-log="3" hidden>
-<div class="trace-log-line" data-log-primary="3">→ 3차 간편인증 요청이 휴대폰으로 전송됨</div>
-<div class="trace-log-line is-muted" data-log-secondary="3">앱에서 3차 서명 완료 후 위 버튼을 누르면 구간 결과가 열려요</div>
-</div>
-</div>
-</div>
-<div class="trace-node" data-step-box="report">
-<div class="trace-rail"><span class="trace-marker" data-step-marker="report">03</span><span class="trace-line"></span></div>
-<div class="trace-card">
-<div class="row-between">
-<span class="approve-step-title">원본 소거 · 내 실측 결과 리포트</span>
-<span class="chip chip-gray" data-step-badge="report">대기</span>
-</div>
-<p class="help">초대 전 나만 보는 3개년 상세 분석을 먼저 보여드려요</p>
-</div>
-</div>
+<button type="button" class="btn btn-text" data-action="reset-auth">🔄 알림이 안 오나요? 인증 앱 변경</button>
 </div>
 {% else %}
-<div class="icon-box icon-indigo icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18h4"/></svg></div>
-<div class="stack-8">
-<h1 class="h1">휴대폰에서 인증을 승인해 주세요</h1>
+<div class="orb-stage">
+<div class="glass-orb-wrap">
+<span class="glass-orb-ring" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><span>📲</span></div>
+</div>
+<h1 class="flow-title center">휴대폰에서 인증을 승인해 주세요</h1>
 {% if approvals_per_person > 1 %}
-<p class="lead">홈택스 증명과 연말정산에서 따로 요청해요. 휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요.</p>
+<p class="flow-sub center">휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요 ✨</p>
 {% else %}
-<p class="lead">휴대폰에서 {{ approvals_per_person }}번 승인해 주세요.</p>
+<p class="flow-sub center">휴대폰에서 {{ approvals_per_person }}번 승인해 주세요 ✨</p>
 {% endif %}
-</div>
-<div class="card gap-12">
-<div class="row">
-<span class="status-dot" aria-hidden="true"></span>
-<span class="item" data-approve-status>승인을 기다리고 있어요</span>
-</div>
-<p class="sub">직접 입력 설문 없이 공공기관 사실만 불러오고 원본 자료는 계산 직후 지워져요.</p>
+<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span data-approve-status>승인 자동 감지 중</span></span>
 </div>
 {% endif %}
 {% if let Some(path) = fake_approve_path %}
-<div class="card gap-12">
-<span class="chip chip-indigo">테스트 승인</span>
-<p class="sub">로컬 테스트에서는 휴대폰 알림 대신 테스트 승인 페이지에서 승인하거나 취소할 수 있어요.</p>
-<a class="btn btn-secondary" href="{{ path }}" data-fake-approve>테스트 승인 페이지 열기</a>
+<div class="flow-dock">
+<a class="btn btn-secondary" href="{{ path }}" data-fake-approve>🧪 테스트 승인 열기</a>
 </div>
 {% endif %}
-<div class="alert" role="alert" data-approve-error hidden>
+<div class="alert alert-compact" role="alert" data-approve-error hidden>
 <div><p class="alert-title" data-approve-error-text></p></div>
 </div>
 </div>

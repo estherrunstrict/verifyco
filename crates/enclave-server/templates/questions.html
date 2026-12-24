@@ -18,66 +18,60 @@
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span></div>
 <span class="stepper-meta">4 / 4</span>
 </div>
-<form method="post" class="content gap-18" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
-<div class="stack-8">
-<span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>인증 완료</span>
-<h1 class="h1 h1-md">카드로 안 나가는 돈만 골라 주세요</h1>
-<p class="sub">카드와 현금영수증 지출은 이미 불러왔어요. 계좌이체로 나가는 돈만 대략 알려 주세요.</p>
+<form method="post" class="content flow-screen" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
+<div class="flow-head">
+<span class="glass-chip">✅ 카드와 현금영수증 지출은 이미 불러왔어요</span>
+<h1 class="flow-title">🔁 월 고정 이체 &amp; 순자산</h1>
 </div>
-<div class="card gap-18">
-<p class="eyebrow">매달 계좌이체로 나가는 돈</p>
+<div class="card glass-card gap-8">
 <fieldset class="choice" data-field="allowance_to_parents">
-<legend class="field-label">부모님 용돈 · 가족 지원 (월)</legend>
-<div class="pills">
-<label class="pill"><input type="radio" name="allowance_to_parents" value="none">없음</label>
-<label class="pill"><input type="radio" name="allowance_to_parents" value="under_300k">30만 원 미만</label>
-<label class="pill"><input type="radio" name="allowance_to_parents" value="300k_to_700k">30~70만 원</label>
-<label class="pill"><input type="radio" name="allowance_to_parents" value="700k_to_1500k">70~150만 원</label>
-<label class="pill"><input type="radio" name="allowance_to_parents" value="1500k_or_more">150만 원 이상</label>
+<legend class="field-label">🎁 가족 지원 (월)</legend>
+<div class="pills pills-compact">
+<label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="none" checked>없음</label>
+<label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="under_300k">~30만</label>
+<label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="300k_to_700k">30~70만</label>
+<label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="700k_to_1500k">70~150만</label>
+<label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="1500k_or_more">150만+</label>
 </div>
 <p class="field-error" id="err-allowance_to_parents" data-error-for="allowance_to_parents" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="rent_by_transfer">
-<legend class="field-label">월세 (월)</legend>
-<div class="pills">
-<label class="pill"><input type="radio" name="rent_by_transfer" value="none">없음</label>
-<label class="pill"><input type="radio" name="rent_by_transfer" value="under_500k">50만 원 미만</label>
-<label class="pill"><input type="radio" name="rent_by_transfer" value="500k_to_1m">50~100만 원</label>
-<label class="pill"><input type="radio" name="rent_by_transfer" value="1m_to_1500k">100~150만 원</label>
-<label class="pill"><input type="radio" name="rent_by_transfer" value="1500k_or_more">150만 원 이상</label>
+<legend class="field-label">🏠 월세 이체 (월)</legend>
+<div class="pills pills-compact">
+<label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="none" checked>없음</label>
+<label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="under_500k">~50만</label>
+<label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="500k_to_1m">50~100만</label>
+<label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="1m_to_1500k">100~150만</label>
+<label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="1500k_or_more">150만+</label>
 </div>
 <p class="field-error" id="err-rent_by_transfer" data-error-for="rent_by_transfer" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="other_transfers">
-<legend class="field-label">보험 · 대출 상환 · 회비 정기 이체 (월)</legend>
-<div class="pills">
-<label class="pill"><input type="radio" name="other_transfers" value="none">없음</label>
-<label class="pill"><input type="radio" name="other_transfers" value="under_300k">30만 원 미만</label>
-<label class="pill"><input type="radio" name="other_transfers" value="300k_to_700k">30~70만 원</label>
-<label class="pill"><input type="radio" name="other_transfers" value="700k_to_1500k">70~150만 원</label>
-<label class="pill"><input type="radio" name="other_transfers" value="1500k_or_more">150만 원 이상</label>
+<legend class="field-label">🏦 대출·보험 이체 (월)</legend>
+<div class="pills pills-compact">
+<label class="pill pill-xs"><input type="radio" name="other_transfers" value="none" checked>없음</label>
+<label class="pill pill-xs"><input type="radio" name="other_transfers" value="under_300k">~30만</label>
+<label class="pill pill-xs"><input type="radio" name="other_transfers" value="300k_to_700k">30~70만</label>
+<label class="pill pill-xs"><input type="radio" name="other_transfers" value="700k_to_1500k">70~150만</label>
+<label class="pill pill-xs"><input type="radio" name="other_transfers" value="1500k_or_more">150만+</label>
 </div>
 <p class="field-error" id="err-other_transfers" data-error-for="other_transfers" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
-</div>
-<div class="card gap-12">
 <div class="field" data-field="net_assets">
 <div class="row-between">
-<label class="field-label" for="q-net-assets">현재 순자산</label>
+<label class="field-label" for="q-net-assets">💎 순자산 (자산 - 빚)</label>
 <span class="chip chip-gray">직접 입력</span>
 </div>
-<span class="input-wrap"><input id="q-net-assets" name="net_assets" inputmode="text" autocomplete="off" placeholder="0" data-won-input><span class="unit">만 원</span></span>
+<span class="input-wrap input-sm"><input id="q-net-assets" name="net_assets" inputmode="text" autocomplete="off" placeholder="0" data-won-input><span class="unit">만 원</span></span>
 <p class="won-preview" data-won-preview="net_assets" hidden></p>
-<p class="help">가진 것에서 빚을 뺀 금액이에요. 빚이 더 많으면 앞에 - 를 붙여요. 자산은 공공기관 자료에 없어 직접 입력해요.</p>
 <p class="field-error" id="err-net_assets" data-error-for="net_assets" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
-<div class="alert" role="alert" data-questions-error hidden>
+<div class="alert alert-compact" role="alert" data-questions-error hidden>
 <div><p class="alert-title" data-questions-error-text></p></div>
 </div>
-<div class="actions actions-flush">
-<button type="submit" class="btn">결과 계산하기</button>
-<p class="hint center">입력한 값과 원본 자료는 계산이 끝나면 바로 지워요</p>
+<div class="flow-dock">
+<button type="submit" class="btn">✨ 결과 보기</button>
 </div>
 </form>
 

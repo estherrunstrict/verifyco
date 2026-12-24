@@ -954,6 +954,58 @@
     preview.hidden = false;
   }
 
+  function switchInputStep(stepNum) {
+    const s1 = one('[data-input-step="1"]');
+    const s2 = one('[data-input-step="2"]');
+    const ind = one("[data-input-step-indicator]");
+    if (!s1 || !s2) return;
+    if (stepNum === 2) {
+      s1.hidden = true;
+      s2.hidden = false;
+      if (ind) ind.textContent = "⚡ 2 / 2";
+    } else {
+      s2.hidden = true;
+      s1.hidden = false;
+      if (ind) ind.textContent = "⚡ 1 / 2";
+    }
+  }
+
+  function nextInputStep() {
+    const form = one('[data-form="submit"]');
+    if (!form) return;
+    let ok = true;
+    for (const [name, rule] of Object.entries(AMOUNTS)) {
+      const raw = form.elements[name].value.trim();
+      const man = raw === "" ? null : readNumber(raw);
+      let message = "";
+      if (raw === "") message = rule.empty;
+      else if (man === null) message = rule.min < 0 ? "숫자만 입력해 주세요 (- 가능)" : "숫자만 입력해 주세요";
+      else if (man < rule.min || man > rule.max) message = "입력 범위를 넘었어요";
+      setError(form, name, message);
+      if (message) ok = false;
+    }
+    const year = readNumber(form.elements.birth_year.value.trim());
+    const yearMessage = form.elements.birth_year.value.trim() === ""
+      ? "출생 연도를 입력해 주세요"
+      : year === null || year < 1900 || year > 2100
+        ? "4자리 연도로 입력해 주세요"
+        : "";
+    setError(form, "birth_year", yearMessage);
+    if (yearMessage) ok = false;
+    const pickedSex = one('input[name="sex"]:checked', form);
+    setError(form, "sex", pickedSex ? "" : "성별을 골라 주세요");
+    if (!pickedSex) ok = false;
+    if (!ok) {
+      const first = one('[data-input-step="1"] .has-error', form);
+      if (first) {
+        const ctrl = one("input", first);
+        if (ctrl) ctrl.focus({ preventScroll: true });
+      }
+      return;
+    }
+    switchInputStep(2);
+  }
+
   function readNumber(raw) {
     const cleaned = raw.replace(/[\s,]/g, "").replace(/^−/, "-");
     return /^-?\d+$/.test(cleaned) ? Number(cleaned) : null;
@@ -988,7 +1040,8 @@
     if (!ok) {
       const first = one(".has-error", form);
       if (first) {
-        first.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (first.closest('[data-input-step="1"]')) switchInputStep(1);
+        else if (first.closest('[data-input-step="2"]')) switchInputStep(2);
         const ctrl = one("input", first);
         if (ctrl) ctrl.focus({ preventScroll: true });
       }
@@ -1481,6 +1534,8 @@
     else if (target.dataset.action === "create") create(target);
     else if (target.dataset.action === "toss-pay") requestTossPayment(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
+    else if (target.dataset.action === "next-input-step") nextInputStep();
+    else if (target.dataset.action === "prev-input-step") switchInputStep(1);
     else if (target.dataset.action === "keep-hold") keepHold();
     else if (target.dataset.action === "disclose") discloseNotice();
     else if (target.dataset.action === "retry-return" && pendingRetry) pendingRetry();

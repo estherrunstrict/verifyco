@@ -2,49 +2,42 @@
 {% block title %}기다리는 중 · FairProve{% endblock %}
 {% block body %}data-page="waiting" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">기다리는 중</span></header>
-<div class="content gap-16">
-<div class="alert" role="alert" data-missing-key hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><div><p class="alert-title">링크가 완전하지 않아요</p><p class="alert-body">받은 링크의 # 뒤까지 모두 열려야 참여할 수 있어요. 처음 받은 링크 전체를 다시 열어 주세요.</p></div></div>
-{% if me_done %}<div class="chat-user chat-user-ok">✓ 나는 참여 완료</div>{% endif %}
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
-<div class="chat-body">
-<span class="chat-sender">FairProve</span>
-<h1 class="chat-title">결과 상자가<br>{% if me_done %}상대를{% else %}두 분을{% endif %} 기다리고 있어요</h1>
-<p class="chat-text">두 분이 모두 참여하면 동시에 열려요. 결과는 방을 만든 날부터 7일 동안 열 수 있고, 재촉 알림은 보내지 않아요.</p>
-<div class="card list-card">
-<div class="list-row"><span class="item">나</span>{% if me_done %}<span class="chip chip-green">참여 완료</span>{% else %}<span class="chip chip-gray">아직이에요</span>{% endif %}</div>
-<div class="divider-flush"></div>
-<div class="list-row"><span class="item">상대</span>{% if other_done %}<span class="chip chip-green">참여 완료</span>{% else %}<span class="chip chip-gray">아직이에요</span>{% endif %}</div>
-<div class="divider-flush"></div>
-<div class="list-row"><span class="muted">열 수 있는 기간</span><span class="strong tnum">{{ days_left }}일 남음</span></div>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill">⏳ {{ days_left }}일 남음</span></header>
+<div class="content flow-screen flow-center">
+<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title">🔗 받은 링크 전체(# 뒤 포함)로 다시 열어 주세요</p></div></div>
+
+<div class="orb-stage">
+<div class="glass-orb-wrap">
+<span class="glass-orb-ring" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><span>⏳</span></div>
 </div>
-<div class="card card-sm">
-<div class="row"><span class="status-dot status-dot-indigo" aria-hidden="true"></span><span class="sub">새로고침하지 않아도 준비되면 자동으로 열려요.</span></div>
+<span class="glass-chip"><span class="status-dot status-dot-indigo" aria-hidden="true"></span>준비되면 자동으로 열려요</span>
+<h1 class="flow-title center">{% if me_done %}상대 참여만 기다리고 있어요{% else %}두 분이 마치면 바로 열려요{% endif %}</h1>
+<p class="flow-sub center">7일 동안 유효해요 · 재촉 알림 없음</p>
 </div>
+
+<div class="glass-rail">
+<div class="rail-pill{% if me_done %} is-done{% else %} is-active{% endif %}"><span>{% if me_done %}✅{% else %}🙂{% endif %} 나</span></div>
+<div class="rail-pill{% if other_done %} is-done{% endif %}"><span>{% if other_done %}✅{% else %}⏳{% endif %} 상대</span></div>
+</div>
+
 {% if me_done %}
-<section class="card card-sm gap-10 zero-card" aria-label="합산 리포트 오픈 카카오톡 알림톡 신청">
-<div class="row-between">
-<span class="eyebrow">오픈 즉시 카카오톡 알림톡 받기 (선택)</span>
-<span class="chip chip-ink">DB 무저장</span>
-</div>
-<p class="help">이 화면을 닫아도 상대방이 완료하는 즉시 카카오톡 알림톡으로 리포트 열기 버튼을 보내 드리고 휴대폰 번호는 메모리에서 즉시 파기해요.</p>
+<div class="card glass-card gap-8">
 <div class="notify-done" data-notify-done{% if !alimtalk_subscribed %} hidden{% endif %}>
-<span class="chip chip-green">✓ 오픈 알림톡 등록 완료 (발송 즉시 번호 자동 소거)</span>
+<span class="chip chip-green">🔔 오픈 알림톡 등록됨 (발송 즉시 번호 소거)</span>
 </div>
 <div class="notify-row" data-notify-form{% if alimtalk_subscribed %} hidden{% endif %}>
-<span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13" aria-label="알림톡 받을 휴대폰 번호" data-notify-phone></span>
-<button type="button" class="btn btn-secondary notify-btn" data-action="subscribe-alimtalk">알림톡 신청</button>
+<span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="🔔 알림톡 받을 번호 (선택)" maxlength="13" aria-label="휴대폰 번호" data-notify-phone></span>
+<button type="button" class="btn btn-secondary notify-btn" data-action="subscribe-alimtalk">알림 신청</button>
 </div>
 <p class="field-error" data-notify-error role="alert" hidden></p>
-</section>
+</div>
 {% endif %}
-</div>
-</div>
-</div>
-<div class="chat-dock">
-{% if partner_a %}<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>초대 링크 다시 복사</button>
+
+<div class="flow-dock">
+{% if partner_a %}<button type="button" class="btn btn-secondary" data-copy="link" data-has-peer hidden>🔗 초대 링크 다시 복사</button>
 <p class="copy-feedback center" data-copied aria-live="polite"></p>{% endif %}
-{% if !me_done %}{% if verified %}{% if partner_a || other_done %}<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key>간편인증으로 참여하기</button>{% else %}<p class="hint center">초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요.</p>{% endif %}{% else %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>내 숫자 넣기</button>{% endif %}{% endif %}
+{% if !me_done %}{% if verified %}{% if partner_a || other_done %}<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key>✨ 간편인증으로 참여하기</button>{% else %}<p class="hint center">초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요.</p>{% endif %}{% else %}<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key>⚡ 내 숫자 넣기</button>{% endif %}{% endif %}
+</div>
 </div>
 {% endblock %}

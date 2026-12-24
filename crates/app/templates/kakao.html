@@ -1,81 +1,51 @@
 {% extends "base.html" %}
-{% block title %}카카오톡 인앱 진행 · FairProve{% endblock %}
+{% block title %}카카오톡 인앱 · FairProve{% endblock %}
 {% block body %}data-page="kakao" data-inapp-entry="kakao"{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill top-pill-kakao">톡 인앱 모드</span></header>
-<div class="content gap-16">
-<div class="kakao-hero-card">
-<div class="row-between">
-<span class="kakao-badge-pill">KAKAOTALK IN-APP FLOW</span>
-<span class="chip chip-ink">외부 브라우저 이동 0회</span>
+<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill top-pill-kakao">💬 톡 인앱</span></header>
+<div class="content flow-screen">
+<div class="flow-head">
+<div class="glass-chips-row">
+<span class="glass-chip">💬 외부 이동 0회</span>
+<span class="glass-chip">🫧 원본 무저장</span>
 </div>
-<h1 class="h1 h1-md">카카오톡을 벗어나지 않고<br>인증부터 합산 리포트까지</h1>
-<p class="lead lead-15">채널 메뉴에서 방을 열고, 카톡 내부 보안 시트에서 카카오톡 인증서로 서명한 뒤, 초대 카드 발송과 오픈 알림톡까지 카톡 안에서 완결해요.</p>
-<ol class="kakao-flow-steps" aria-label="카카오톡 원스톱 4단계 흐름">
-<li><span>01</span><strong>채널 · 인앱 시작</strong><em>웹 주소 입력 불필요</em></li>
-<li><span>02</span><strong>격리 보안 시트</strong><em>카톡 지갑 즉시 서명</em></li>
-<li><span>03</span><strong>카톡 카드 초대</strong><em>말풍선 버튼으로 전송</em></li>
-<li><span>04</span><strong>완료 알림톡</strong><em>발송 즉시 번호 파기</em></li>
-</ol>
+<h1 class="flow-title">💬 카톡 안에서 끝까지</h1>
+<p class="flow-sub">지갑 서명 · 카드 초대 · 오픈 알림톡까지 한 번에</p>
+</div>
+
+<div class="card glass-card gap-10">
+<div class="kakao-mini-grid" aria-label="카카오톡 4단계">
+<div class="mini-pill"><span>01 💬</span><strong>인앱 시작</strong></div>
+<div class="mini-pill"><span>02 🔐</span><strong>지갑 서명</strong></div>
+<div class="mini-pill"><span>03 💌</span><strong>카드 초대</strong></div>
+<div class="mini-pill"><span>04 🔔</span><strong>오픈 알림</strong></div>
+</div>
 <div class="stack-8">
 {% if verified_enabled %}
-<button type="button" class="btn btn-kakao" data-action="create" data-level="VERIFIED" data-inapp="kakao">
-<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.88 5.33 4.71 6.75l-.96 3.55c-.09.32.27.58.55.39l4.2-2.79c.49.07.99.1 1.5.1 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
-카톡 안에서 간편인증 실측 시작 ({{ verified_price_display }})
-</button>
+<button type="button" class="btn btn-kakao btn-compact" data-action="create" data-level="VERIFIED" data-inapp="kakao">✨ 간편인증 실측 시작 ({{ verified_price_display }})</button>
 {% endif %}
-<button type="button" class="btn btn-secondary" data-action="create" data-level="SELF_TYPED" data-inapp="kakao">카톡 안에서 무료 직접입력 시작</button>
+<button type="button" class="btn btn-secondary btn-compact" data-action="create" data-level="SELF_TYPED" data-inapp="kakao">⚡ 무료 직접입력 시작</button>
 {% if let Some(chat_url) = channel_chat_url %}
-<a class="btn btn-outline" href="{{ chat_url }}" rel="noopener noreferrer">공식 카카오톡 채널 채팅방 열기</a>
+<a class="btn btn-outline btn-compact" href="{{ chat_url }}" rel="noopener noreferrer">💬 공식 채널 채팅방 열기</a>
 {% endif %}
 </div>
-<div class="alert" role="alert" data-create-error hidden><div><p class="alert-title">방을 만들지 못했어요</p><p class="alert-body" data-create-error-body>잠시 후 다시 눌러 주세요.</p></div></div>
+<div class="alert alert-compact" role="alert" data-create-error hidden><div><p class="alert-title" data-create-error-body>잠시 후 다시 눌러 주세요.</p></div></div>
 </div>
 
-<section class="card gap-12" aria-label="카카오톡 채널 챗봇 실시간 대화 실행기">
-<div class="row-between">
-<span class="eyebrow">카카오 채널 챗봇 실시간 실행</span>
-<span class="chip chip-green">오픈빌더 v2.0 활성</span>
-</div>
-<p class="help">아래 버튼을 누르면 실제 카카오톡 채널 스킬 서버(<code>/api/kakao/skill</code>)가 실시간으로 방을 생성하고 카톡 인앱 보안 시트 카드를 띄워 드려요.</p>
-<div class="kakao-bot-sim" data-kakao-sim>
-<div class="kakao-bot-log" data-kakao-bot-log aria-live="polite">
-<div class="kakao-bot-msg">
-<span class="kakao-bot-name">FairProve 공식 채널 봇</span>
-<div class="kakao-bot-card">
-<strong>어떤 방식으로 우리 둘 합산 리포트를 시작할까요?</strong>
-<p>주민등록번호나 연봉은 채팅창에 절대 입력하지 마세요. 버튼으로 열리는 격리 보안 시트에서만 처리 후 즉시 소거(Zeroize)돼요.</p>
-</div>
-</div>
+<details class="glass-drawer">
+<summary>🤖 채널 챗봇 미리보기 · 스킬 URL ({% if js_sdk_configured %}SDK 활성{% else %}기본 공유{% endif %} · {% if alimtalk_gateway_configured %}웹훅 연결{% else %}메모리 큐{% endif %})</summary>
+<div class="drawer-body">
+<div class="kakao-bot-sim kakao-bot-sim-sm" data-kakao-sim>
+<div class="kakao-bot-log kakao-bot-log-sm" data-kakao-bot-log aria-live="polite">
+<div class="kakao-bot-msg"><div class="kakao-bot-card"><p>버튼을 눌러 챗봇 방 생성을 테스트해 보세요 · {{ skill_webhook_url }}</p></div></div>
 </div>
 <div class="kakao-quick-bar">
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="간편인증 방 만들기" data-level="VERIFIED">간편인증 방 만들기</button>
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="무료 계산 방 만들기" data-level="SELF_TYPED">무료 계산 방 만들기</button>
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="서류 저장 안 되나요?">서류 저장 안 되나요?</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="간편인증 방 만들기" data-level="VERIFIED">✨ 간편인증 방</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="무료 계산 방 만들기" data-level="SELF_TYPED">⚡ 무료 계산 방</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="서류 저장 안 되나요?">🫧 무저장 확인</button>
 </div>
 </div>
-</section>
-
-<section class="card card-sm gap-10 zero-card" aria-label="카카오 연동 상태 및 운영 설정">
-<div class="row-between">
-<span class="eyebrow">카카오톡 채널 · 알림톡 연동 상태</span>
-<span class="chip chip-ink">Zero-Storage 준수</span>
 </div>
-<div class="stack-4">
-<div class="check-row"><span class="muted-sm">오픈빌더 챗봇 스킬 서버</span><span class="chip chip-green">활성 (/api/kakao/skill)</span></div>
-<div class="check-row"><span class="muted-sm">카카오톡 인앱 WebView · 지갑 서명</span><span class="chip chip-green">활성 (자동 감지)</span></div>
-<div class="check-row"><span class="muted-sm">카카오 공유 카드 JS SDK</span>{% if js_sdk_configured %}<span class="chip chip-green">KAKAO_JS_KEY 연결됨</span>{% else %}<span class="chip chip-gray">기본 공유 시트 활성 (KAKAO_JS_KEY 선택)</span>{% endif %}</div>
-<div class="check-row"><span class="muted-sm">리포트 오픈 알림톡 발송 큐</span>{% if alimtalk_gateway_configured %}<span class="chip chip-green">실시간 웹훅 연결됨</span>{% else %}<span class="chip chip-indigo">메모리 무저장 큐 활성</span>{% endif %}</div>
-</div>
-<details class="source-more">
-<summary>카카오 비즈니스 콘솔 연결 주소 보기</summary>
-<dl class="source-list">
-<dt>스킬 URL</dt><dd>{{ skill_webhook_url }}</dd>
-<dt>공유 SDK</dt><dd>환경변수 KAKAO_JS_KEY 설정 시 네이티브 피드 카드 활성화</dd>
-<dt>채널 ID</dt><dd>환경변수 KAKAO_CHANNEL_PUBLIC_ID (예: _xxxxx)</dd>
-<dt>알림톡</dt><dd>환경변수 KAKAO_ALIMTALK_WEBHOOK_URL · KAKAO_ALIMTALK_API_KEY</dd>
-</dl>
 </details>
-</section>
 </div>
 {% endblock %}

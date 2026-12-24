@@ -5,82 +5,64 @@
 {% block scripts %}{% if kakao_js_key.is_some() %}<script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="invite" data-token="{{ token }}" data-verified="{% if verified %}true{% else %}false{% endif %}"{% if let Some(kkey) = kakao_js_key %} data-kakao-js-key="{{ kkey }}"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">카카오톡 초대</span></header>
-<div class="content gap-16">
-{% if me_done %}<div class="chat-user chat-user-ok">✓ 나는 참여 완료</div>{% endif %}
-<div class="stack-8">
-<div class="row-wrap"><span class="chip chip-indigo">{{ level_label }}</span><span class="chip chip-green">카톡 인앱 바로 참여</span></div>
-<h1 class="h1 h1-md">카카오톡으로 초대 카드를<br>바로 보내 보세요</h1>
-<p class="sub">상대방이 카톡 대화방에서 초대 카드를 누르면 외부 브라우저를 열지 않고 카카오톡 앱 안에서 바로 본인 서명과 합산 리포트 열람까지 끝나요.</p>
+<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">{% if me_done %}✅ 내 차례 완료{% else %}💌 초대{% endif %}</span></header>
+<div class="content flow-screen">
+<div class="flow-head">
+<span class="glass-chip">💌 {{ level_label }} · 숫자 비공개</span>
+<h1 class="flow-title">💬 카톡으로 초대장 보내기</h1>
 </div>
 
-<section class="kakao-stage" aria-label="카카오톡 메시지 미리보기" data-has-peer hidden>
-<div class="kakao-stage-bar">
-<span class="kakao-stage-title">카카오톡 전송 미리보기</span>
-<span class="kakao-stage-badge">카톡 인앱 진행 · 숫자 비공개</span>
-</div>
+<section class="kakao-stage kakao-stage-compact" aria-label="카카오톡 미리보기" data-has-peer hidden>
 <div class="kakao-bubble-wrap">
-<div class="kakao-bubble">
+<div class="kakao-bubble kakao-bubble-compact">
 <p class="kakao-bubble-text" data-kakao-preview></p>
-<div class="kakao-link-card">
-<img class="kakao-link-thumb" src="/static/fairprove-hero.jpg" alt="" width="320" height="168">
+<div class="kakao-link-card kakao-link-card-sm">
 <div class="kakao-link-body">
-<p class="kakao-link-title">우리 둘이 함께하면 어떤 미래일까?</p>
-<p class="kakao-link-desc">서로의 연봉과 잔고는 비공개로 두고, 카카오톡 안에서 합산 결과만 함께 확인해요.</p>
-<span class="kakao-link-domain">fairprove.com · 카톡 인앱 보안 시트</span>
+<p class="kakao-link-title">💍 우리 둘이 함께하면 어떤 미래일까?</p>
+<span class="kakao-link-domain">fairprove.com · 카톡 인앱 바로 참여</span>
 </div>
 </div>
 </div>
-<span class="kakao-time">방금</span>
 </div>
 </section>
 
-<section class="card gap-12" aria-label="카카오톡 초대 메시지 편집" data-has-peer hidden>
+<section class="card glass-card gap-8" aria-label="초대 메시지" data-has-peer hidden>
 <div class="row-between">
-<label class="field-label" for="kakao-message-input">카카오톡 메시지 내용</label>
-<div class="kakao-presets" role="group" aria-label="메시지 말투 선택">
-<button type="button" class="kakao-preset is-active" data-kakao-preset="warm">부드럽게</button>
-<button type="button" class="kakao-preset" data-kakao-preset="calm">담백하게</button>
-<button type="button" class="kakao-preset" data-kakao-preset="short">간단히</button>
+<div class="kakao-presets" role="group" aria-label="말투">
+<button type="button" class="kakao-preset is-active" data-kakao-preset="warm">😊 부드럽게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="calm">🤍 담백하게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="short">⚡ 간단히</button>
 </div>
+<button type="button" class="kakao-preset" data-copy="link">🔗 링크만</button>
 </div>
-<textarea id="kakao-message-input" class="kakao-textarea" rows="4" data-kakao-input></textarea>
-<p class="help">전송하거나 복사할 때 카카오톡 인앱 전용 초대 링크가 함께 전달돼요. {% if let Some(item) = arrears_item %}상대도 최근 3년 소득·지출과 {{ item }}를 같은 단계로 마쳐야 리포트가 열려요.{% else %}상대도 같은 단계({{ level_label }})로 마쳐야 리포트가 열려요.{% endif %}</p>
-<div class="link-box">
-<label class="field-label" for="invite-link">초대 링크 (끝까지 포함)</label>
-<input id="invite-link" class="link-input" readonly data-invite-link>
-</div>
+<textarea id="kakao-message-input" class="kakao-textarea kakao-textarea-sm" rows="2" aria-label="초대 메시지 내용" data-kakao-input></textarea>
+<input id="invite-link" type="hidden" data-invite-link>
+{% if let Some(item) = arrears_item %}<p class="help">상대도 3개년 자료와 {{ item }}를 같은 단계로 마쳐야 열려요.</p>{% endif %}
 </section>
 
-<section class="card card-sm gap-10 zero-card" aria-label="합산 리포트 오픈 카카오톡 알림톡 신청" data-has-peer hidden>
-<div class="row-between">
-<span class="eyebrow">리포트 오픈 시 카카오톡 알림톡 받기 (선택)</span>
-<span class="chip chip-ink">DB 무저장 · 즉시 파기</span>
-</div>
-<p class="help">상대방이 참여를 마쳐 합산 리포트가 열리는 순간 카카오톡 알림톡으로 바로 알려 드려요. 입력한 휴대폰 번호는 메모리(RAM)에서만 대기하다 발송 즉시 영구 파기(Zeroize)돼요.</p>
+<details class="glass-drawer" data-has-peer hidden{% if alimtalk_subscribed %} open{% endif %}>
+<summary>🔔 완료되면 오픈 알림톡 받기 (선택 · DB 무저장)</summary>
+<div class="drawer-body">
 <div class="notify-done" data-notify-done{% if !alimtalk_subscribed %} hidden{% endif %}>
-<span class="chip chip-green">✓ 오픈 알림톡 등록 완료 (발송 즉시 번호 자동 소거)</span>
+<span class="chip chip-green">✅ 알림톡 등록 완료 (발송 즉시 번호 파기)</span>
 </div>
 <div class="notify-row" data-notify-form{% if alimtalk_subscribed %} hidden{% endif %}>
-<span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13" aria-label="알림톡 받을 휴대폰 번호" data-notify-phone></span>
-<button type="button" class="btn btn-secondary notify-btn" data-action="subscribe-alimtalk">알림톡 신청</button>
+<span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13" aria-label="휴대폰 번호" data-notify-phone></span>
+<button type="button" class="btn btn-secondary notify-btn" data-action="subscribe-alimtalk">신청</button>
 </div>
 <p class="field-error" data-notify-error role="alert" hidden></p>
-</section>
-
-<div class="alert" role="alert" data-no-peer hidden><div><p class="alert-title">이 화면에서는 초대 링크를 만들 수 없어요</p><p class="alert-body">방을 만든 기기에서 처음 받은 주소로 다시 열어 주세요.</p></div></div>
-<p class="hint">이 링크에는 두 분만 쓰는 열쇠(# 뒤 문자)가 들어 있어요. 상대에게만 보내 주세요.</p>
 </div>
-<div class="chat-dock">
-<button type="button" class="btn btn-kakao" data-action="kakao-send" data-has-peer hidden>
-<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.88 5.33 4.71 6.75l-.96 3.55c-.09.32.27.58.55.39l4.2-2.79c.49.07.99.1 1.5.1 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
-{% if kakao_js_key.is_some() %}카카오톡 말풍선 카드로 바로 보내기{% else %}카카오톡으로 초대 바로 보내기{% endif %}
-</button>
+</details>
+
+<div class="alert alert-compact" role="alert" data-no-peer hidden><div><p class="alert-title">🔗 처음 방을 만든 링크로 다시 열어 주세요</p></div></div>
+
+<div class="flow-dock">
+<button type="button" class="btn btn-kakao" data-action="kakao-send" data-has-peer hidden>💬 {% if kakao_js_key.is_some() %}카카오톡 카드로 바로 보내기{% else %}카카오톡으로 바로 보내기{% endif %}</button>
 <div class="dock-row" data-has-peer hidden>
-<button type="button" class="btn btn-secondary" data-copy="message">메시지 전체 복사</button>
-<button type="button" class="btn btn-outline" data-copy="link">링크만 복사</button>
+<button type="button" class="btn btn-secondary btn-sm" data-copy="message">📋 메시지 복사</button>
+<button type="button" class="btn btn-outline btn-sm" data-go="/r/{{ token }}/report">⏳ 대기 화면</button>
 </div>
 <p class="copy-feedback center" data-copied aria-live="polite"></p>
-<button type="button" class="btn btn-text" data-go="/r/{{ token }}/report">결과 기다리기</button>
+</div>
 </div>
 {% endblock %}

@@ -599,6 +599,57 @@
     return segment.age_from + "~" + segment.age_to + "세 " + sex + " 1인 가구";
   }
 
+  function percentileBadgeText(topPercent) {
+    if (topPercent <= 10) return "상위 10%권";
+    if (topPercent <= 25) return "상위 25%권";
+    if (topPercent <= 50) return "중위 이상 상위권";
+    return "자산 형성 구간";
+  }
+
+  function percentileVerdictText(topPercent) {
+    if (topPercent <= 50) {
+      return (
+        "비교 집단 100가구 중 앞에서 약 " +
+        topPercent +
+        "번째예요. 통계 중위선(50%)보다 높은 순자산 구간에 있어요."
+      );
+    }
+    return (
+      "비교 집단 100가구 중 앞에서 약 " +
+      topPercent +
+      "번째예요. 통계 중위선(50%)을 향해 순자산을 형성하는 구간이에요."
+    );
+  }
+
+  function renderDecileTrack(el, percentile) {
+    if (!el) return;
+    el.textContent = "";
+    const labels = ["1분위", "2분위", "3분위", "4분위", "5분위", "6분위", "7분위", "8분위", "9분위", "10분위"];
+    const clamped = Math.max(0, Math.min(99, Number(percentile) || 0));
+    const currentIdx = Math.floor(clamped / 10);
+    labels.forEach((lbl, idx) => {
+      const col = document.createElement("div");
+      let cls = "decile-col decile-h-" + idx;
+      if (idx <= currentIdx) cls += " is-reached";
+      if (idx === currentIdx) cls += " is-current";
+      if (idx === 4) cls += " is-median-edge";
+      col.className = cls;
+      if (idx === currentIdx) {
+        const pin = document.createElement("span");
+        pin.className = "decile-pin";
+        pin.textContent = "내 위치";
+        col.append(pin);
+      }
+      const bar = document.createElement("div");
+      bar.className = "decile-bar";
+      const text = document.createElement("span");
+      text.className = "decile-lbl";
+      text.textContent = lbl;
+      col.append(bar, text);
+      el.append(col);
+    });
+  }
+
   async function loadVerifiedPrivate() {
     const frag = fragment();
     if (!frag.key) return;
@@ -620,8 +671,13 @@
       const pr = data.private;
       const seg = one("[data-private-segment]");
       if (seg) seg.textContent = privateSegmentLabel(pr.segment, pr.method) + " 중 순자산";
+      const badge = one("[data-private-badge]");
+      if (badge) badge.textContent = percentileBadgeText(pr.top_percent);
       const top = one("[data-private-top]");
       if (top) top.textContent = String(pr.top_percent);
+      const verdict = one("[data-private-verdict]");
+      if (verdict) verdict.textContent = percentileVerdictText(pr.top_percent);
+      renderDecileTrack(one("[data-private-deciles]"), pr.percentile);
       const meter = one("[data-private-meter]");
       if (meter) {
         meter.value = pr.percentile;

@@ -905,6 +905,399 @@ a.btn-secondary:hover { color: #ffffff; }
 .trend-falling .bar-2 { height: 18px; }
 .trend-falling .bar-3 { height: 10px; }
 
+/* Statistical & Distribution Visualizations (1-Person & 2-Person) */
+.stat-viz-dark {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.viz-head-dark {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
+}
+.viz-head-light {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.viz-legend-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+}
+.lg-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  margin-right: 2px;
+  vertical-align: middle;
+}
+.lg-gold { background: var(--cr-cream); }
+.lg-emerald { background: #10b981; }
+.lg-terra { background: #ff7a45; }
+
+/* 8-Band Monthly Savings Distribution & Downside-Floor Track */
+.band-track-8 {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+  align-items: end;
+  min-height: 76px;
+  padding-top: 18px;
+}
+.band-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+.band-bar {
+  width: 100%;
+  border-radius: 6px 6px 3px 3px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background-color 160ms ease;
+}
+.band-h-0 .band-bar { height: 14px; }
+.band-h-1 .band-bar { height: 20px; }
+.band-h-2 .band-bar { height: 27px; }
+.band-h-3 .band-bar { height: 34px; }
+.band-h-4 .band-bar { height: 42px; }
+.band-h-5 .band-bar { height: 50px; }
+.band-h-6 .band-bar { height: 58px; }
+.band-h-7 .band-bar { height: 66px; }
+.band-col.is-span .band-bar {
+  background: rgba(52, 211, 153, 0.34);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.5);
+}
+.band-col.is-floor .band-bar {
+  background: #34d399;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.45);
+}
+.band-col.is-mean .band-bar {
+  background: linear-gradient(180deg, #fff6d1 0%, #f3e2a9 100%);
+  box-shadow: 0 0 14px rgba(243, 226, 169, 0.55);
+}
+.band-tag {
+  position: absolute;
+  top: -17px;
+  padding: 1.5px 5px;
+  border-radius: 999px;
+  background: var(--cr-cream);
+  color: var(--cr-dark);
+  font-size: 9.5px;
+  font-weight: 850;
+  line-height: 1.25;
+  white-space: nowrap;
+  z-index: 2;
+}
+.band-col.is-floor:not(.is-mean) .band-tag {
+  background: #34d399;
+  color: #06281c;
+}
+.band-lbl {
+  font-size: 10px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.band-col.is-mean .band-lbl { color: #ffffff; font-weight: 850; }
+.band-col.is-floor .band-lbl { color: #6ee7b7; font-weight: 800; }
+
+.stat-verdict-dark {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.48;
+  color: var(--cr-cream);
+  word-break: keep-all;
+}
+.stat-verdict-light {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-strong);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+
+/* 100% Part-to-Whole Cashflow Split SVG & 7-Band Savings-Rate Scale */
+.flow-viz-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+.flow-split-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.svg-bar-track { fill: var(--surface-muted); }
+.svg-bar-spend { fill: #f2b49b; }
+.svg-bar-save { fill: #0b7a4b; }
+.svg-bench-line {
+  stroke: var(--cr-dark);
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2;
+}
+.svg-bench-text {
+  fill: var(--ink-2);
+  font-size: 9.5px;
+  font-weight: 750;
+}
+.rate-scale-7 {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  align-items: start;
+}
+.rate-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.rate-cell-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+.rate-cell.is-bench .rate-cell-bar {
+  box-shadow: inset 0 0 0 1.5px rgba(25, 25, 25, 0.35);
+}
+.rate-cell.is-active .rate-cell-bar {
+  background: var(--green);
+  height: 8px;
+}
+.rate-cell-lbl {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rate-cell.is-active .rate-cell-lbl {
+  color: var(--green);
+  font-weight: 850;
+}
+.rate-cell-sub {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--ink-2);
+  background: var(--gray-soft);
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+/* 1-Person 10-Decile KOSIS Distribution Histogram */
+.decile-viz {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+.viz-median-tag {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+}
+.decile-track {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+  min-height: 76px;
+  padding-top: 20px;
+}
+.decile-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+.decile-col.is-median-edge {
+  padding-right: 3px;
+  border-right: 1.5px dashed rgba(192, 56, 0, 0.55);
+}
+.decile-bar {
+  width: 100%;
+  border-radius: 5px 5px 2px 2px;
+  background: var(--surface-muted);
+}
+.decile-h-0 .decile-bar { height: 18px; }
+.decile-h-1 .decile-bar { height: 26px; }
+.decile-h-2 .decile-bar { height: 36px; }
+.decile-h-3 .decile-bar { height: 46px; }
+.decile-h-4 .decile-bar { height: 54px; }
+.decile-h-5 .decile-bar { height: 52px; }
+.decile-h-6 .decile-bar { height: 44px; }
+.decile-h-7 .decile-bar { height: 35px; }
+.decile-h-8 .decile-bar { height: 26px; }
+.decile-h-9 .decile-bar { height: 19px; }
+.decile-col.is-reached .decile-bar {
+  background: #f5cbb8;
+}
+.decile-col.is-current .decile-bar {
+  background: var(--accent);
+  box-shadow: 0 4px 12px -2px rgba(192, 56, 0, 0.45);
+}
+.decile-pin {
+  position: absolute;
+  top: -19px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cr-dark);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 2;
+}
+.decile-lbl {
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.decile-col.is-current .decile-lbl {
+  color: var(--accent);
+  font-weight: 850;
+}
+
+/* 4-Tier Couple Net-Asset Population Share Distribution */
+.tier-scale-viz { align-items: flex-end; gap: 8px; }
+.tier-pop-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 70px;
+  padding-top: 18px;
+}
+.tier-pop-col {
+  width: 100%;
+  border-radius: 8px 8px 3px 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tier-step-0 .tier-pop-col { height: 50px; }
+.tier-step-1 .tier-pop-col { height: 39px; }
+.tier-step-2 .tier-pop-col { height: 28px; }
+.tier-step-3 .tier-pop-col { height: 18px; }
+.is-reached .tier-pop-col { background: rgba(255, 122, 69, 0.28); }
+.is-current .tier-pop-col {
+  background: linear-gradient(180deg, #fff6d1 0%, #ff7a45 100%);
+  box-shadow: 0 0 14px rgba(255, 122, 69, 0.45);
+}
+.tier-pin {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--cr-cream);
+  color: var(--cr-dark);
+  font-size: 9.5px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.tier-pop-share {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.64);
+  font-variant-numeric: tabular-nums;
+}
+.is-current .tier-pop-share { color: var(--cr-cream); }
+
+/* 3-Step Zero-Storage Proof Pipeline */
+.zero-card {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+.zero-pipe {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.zero-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 9px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.zero-step.is-wiped {
+  background: var(--green-soft);
+  border-color: var(--green-line);
+}
+.zero-num {
+  font-size: 10px;
+  font-weight: 850;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.zero-step.is-wiped .zero-num { color: var(--green); }
+.zero-step strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.3;
+  word-break: keep-all;
+}
+.zero-step span:last-child {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
 [tabindex="-1"]:focus { outline: none; }
 
 .body-copy { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-soft); word-break: keep-all; overflow-wrap: anywhere; }

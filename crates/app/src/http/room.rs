@@ -501,9 +501,21 @@ struct PrivatePage {
     segment: String,
     percentile: u8,
     top_percent: u8,
+    rank_badge: &'static str,
+    rank_verdict: String,
+    deciles: Vec<DecileCol>,
     source: SourceView,
     published: bool,
     next: Next,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DecileCol {
+    idx: u8,
+    label: &'static str,
+    is_reached: bool,
+    is_current: bool,
+    is_median_edge: bool,
 }
 
 #[derive(Serialize)]
@@ -542,11 +554,35 @@ struct CleanPassView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct SavingsDistCol {
+    idx: u8,
+    label: &'static str,
+    tag: &'static str,
+    is_mean: bool,
+    is_floor: bool,
+    is_span: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RateScaleCol {
+    label: &'static str,
+    is_active: bool,
+    is_avg_bench: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ThreeYearView {
     partial_years_note: Option<String>,
+    has_multi_year: bool,
     average_savings: String,
     weak_year_savings: String,
     savings_rate: String,
+    savings_dist: Vec<SavingsDistCol>,
+    rate_cols: Vec<RateScaleCol>,
+    spend_svg_width: u16,
+    sav_svg_width: u16,
+    rate_badge: &'static str,
+    rate_verdict: &'static str,
     variation: Option<&'static str>,
     trend_label: Option<&'static str>,
     trend_class: Option<&'static str>,
@@ -570,6 +606,12 @@ struct ReportView {
     scale: Vec<ScaleStep>,
     savings: String,
     savings_rate: String,
+    savings_dist: Vec<SavingsDistCol>,
+    rate_cols: Vec<RateScaleCol>,
+    spend_svg_width: u16,
+    sav_svg_width: u16,
+    rate_badge: &'static str,
+    rate_verdict: &'static str,
     negative_savings: bool,
     clean_pass: Option<CleanPassView>,
     three_year: Option<ThreeYearView>,
@@ -611,9 +653,12 @@ impl SourceView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScaleStep {
+    idx: u8,
     name: &'static str,
     range: &'static str,
+    pop_share: &'static str,
     current: bool,
+    reached: bool,
 }
 
 impl CleanPassView {
@@ -643,12 +688,25 @@ impl CleanPassView {
 
 impl ThreeYearView {
     fn new(ty: &ThreeYear, savings_rate: &PercentBand) -> Self {
+        let has_multi_year = ty.years_used >= 2;
+        let rate_idx = percent_band_index(savings_rate);
+        let (spend_svg_width, sav_svg_width) = cashflow_svg_widths(rate_idx);
         Self {
             partial_years_note: (ty.years_used < 3)
                 .then(|| format!("{}년 자료로 계산했어요", ty.years_used)),
+            has_multi_year,
             average_savings: money_band(&ty.average_savings),
             weak_year_savings: money_band(&ty.weak_year_savings),
             savings_rate: percent_band(savings_rate),
+            savings_dist: build_savings_dist(
+                &ty.average_savings,
+                has_multi_year.then_some(&ty.weak_year_savings),
+            ),
+            rate_cols: build_rate_cols(rate_idx),
+            spend_svg_width,
+            sav_svg_width,
+            rate_badge: rate_badge_label(rate_idx),
+            rate_verdict: rate_verdict_label(rate_idx),
             variation: ty.variation.map(variation_label),
             trend_label: ty.trend.map(trend_label),
             trend_class: ty.trend.map(trend_class),
@@ -683,21 +741,35 @@ impl ReportView {
         clean_pass: Option<CleanPassView>,
         three_year: Option<ThreeYearView>,
     ) -> Self {
+        let tiers = [Tier::Growth, Tier::Stable, Tier::Prime, Tier::Premier];
+        let current_tier_idx = tiers.iter().position(|t| *t == report.tier).unwrap_or(0);
+        let rate_idx = percent_band_index(&report.estimated_savings_rate);
+        let (spend_svg_width, sav_svg_width) = cashflow_svg_widths(rate_idx);
         Self {
             verified,
             segment: segment_label(&report.segment, report.method),
             tier: tier_name(report.tier),
             tier_range: tier_range(report.tier),
-            scale: [Tier::Growth, Tier::Stable, Tier::Prime, Tier::Premier]
+            scale: tiers
                 .into_iter()
-                .map(|t| ScaleStep {
+                .enumerate()
+                .map(|(idx, t)| ScaleStep {
+                    idx: idx as u8,
                     name: tier_name(t),
                     range: tier_scale_range(t),
+                    pop_share: tier_pop_share(t),
                     current: t == report.tier,
+                    reached: idx <= current_tier_idx,
                 })
                 .collect(),
             savings: money_band(&report.estimated_monthly_savings),
             savings_rate: percent_band(&report.estimated_savings_rate),
+            savings_dist: build_savings_dist(&report.estimated_monthly_savings, None),
+            rate_cols: build_rate_cols(rate_idx),
+            spend_svg_width,
+            sav_svg_width,
+            rate_badge: rate_badge_label(rate_idx),
+            rate_verdict: rate_verdict_label(rate_idx),
             negative_savings: report
                 .estimated_monthly_savings
                 .to()
@@ -1118,6 +1190,9 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
             segment: String::new(),
             percentile: 0,
             top_percent: 0,
+            rank_badge: "",
+            rank_verdict: String::new(),
+            deciles: Vec::new(),
             source: SourceView::Line(String::new()),
             published: false,
             next,
@@ -1830,6 +1905,9 @@ fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -
         segment: segment_label(&private.segment, private.method),
         percentile: private.percentile,
         top_percent: private.top_percent,
+        rank_badge: percentile_badge(private.top_percent),
+        rank_verdict: percentile_verdict(private.top_percent),
+        deciles: build_deciles(private.percentile),
         source: SourceView::new(&private.source, private.citation.as_ref()),
         published: private.method == Method::PublishedScaled,
         next,
@@ -2050,6 +2128,164 @@ fn tier_scale_range(tier: Tier) -> &'static str {
         Tier::Stable => "31~60%",
         Tier::Prime => "11~30%",
         Tier::Premier => "상위 10%",
+    }
+}
+
+fn tier_pop_share(tier: Tier) -> &'static str {
+    match tier {
+        Tier::Growth => "분포 40%",
+        Tier::Stable => "분포 30%",
+        Tier::Prime => "분포 20%",
+        Tier::Premier => "분포 10%",
+    }
+}
+
+const DECILE_LABELS: [&str; 10] = [
+    "1분위", "2분위", "3분위", "4분위", "5분위", "6분위", "7분위", "8분위", "9분위", "10분위",
+];
+
+fn build_deciles(percentile: u8) -> Vec<DecileCol> {
+    let current_idx = usize::from(percentile.min(99) / 10);
+    DECILE_LABELS
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| DecileCol {
+            idx: i as u8,
+            label,
+            is_reached: i <= current_idx,
+            is_current: i == current_idx,
+            is_median_edge: i == 4,
+        })
+        .collect()
+}
+
+fn percentile_badge(top_percent: u8) -> &'static str {
+    match top_percent {
+        ..=10 => "상위 10%권",
+        11..=25 => "상위 25%권",
+        26..=50 => "중위 이상 상위권",
+        _ => "자산 형성 구간",
+    }
+}
+
+fn percentile_verdict(top_percent: u8) -> String {
+    if top_percent <= 50 {
+        format!(
+            "비교 집단 100가구 중 앞에서 약 {top_percent}번째예요. 통계 중위선(50%)보다 높은 순자산 구간에 있어요."
+        )
+    } else {
+        format!(
+            "비교 집단 100가구 중 앞에서 약 {top_percent}번째예요. 통계 중위선(50%)을 향해 순자산을 형성하는 구간이에요."
+        )
+    }
+}
+
+const SAVINGS_DIST_LABELS: [&str; 8] =
+    ["<0", "~100", "~200", "~300", "~500", "~700", "~1천", "1천+"];
+
+fn money_band_index(band: &MoneyBand) -> usize {
+    match (band.from().map(|w| w.0), band.to().map(|w| w.0)) {
+        (None, _) => 0,
+        (Some(f), _) if f < 1_000_000 => 1,
+        (Some(f), _) if f < 2_000_000 => 2,
+        (Some(f), _) if f < 3_000_000 => 3,
+        (Some(f), _) if f < 5_000_000 => 4,
+        (Some(f), _) if f < 7_000_000 => 5,
+        (Some(f), _) if f < 10_000_000 => 6,
+        (Some(_), _) => 7,
+    }
+}
+
+fn build_savings_dist(mean: &MoneyBand, floor: Option<&MoneyBand>) -> Vec<SavingsDistCol> {
+    let mean_idx = money_band_index(mean);
+    let floor_idx = floor.map_or(mean_idx, money_band_index);
+    let lo = mean_idx.min(floor_idx);
+    let hi = mean_idx.max(floor_idx);
+    SAVINGS_DIST_LABELS
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let is_mean = i == mean_idx;
+            let is_floor = floor.is_some() && i == floor_idx && floor_idx != mean_idx;
+            let is_span = i >= lo && i <= hi;
+            let tag = if is_mean && floor.is_some() && floor_idx == mean_idx {
+                "평균·하방"
+            } else if is_mean {
+                "평균"
+            } else if is_floor {
+                "최소"
+            } else {
+                ""
+            };
+            SavingsDistCol {
+                idx: i as u8,
+                label,
+                tag,
+                is_mean,
+                is_floor,
+                is_span,
+            }
+        })
+        .collect()
+}
+
+const RATE_SCALE_LABELS: [&str; 7] = ["<0%", "0~10", "10~20", "20~30", "30~40", "40~50", "50%+"];
+
+fn percent_band_index(band: &PercentBand) -> usize {
+    match (band.from_percent(), band.to_percent()) {
+        (None, _) => 0,
+        (Some(f), _) if f < 10 => 1,
+        (Some(f), _) if f < 20 => 2,
+        (Some(f), _) if f < 30 => 3,
+        (Some(f), _) if f < 40 => 4,
+        (Some(f), _) if f < 50 => 5,
+        (Some(_), _) => 6,
+    }
+}
+
+fn build_rate_cols(active_idx: usize) -> Vec<RateScaleCol> {
+    RATE_SCALE_LABELS
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| RateScaleCol {
+            label,
+            is_active: i == active_idx,
+            is_avg_bench: i == 3,
+        })
+        .collect()
+}
+
+fn cashflow_svg_widths(rate_idx: usize) -> (u16, u16) {
+    match rate_idx {
+        0 => (320, 0),
+        1 => (304, 16),
+        2 => (272, 48),
+        3 => (236, 84),
+        4 => (208, 112),
+        5 => (176, 144),
+        _ => (140, 180),
+    }
+}
+
+fn rate_badge_label(rate_idx: usize) -> &'static str {
+    match rate_idx {
+        0 => "지출 점검 구간",
+        1 | 2 => "평균 대비 형성권",
+        3 => "국내 평균권 (~27%)",
+        4 => "평균 상회 안정권",
+        _ => "상위 고저축 구조",
+    }
+}
+
+fn rate_verdict_label(rate_idx: usize) -> &'static str {
+    match rate_idx {
+        0 => "합산 지출이 실수령액을 웃돌아 고정지출 구조 점검이 먼저 필요해요",
+        1 => "국내 가구 평균 저축률(약 27%)보다 낮아 고정비 절감 여지를 함께 살펴보세요",
+        2 => "국내 가구 평균 저축률(약 27%)을 향해 저축 비중을 넓혀 가는 구간이에요",
+        3 => "국내 가구 평균 저축률(약 27%)과 맞닿아 있는 안정적인 합산 저축 구조예요",
+        4 => "국내 가구 평균 저축률(약 27%)을 웃도는 탄탄한 합산 저축 구조예요",
+        5 => "실수령액의 절반 가까이를 모으는 상위권 합산 저축 구조예요",
+        _ => "실수령액의 절반 이상을 저축하는 최상위권 합산 현금흐름 구조예요",
     }
 }
 

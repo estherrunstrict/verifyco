@@ -90,28 +90,44 @@
 <div class="chat-row">
 <span class="chat-avatar" aria-hidden="true">✦</span>
 <div class="chat-body">
-<span class="chat-sender">보안 에이전트</span>
-<p class="chat-text">공적자료 분석이 끝났어요. 초대하기 전에 나만 보는 상세 결과를 먼저 확인해 주세요.</p>
+<span class="chat-sender">보안 에이전트 · 1인 실측 통계 리포트</span>
+<p class="chat-text">공적자료 3개년 분석이 완료되었어요. 초대하기 전 <strong>나만 볼 수 있는 통계 위치와 현금흐름 구조</strong>를 먼저 확인해 주세요.</p>
 </div>
 </div>
 
 <div class="hero-dark">
 <div class="hero-dark-top">
-<p class="hero-dark-eyebrow">내 최근 <span data-preview-years-inline>3</span>년 월 평균 저축 여력</p>
+<p class="hero-dark-eyebrow">내 최근 <span data-preview-years-inline>3</span>년 월 평균 저축 여력 (실측 구간)</p>
 <span class="hero-dark-badge">직접 입력 0개 ✓</span>
 </div>
 <p class="hero-dark-val" data-pf-avg-savings>계산 중...</p>
 <div class="hero-dark-meta">
-<span class="hero-pill">저축률 <strong data-pf-rate>-</strong></span>
-<span class="hero-pill">최소 연도 <strong data-pf-weak>-</strong></span>
+<span class="hero-pill">세후 대비 저축률 <strong data-pf-rate>-</strong></span>
+<span class="hero-pill">최소 연도 하방선 <strong data-pf-weak>-</strong></span>
+</div>
+<div class="stat-viz-dark" aria-label="월 저축 여력 8단계 통계 구간 및 최소 연도 하방 범위">
+<div class="viz-head-dark">
+<span>월 저축 여력 분포 위치 (단위: 만 원/월)</span>
+<span class="viz-legend-inline"><i class="lg-dot lg-gold"></i>3년 평균 <i class="lg-dot lg-emerald"></i>최소 연도</span>
+</div>
+<div class="band-track-8" data-pf-savings-scale></div>
+<p class="stat-verdict-dark" data-pf-stat-verdict></p>
 </div>
 </div>
 
+<div class="card gap-14">
+<div class="row-between">
+<span class="approve-step-title">월 현금흐름 구성비 · 저축률 벤치마크</span>
+<span class="chip chip-green" data-pf-rate-badge>실측 비중</span>
+</div>
+<p class="help">세후 실수령(100%)이 연말정산 실측 소비와 순저축 여력으로 나뉘는 비율과 국내 가구 평균 흑자율(약 27%) 기준선이에요.</p>
+<div data-pf-flow-split></div>
+<div class="rate-scale-7" data-pf-rate-scale></div>
 <div class="bento-grid">
 <div class="bento-tile">
 <span class="bento-label">월 평균 세후 실수령</span>
 <span class="bento-value" data-pf-take-home>-</span>
-<span class="bento-sub">세금 · 4대 보험 · 연금 차감</span>
+<span class="bento-sub">결정세액 · 4대 보험 차감</span>
 </div>
 <div class="bento-tile">
 <span class="bento-label">월 평균 실측 지출</span>
@@ -119,44 +135,53 @@
 <span class="bento-sub">연말정산 카드 · 현금영수증</span>
 </div>
 <div class="bento-tile">
-<span class="bento-label">소득 흐름</span>
+<span class="bento-label">3개년 소득 추세</span>
 <span class="bento-value" data-pf-trend>-</span>
-<span class="bento-sub">첫 해 대비 최근 해 추세</span>
+<span class="bento-sub">첫 해 대비 최근 해 방향</span>
 </div>
 <div class="bento-tile">
-<span class="bento-label">연도별 안정성</span>
+<span class="bento-label">연도별 변동폭</span>
 <span class="bento-value" data-pf-variation>-</span>
-<span class="bento-sub">평균 대비 연도별 변동</span>
+<span class="bento-sub">3년 평균 대비 편차</span>
+</div>
 </div>
 </div>
 
 <div class="card gap-12" data-pf-housing-card hidden>
 <div class="row-between">
-<span class="approve-step-title">보유 주택 (위택스 재산세 기준)</span>
+<span class="approve-step-title">보유 주택 가격대 위치 (위택스 재산세 기준)</span>
 <span class="chip chip-green" data-pf-housing-badge>-</span>
 </div>
 <div class="bento-grid" data-pf-housing-grid hidden>
 <div class="bento-tile">
 <span class="bento-label">공시가격 구간</span>
 <span class="bento-value" data-pf-housing-official>-</span>
-<span class="bento-sub">과세표준 역산 기준</span>
+<span class="bento-sub">재산세 과세표준 역산</span>
 </div>
 <div class="bento-tile">
-<span class="bento-label">추정 시세 구간</span>
+<span class="bento-label">추정 시세 참고 구간</span>
 <span class="bento-value" data-pf-housing-market>-</span>
 <span class="bento-sub">공시가격 현실화율(69%) 환산</span>
 </div>
 </div>
-<p class="help" data-pf-housing-note>원본 주소는 조회 직후 메모리에서 소거되었어요. 6월 1일 이후 매수한 주택은 다음 과세 주기에 반영돼요.</p>
+<div class="band-track-6" data-pf-housing-scale hidden></div>
+<p class="help" data-pf-housing-note>원본 주택 주소는 구간 환산 직후 메모리에서 즉시 소거되었어요. 6월 1일 이후 취득 주택은 다음 과세 주기에 반영돼요.</p>
 </div>
 
 <div class="seg-tabs" role="tablist" aria-label="내 실측 결과 상세 탭">
-<button type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-tab-btn="years">연도별 흐름</button>
-<button type="button" role="tab" aria-selected="false" class="seg-tab" data-tab-btn="checks">클린 · 실행로그</button>
+<button type="button" role="tab" aria-selected="true" class="seg-tab is-active" data-tab-btn="years">3개년 비교 차트</button>
+<button type="button" role="tab" aria-selected="false" class="seg-tab" data-tab-btn="checks">클린 · 소거로그</button>
 <button type="button" role="tab" aria-selected="false" class="seg-tab" data-tab-btn="privacy">상대 공개 범위</button>
 </div>
 
 <div class="tab-panel" data-tab-panel="years">
+<div class="card gap-12" data-pf-years-chart-card>
+<div class="row-between">
+<span class="approve-step-title">귀속 연도별 실수령 · 지출 · 저축 비교</span>
+<span class="viz-legend-light"><i class="lg-dot lg-ink"></i>실수령 <i class="lg-dot lg-terra"></i>지출 <i class="lg-dot lg-emerald"></i>저축</span>
+</div>
+<div data-pf-years-chart></div>
+</div>
 <div class="stack-8" data-pf-years-list></div>
 </div>
 
@@ -197,12 +222,25 @@
 </div>
 </div>
 
+<div class="zero-proof-card" aria-label="원본 서류 및 개인정보 서버 무저장 증명">
+<div class="row-between">
+<span class="approve-step-title">원본 서류 · 개인 숫자 서버 무저장(Zero-Storage) 증명</span>
+<span class="chip chip-ink">DB 원본 0건</span>
+</div>
+<div class="zero-pipe">
+<div class="zero-step"><span class="zero-num">01</span><strong>기관 실시간 조회</strong><span>홈택스·위택스 응답</span></div>
+<div class="zero-step"><span class="zero-num">02</span><strong>격리 RAM 구간화</strong><span>통계 구간으로만 변환</span></div>
+<div class="zero-step is-wiped"><span class="zero-num">03</span><strong>원본 서류 즉시 소거</strong><span>Zeroize 메모리 파기</span></div>
+</div>
+<p class="help">조회된 소득금액증명·연말정산·납세증명·재산세 원본 서류와 주민번호·주소는 디스크나 DB에 파일로 절대 저장되지 않으며, 지금 보고 계신 개인 상세 내역도 이 화면을 닫는 즉시 소거돼요.</p>
+</div>
+
 <div class="alert" role="alert" data-preview-error hidden>
 <div><p class="alert-title" data-preview-error-text></p></div>
 </div>
 <div class="actions actions-flush" data-preview-clear>
 <button type="button" class="btn" data-action="mint-token" data-mint-btn>내 결과 봉인하고 상대 초대하기</button>
-<p class="hint center">이 화면을 떠나면 개인 상세 내역은 다시 열람할 수 없어요</p>
+<p class="hint center">봉인 시 암호화 서명된 합산용 구간 토큰만 전달되며 개인 금액은 역산할 수 없어요</p>
 </div>
 {% else %}
 <span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>

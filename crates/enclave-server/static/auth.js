@@ -718,6 +718,333 @@
     return segment.age_from + "~" + segment.age_to + "세 " + sex + " 1인 가구";
   }
 
+  function svgEl(tag, attrs) {
+    const existingSvg = document.querySelector("svg");
+    const ns = existingSvg ? existingSvg.namespaceURI : null;
+    const el = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  const SAVINGS_BAND_LABELS = [
+    { short: "<0", full: "0원 미만", from: null, to: 0 },
+    { short: "~100", full: "0~100만", from: 0, to: 1000000 },
+    { short: "100~200", full: "100~200만", from: 1000000, to: 2000000 },
+    { short: "200~300", full: "200~300만", from: 2000000, to: 3000000 },
+    { short: "300~500", full: "300~500만", from: 3000000, to: 5000000 },
+    { short: "500~700", full: "500~700만", from: 5000000, to: 7000000 },
+    { short: "700~1천", full: "700~1,000만", from: 7000000, to: 10000000 },
+    { short: "1천만+", full: "1,000만+", from: 10000000, to: null },
+  ];
+
+  const RATE_BAND_LABELS = [
+    { short: "<0%", from: null, to: 0, mid: 0 },
+    { short: "0~10%", from: 0, to: 10, mid: 6 },
+    { short: "10~20%", from: 10, to: 20, mid: 15 },
+    { short: "20~30%", from: 20, to: 30, mid: 25, avg: true },
+    { short: "30~40%", from: 30, to: 40, mid: 35 },
+    { short: "40~50%", from: 40, to: 50, mid: 45 },
+    { short: "50%+", from: 50, to: null, mid: 58 },
+  ];
+
+  const HOUSING_SCALE_LABELS = [
+    { short: "~2억", maxWon: 200000000 },
+    { short: "2~5억", maxWon: 500000000 },
+    { short: "5~9억", maxWon: 900000000 },
+    { short: "9~12억", maxWon: 1200000000 },
+    { short: "12~15억", maxWon: 1500000000 },
+    { short: "15억+", maxWon: Infinity },
+  ];
+
+  function savingsBandIndex(band) {
+    if (!band) return 1;
+    const f = typeof band.from_won === "number" ? band.from_won : null;
+    const t = typeof band.to_won === "number" ? band.to_won : null;
+    if (f === null && t === 0) return 0;
+    for (let i = 1; i < SAVINGS_BAND_LABELS.length; i += 1) {
+      if (SAVINGS_BAND_LABELS[i].from === f) return i;
+    }
+    return f !== null && f >= 10000000 ? 7 : 3;
+  }
+
+  function rateBandIndex(rate) {
+    if (!rate) return 3;
+    const f = typeof rate.from_percent === "number" ? rate.from_percent : null;
+    const t = typeof rate.to_percent === "number" ? rate.to_percent : null;
+    if (f === null && t === 0) return 0;
+    for (let i = 1; i < RATE_BAND_LABELS.length; i += 1) {
+      if (RATE_BAND_LABELS[i].from === f) return i;
+    }
+    return f !== null && f >= 50 ? 6 : 3;
+  }
+
+  function housingScaleIndex(band) {
+    if (!band) return 0;
+    const anchor =
+      typeof band.from_won === "number"
+        ? band.from_won + 1
+        : typeof band.to_won === "number"
+          ? Math.max(0, band.to_won - 1)
+          : 0;
+    for (let i = 0; i < HOUSING_SCALE_LABELS.length; i += 1) {
+      if (anchor < HOUSING_SCALE_LABELS[i].maxWon) return i;
+    }
+    return HOUSING_SCALE_LABELS.length - 1;
+  }
+
+  function renderSavingsScale(container, meanIdx, floorIdx) {
+    if (!container) return;
+    container.textContent = "";
+    const lo = Math.min(meanIdx, floorIdx);
+    const hi = Math.max(meanIdx, floorIdx);
+    SAVINGS_BAND_LABELS.forEach((b, idx) => {
+      const col = document.createElement("div");
+      let cls = "band-col band-h-" + idx;
+      if (idx === meanIdx) cls += " is-mean";
+      else if (idx === floorIdx) cls += " is-floor";
+      else if (idx > lo && idx < hi) cls += " is-span";
+      col.className = cls;
+
+      const tag = document.createElement("span");
+      tag.className = "band-tag";
+      if (idx === meanIdx && idx === floorIdx) tag.textContent = "평균·최소";
+      else if (idx === meanIdx) tag.textContent = "평균";
+      else if (idx === floorIdx) tag.textContent = "최소해";
+      else tag.textContent = "";
+
+      const barWrap = document.createElement("div");
+      barWrap.className = "band-bar-wrap";
+      const bar = document.createElement("span");
+      bar.className = "band-bar";
+      barWrap.append(bar);
+
+      const lbl = document.createElement("span");
+      lbl.className = "band-lbl";
+      lbl.textContent = b.short;
+
+      col.append(tag, barWrap, lbl);
+      container.append(col);
+    });
+  }
+
+  function renderFlowSplitAndRateScale(flowContainer, rateScaleContainer, badgeEl, rateIdx) {
+    const info = RATE_BAND_LABELS[rateIdx] || RATE_BAND_LABELS[3];
+    const savPct = Math.max(0, Math.min(72, info.mid));
+    const spendPct = 100 - savPct;
+
+    if (badgeEl) {
+      if (rateIdx >= 4) {
+        badgeEl.className = "chip chip-green";
+        badgeEl.textContent = "평균(27%) 상회 · 우수";
+      } else if (rateIdx === 3) {
+        badgeEl.className = "chip chip-indigo";
+        badgeEl.textContent = "국내 가구 평균권";
+      } else {
+        badgeEl.className = "chip chip-gray";
+        badgeEl.textContent = "지출 비중 높음";
+      }
+    }
+
+    if (flowContainer) {
+      flowContainer.textContent = "";
+      const W = 320;
+      const spendW = Math.round((W * spendPct) / 100);
+      const savW = Math.max(0, W - spendW);
+      const avgBenchmarkX = Math.round(W * 0.73); // 73% spend / 27% savings benchmark
+
+      const svg = svgEl("svg", {
+        viewBox: "0 0 320 52",
+        class: "flow-split-svg",
+        role: "img",
+        "aria-label": "세후 실수령 대비 지출 및 순저축 구성비",
+      });
+      svg.append(
+        svgEl("rect", { x: 0, y: 14, width: W, height: 18, rx: 9, class: "svg-track-bg" })
+      );
+      if (spendW > 0) {
+        svg.append(
+          svgEl("rect", { x: 0, y: 14, width: spendW, height: 18, rx: 9, class: "svg-spend-fill" })
+        );
+      }
+      if (savW > 0) {
+        svg.append(
+          svgEl("rect", { x: spendW, y: 14, width: savW, height: 18, rx: 9, class: "svg-sav-fill" })
+        );
+      }
+      svg.append(
+        svgEl("line", {
+          x1: avgBenchmarkX,
+          y1: 8,
+          x2: avgBenchmarkX,
+          y2: 37,
+          class: "svg-bench-line",
+        })
+      );
+      const tSpend = svgEl("text", { x: 4, y: 10, class: "svg-lbl-muted" });
+      tSpend.textContent = "실측 소비·공제 비중";
+      const tSav = svgEl("text", { x: 316, y: 10, "text-anchor": "end", class: "svg-lbl-sav" });
+      tSav.textContent = "순저축 여력 (" + info.short + ")";
+      const tBench = svgEl("text", {
+        x: avgBenchmarkX,
+        y: 49,
+        "text-anchor": "middle",
+        class: "svg-lbl-bench",
+      });
+      tBench.textContent = "▲ 가구 평균 저축률 참고선 (~27%)";
+      svg.append(tSpend, tSav, tBench);
+      flowContainer.append(svg);
+    }
+
+    if (rateScaleContainer) {
+      rateScaleContainer.textContent = "";
+      RATE_BAND_LABELS.forEach((b, idx) => {
+        const cell = document.createElement("div");
+        let cls = "rate-cell";
+        if (idx === rateIdx) cls += " is-active";
+        if (b.avg) cls += " is-avg";
+        cell.className = cls;
+        const bar = document.createElement("span");
+        bar.className = "rate-cell-bar";
+        const lbl = document.createElement("span");
+        lbl.className = "rate-cell-lbl";
+        lbl.textContent = b.short;
+        cell.append(bar, lbl);
+        rateScaleContainer.append(cell);
+      });
+    }
+  }
+
+  function renderYearsComparisonSvg(container, yearsList) {
+    if (!container) return;
+    container.textContent = "";
+    if (!Array.isArray(yearsList) || yearsList.length === 0) return;
+
+    // Chronological left-to-right order (oldest -> most recent)
+    const chrono = yearsList.slice().sort((a, b) => a.year - b.year);
+    const n = chrono.length;
+    const W = 324;
+    const H = 136;
+    const baseY = 108;
+    const maxBarH = 78;
+    const slotW = Math.floor(W / n);
+
+    const svg = svgEl("svg", {
+      viewBox: "0 0 " + W + " " + H,
+      class: "years-comp-svg",
+      role: "img",
+      "aria-label": "귀속 연도별 세후 실수령·지출·저축 비교 막대 차트",
+    });
+
+    svg.append(
+      svgEl("line", { x1: 8, y1: baseY, x2: W - 8, y2: baseY, class: "svg-axis-line" })
+    );
+
+    chrono.forEach((yr, idx) => {
+      const cx = idx * slotW + Math.floor(slotW / 2);
+      const thPct = Math.max(0, Math.min(100, Number(yr.take_home_meter || 0)));
+      const spPct = Math.max(0, Math.min(100, Number(yr.spending_meter || 0)));
+      const savPct = Math.max(0, thPct - spPct);
+
+      const thH = Math.round((thPct * maxBarH) / 100);
+      const spH = Math.round((spPct * maxBarH) / 100);
+      const savH = Math.round((savPct * maxBarH) / 100);
+
+      const barW = 16;
+      const gap = 4;
+      const startX = cx - Math.floor((barW * 3 + gap * 2) / 2);
+
+      if (thH > 0) {
+        svg.append(
+          svgEl("rect", {
+            x: startX,
+            y: baseY - thH,
+            width: barW,
+            height: thH,
+            rx: 4,
+            class: "svg-bar-th",
+          })
+        );
+      }
+      if (spH > 0) {
+        svg.append(
+          svgEl("rect", {
+            x: startX + barW + gap,
+            y: baseY - spH,
+            width: barW,
+            height: spH,
+            rx: 4,
+            class: "svg-bar-sp",
+          })
+        );
+      }
+      if (savH > 0) {
+        svg.append(
+          svgEl("rect", {
+            x: startX + (barW + gap) * 2,
+            y: baseY - savH,
+            width: barW,
+            height: savH,
+            rx: 4,
+            class: "svg-bar-sav",
+          })
+        );
+      }
+
+      const savTopY = Math.min(baseY - thH, baseY - spH) - 6;
+      const topLbl = svgEl("text", {
+        x: cx,
+        y: Math.max(13, savTopY),
+        "text-anchor": "middle",
+        class: "svg-year-sav",
+      });
+      topLbl.textContent = formatPersonalBand(yr.savings_monthly, "");
+
+      const yrLbl = svgEl("text", {
+        x: cx,
+        y: baseY + 18,
+        "text-anchor": "middle",
+        class: "svg-year-lbl",
+      });
+      yrLbl.textContent = yr.year + "년";
+
+      svg.append(topLbl, yrLbl);
+    });
+
+    container.append(svg);
+  }
+
+  function renderHousingScale(container, officialBand, marketBand) {
+    if (!container) return;
+    container.textContent = "";
+    const offIdx = housingScaleIndex(officialBand);
+    const mktIdx = housingScaleIndex(marketBand);
+    HOUSING_SCALE_LABELS.forEach((b, idx) => {
+      const col = document.createElement("div");
+      let cls = "hscale-col";
+      if (idx === mktIdx) cls += " is-market";
+      if (idx === offIdx) cls += " is-official";
+      col.className = cls;
+
+      const tag = document.createElement("span");
+      tag.className = "hscale-tag";
+      if (idx === offIdx && idx === mktIdx) tag.textContent = "공시·시세";
+      else if (idx === offIdx) tag.textContent = "공시가";
+      else if (idx === mktIdx) tag.textContent = "추정시세";
+      else tag.textContent = "";
+
+      const bar = document.createElement("span");
+      bar.className = "hscale-bar";
+      const lbl = document.createElement("span");
+      lbl.className = "hscale-lbl";
+      lbl.textContent = b.short;
+      col.append(tag, bar, lbl);
+      container.append(col);
+    });
+    container.hidden = false;
+  }
+
   function renderPersonalFacts(preview) {
     const pf = preview.personal_facts;
     if (!pf) return;
@@ -725,14 +1052,45 @@
     const yearsInline = one("[data-preview-years-inline]");
     if (yearsInline && preview.years_used) yearsInline.textContent = String(preview.years_used);
 
+    const avgSavLabel = formatPersonalBand(pf.average_savings, "월 ");
+    const weakSavLabel = formatPersonalBand(pf.weak_year_savings, "월 ");
+    const rateLabel = formatPersonalRate(pf.savings_rate);
+
     const avgSav = one("[data-pf-avg-savings]");
-    if (avgSav) avgSav.textContent = formatPersonalBand(pf.average_savings, "월 ");
+    if (avgSav) avgSav.textContent = avgSavLabel;
 
     const rateEl = one("[data-pf-rate]");
-    if (rateEl) rateEl.textContent = formatPersonalRate(pf.savings_rate);
+    if (rateEl) rateEl.textContent = rateLabel;
 
     const weakEl = one("[data-pf-weak]");
-    if (weakEl) weakEl.textContent = formatPersonalBand(pf.weak_year_savings, "월 ");
+    if (weakEl) weakEl.textContent = weakSavLabel;
+
+    const meanIdx = savingsBandIndex(pf.average_savings);
+    const floorIdx = savingsBandIndex(pf.weak_year_savings);
+    const rIdx = rateBandIndex(pf.savings_rate);
+
+    renderSavingsScale(one("[data-pf-savings-scale]"), meanIdx, floorIdx);
+    renderFlowSplitAndRateScale(
+      one("[data-pf-flow-split]"),
+      one("[data-pf-rate-scale]"),
+      one("[data-pf-rate-badge]"),
+      rIdx
+    );
+
+    const verdictEl = one("[data-pf-stat-verdict]");
+    if (verdictEl) {
+      const benchPhrase =
+        rIdx >= 4
+          ? "국내 가구 평균 흑자율(약 25~30%)을 웃도는 저축 여력이에요."
+          : rIdx === 3
+            ? "국내 가구 평균 흑자율(약 25~30%)과 비슷한 균형 잡힌 흐름이에요."
+            : "고정 지출 비중이 높은 구간이므로 합산 시 지출 구조 점검이 도움돼요.";
+      const floorPhrase =
+        meanIdx === floorIdx
+          ? " 최근 연도 모두 동일한 저축 구간을 일관되게 유지했어요."
+          : " 가장 적었던 해에도 " + weakSavLabel + " 하방선을 지켰어요.";
+      verdictEl.textContent = benchPhrase + floorPhrase;
+    }
 
     const thEl = one("[data-pf-take-home]");
     if (thEl) thEl.textContent = formatPersonalBand(pf.average_take_home, "월 ");
@@ -749,6 +1107,7 @@
     const hCard = one("[data-pf-housing-card]");
     const hBadge = one("[data-pf-housing-badge]");
     const hGrid = one("[data-pf-housing-grid]");
+    const hScale = one("[data-pf-housing-scale]");
     const hOfficial = one("[data-pf-housing-official]");
     const hMarket = one("[data-pf-housing-market]");
     if (hCard && pf.housing) {
@@ -761,14 +1120,18 @@
         if (hGrid) hGrid.hidden = false;
         if (hOfficial) hOfficial.textContent = formatPersonalBand(pf.housing.official_price, "");
         if (hMarket) hMarket.textContent = formatPersonalBand(pf.housing.market_ref, "");
+        renderHousingScale(hScale, pf.housing.official_price, pf.housing.market_ref);
       } else {
         if (hBadge) {
           hBadge.className = "chip chip-gray";
           hBadge.textContent = "재산세 기준 무주택";
         }
         if (hGrid) hGrid.hidden = true;
+        if (hScale) hScale.hidden = true;
       }
     }
+
+    renderYearsComparisonSvg(one("[data-pf-years-chart]"), pf.years);
 
     const listEl = one("[data-pf-years-list]");
     if (listEl && Array.isArray(pf.years)) {

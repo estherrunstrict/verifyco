@@ -299,6 +299,12 @@ impl QueuedOutcomeTask {
         Self(Some(tokio::spawn(fut)))
     }
 
+    fn is_finished(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(tokio::task::JoinHandle::is_finished)
+    }
+
     async fn join(mut self) -> Result<CodefOutcome, ProviderError> {
         match self.0.take() {
             Some(h) => h.await.map_err(|_| ProviderError::Unavailable)?,
@@ -969,11 +975,12 @@ impl CodefProvider {
             let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
             let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
 
-            // Push 1 (홈택스 0001): once the user confirms Push 1, queue `national_tax` right
+            // Push 1 (홈택스 0001): once the user confirms Push 1, queue at most ONE `national_tax`
             // alongside `proof_income (is2Way=true)` so CODEF's newly authenticated 0001 session
-            // serves `national_tax` immediately (and aborts cleanly on drop if not yet signed).
+            // serves `national_tax` without colliding with an earlier parked request (`CF-00016`).
             let (income_parsed, queued_nat_outcome) = if let Some(mut two_way) = two_way_opt {
                 let mut attempt = 0usize;
+                let mut nat_waiter: Option<QueuedOutcomeTask> = None;
                 loop {
                     self.set_pending_cancel(
                         handle,
@@ -988,9 +995,12 @@ impl CodefProvider {
                         &two_way,
                     );
                     self.wait_two_way_slot(handle, 1, attempt).await;
-                    let nat_waiter = if skip_tax_cert {
-                        None
-                    } else {
+                    let spawned_fresh = if skip_tax_cert {
+                        false
+                    } else if nat_waiter
+                        .as_ref()
+                        .is_none_or(QueuedOutcomeTask::is_finished)
+                    {
                         let token = self.bearer_token().await?;
                         let nat_payload =
                             Zeroizing::new(serde_json::to_vec(&nat_body).map_err(|_| {
@@ -1001,7 +1011,7 @@ impl CodefProvider {
                         let http = self.http.clone();
                         let calls = Arc::clone(&self.calls);
                         let url = format!("{}{}", self.config.api_base, NATIONAL_TAX_CERT_PATH);
-                        Some(QueuedOutcomeTask::spawn(async move {
+                        nat_waiter = Some(QueuedOutcomeTask::spawn(async move {
                             Self::post_product_raw(
                                 &http,
                                 &calls,
@@ -1011,9 +1021,12 @@ impl CodefProvider {
                                 ("national_tax", false, debug_non_prod),
                             )
                             .await
-                        }))
+                        }));
+                        true
+                    } else {
+                        false
                     };
-                    if nat_waiter.is_some() {
+                    if spawned_fresh {
                         tokio::time::sleep(self.queued_settle_delay()).await;
                     }
                     let base = build_proof_income_body(
@@ -1036,7 +1049,6 @@ impl CodefProvider {
                             break (parsed, nat_waiter);
                         }
                         CodefOutcome::TwoWay(next) => {
-                            drop(nat_waiter);
                             two_way = next;
                             attempt += 1;
                         }
@@ -1051,12 +1063,35 @@ impl CodefProvider {
             let national_tax_opt = if skip_tax_cert {
                 None
             } else {
-                let nat_res = match queued_nat_outcome {
+                let first_nat_res = match queued_nat_outcome {
                     Some(task) => task.join().await,
                     None => {
                         self.post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
                             .await
                     }
+                };
+                let nat_res = match first_nat_res {
+                    Err(ProviderError::Unavailable) => {
+                        tokio::time::sleep(self.queued_settle_delay()).await;
+                        match self
+                            .post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
+                            .await
+                        {
+                            Err(ProviderError::Unavailable) => {
+                                let fresh_id = format!("vc-nt-{}", Self::random_hex_16());
+                                let fresh_body =
+                                    build_national_tax_body(identity, method, &fresh_id);
+                                self.post_product(
+                                    NATIONAL_TAX_CERT_PATH,
+                                    &fresh_body,
+                                    "national_tax",
+                                )
+                                .await
+                            }
+                            ok_or_other => ok_or_other,
+                        }
+                    }
+                    other => other,
                 };
                 let nat_data = match nat_res? {
                     CodefOutcome::Ok(data) => data,
@@ -1155,11 +1190,27 @@ impl CodefProvider {
 
             let (yt0_res, yt1_raw, yt2_raw) = tokio::join!(yt0_fut, yt1_queued, yt2_queued);
             let yt0 = yt0_res?;
+            let yt1_outcome = match yt1_raw {
+                Err(ProviderError::Unavailable) => {
+                    tokio::time::sleep(self.queued_settle_delay()).await;
+                    self.post_product(INCOME_TAX_CREDIT_PATH, &body1, "income_tax_credit")
+                        .await?
+                }
+                other => other?,
+            };
+            let yt2_outcome = match yt2_raw {
+                Err(ProviderError::Unavailable) => {
+                    tokio::time::sleep(self.queued_settle_delay()).await;
+                    self.post_product(INCOME_TAX_CREDIT_PATH, &body2, "income_tax_credit")
+                        .await?
+                }
+                other => other?,
+            };
             let yt1 = self
-                .resolve_queued_yeartax(handle, &body1, yt1_raw?)
+                .resolve_queued_yeartax(handle, &body1, yt1_outcome)
                 .await?;
             let yt2 = self
-                .resolve_queued_yeartax(handle, &body2, yt2_raw?)
+                .resolve_queued_yeartax(handle, &body2, yt2_outcome)
                 .await?;
 
             let mut yt_map: HashMap<u16, ParsedYearEndTax> = HashMap::new();

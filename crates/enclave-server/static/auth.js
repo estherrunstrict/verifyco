@@ -472,6 +472,7 @@
     const pageStartedAt = Date.now();
     let stepEnteredAt = Date.now();
     let hiddenSince = null;
+    let lastConfirmAt = 0;
     let currentStep = 1;
     let totalSteps = 2;
     let latestChecking = false;
@@ -484,20 +485,30 @@
       stepAutoTimer2 = null;
     }
 
+    function safeAutoConfirm() {
+      const now = Date.now();
+      if (stopped || latestChecking || latestRetries >= 2 || now - lastConfirmAt < 4000) {
+        return;
+      }
+      lastConfirmAt = now;
+      fireConfirmCheck();
+    }
+
     function armStepAutoSense() {
       clearAutoTimers();
       if (!isFactOnly || stopped) return;
-      // Gentle multi-device / banner auto-recognition (strictly capped at < 2 retries so CF-12872 never triggers).
+      // Never fires while `document.hidden` (user is inside KakaoTalk/Toss/PASS signing).
+      // Covers in-sheet modal overlays and 2-device (PC + phone) signing automatically.
       stepAutoTimer1 = window.setTimeout(() => {
         if (!stopped && !document.hidden && !latestChecking && latestRetries === 0) {
-          fireConfirmCheck();
+          safeAutoConfirm();
         }
-      }, 15000);
+      }, 24000);
       stepAutoTimer2 = window.setTimeout(() => {
         if (!stopped && !document.hidden && !latestChecking && latestRetries <= 1) {
-          fireConfirmCheck();
+          safeAutoConfirm();
         }
-      }, 32000);
+      }, 46000);
     }
 
     function onLeaveScreen() {
@@ -509,12 +520,10 @@
       const now = Date.now();
       const awayMs = hiddenSince ? now - hiddenSince : 0;
       hiddenSince = null;
-      if (awayMs >= 1200 && now - stepEnteredAt >= 2200 && !latestChecking && latestRetries < 2) {
+      if (awayMs >= 1000 && now - stepEnteredAt >= 2000 && !latestChecking && latestRetries < 2) {
         window.setTimeout(() => {
-          if (!stopped && !latestChecking && latestRetries < 2) {
-            fireConfirmCheck();
-          }
-        }, 850);
+          if (!document.hidden) safeAutoConfirm();
+        }, 900);
       }
     }
 
@@ -573,6 +582,7 @@
             if (stepChanged) {
               stepEnteredAt = Date.now();
               hiddenSince = null;
+              lastConfirmAt = 0;
               latestRetries = 0;
               armStepAutoSense();
             }

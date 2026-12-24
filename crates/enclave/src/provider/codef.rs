@@ -325,8 +325,6 @@ struct PendingSession {
     two_way: Option<TwoWayInfo>,
     prefetched_income: Option<ParsedProofIncome>,
     #[zeroize(skip)]
-    queued_national_tax: Option<QueuedOutcomeTask>,
-    #[zeroize(skip)]
     created_at: Instant,
 }
 
@@ -744,52 +742,23 @@ impl CodefProvider {
         let batch_id = format!("vc-{}", Self::random_hex_16());
         let today = CivilDate::from_unix_korea(UnixSeconds::now().0);
         let default_years = TaxYears::last_three(today);
-        let body = build_proof_income_body(
-            inner,
-            method,
-            &batch_id,
-            default_years,
-            Some(&encrypted_identity),
-        );
+        let sandbox_enc =
+            (self.config.env == CodefEnv::Sandbox).then_some(encrypted_identity.as_str());
+        let mut body =
+            build_proof_income_body(inner, method, &batch_id, default_years, sandbox_enc);
 
-        // Ensure OAuth token is warm before starting Push 1 so the 600ms-staggered `national_tax`
-        // request lands inside CODEF's 0.5~1.0s 다건 요청 window while `proof_income` is in flight.
-        let token = self.bearer_token().await?;
-        let queued_national_tax = if self.config.one_shot_hometax && !self.config.skip_tax_cert {
-            let mut nat_val = build_national_tax_body(inner, method, &batch_id);
-            let nat_payload = Zeroizing::new(serde_json::to_vec(&nat_val).map_err(|_| {
-                ProviderError::Malformed {
-                    field: "national_tax",
-                }
-            })?);
-            scrub_json_value(&mut nat_val);
-            drop(nat_val);
-            let http = self.http.clone();
-            let calls = Arc::clone(&self.calls);
-            let url = format!("{}{}", self.config.api_base, NATIONAL_TAX_CERT_PATH);
-            let nat_token = token.clone();
-            let delay = self.stagger_delay();
-            let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
-            Some(QueuedOutcomeTask::spawn(async move {
-                tokio::time::sleep(delay).await;
-                Self::post_product_raw(
-                    &http,
-                    &calls,
-                    &url,
-                    nat_token,
-                    nat_payload,
-                    ("national_tax", false, debug_non_prod),
-                )
-                .await
-            }))
-        } else {
-            None
-        };
-        drop(token);
+        if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
+            eprintln!("codef-debug: start_auth method={method:?}");
+        }
 
+        // Send ONLY the clean single `proof_income` request on initial start so zero concurrent
+        // Hometax request interferes while Hometax OACX dispatches Push 1 to Kakao/Toss/Naver/PASS.
         let outcome = self
             .post_product(PROOF_INCOME_PATH, &body, "proof_income")
-            .await?;
+            .await;
+        scrub_json_value(&mut body);
+        drop(body);
+        let outcome = outcome?;
 
         let (two_way, prefetched_income) = match outcome {
             CodefOutcome::TwoWay(info) => (Some(info), None),
@@ -809,7 +778,6 @@ impl CodefProvider {
             encrypted_identity,
             two_way,
             prefetched_income,
-            queued_national_tax,
             created_at: Instant::now(),
         };
 
@@ -888,12 +856,13 @@ impl CodefProvider {
         session: &mut PendingSession,
         years: TaxYears,
     ) -> Result<Scrape, ProviderError> {
-        let queued_nat = session.queued_national_tax.take();
         let two_way_opt = session.two_way.take();
         let prefetched_opt = session.prefetched_income.take();
         let identity = session.identity.expose();
         let method = session.method;
         let hometax_batch_id = session.batch_id.clone();
+        let sandbox_enc =
+            (self.config.env == CodefEnv::Sandbox).then_some(session.encrypted_identity.as_str());
 
         if self.config.one_shot_hometax {
             let run_wetax = Self::has_valid_rrn_back(identity);
@@ -906,61 +875,85 @@ impl CodefProvider {
             };
             self.set_progress(handle, 1, total_steps, label, two_way_opt.is_none());
             let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
+            let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
 
-            // Push 1 (홈택스 0001 다건 요청): `proof-income` (3 years) + 600ms-staggered `national-tax`
-            // already launched concurrently inside `start_inner`.
-            let income_fut = async {
-                if let Some(mut two_way) = two_way_opt {
-                    let mut attempt = 0usize;
-                    loop {
-                        self.wait_two_way_slot(handle, 1, attempt).await;
-                        let base = build_proof_income_body(
-                            identity,
-                            method,
-                            &hometax_batch_id,
-                            years,
-                            Some(&session.encrypted_identity),
-                        );
-                        let cont = build_two_way_continue_body(base, &two_way, true);
-                        match self
-                            .post_product(PROOF_INCOME_PATH, &cont, "proof_income")
-                            .await?
-                        {
-                            CodefOutcome::Ok(data) => {
-                                return parse_proof_income(
-                                    data,
-                                    years,
-                                    self.config.allow_masked_sandbox,
-                                );
-                            }
-                            CodefOutcome::TwoWay(next) => {
-                                two_way = next;
-                                attempt += 1;
-                            }
+            // Push 1 (홈택스 0001): once the user confirms Push 1, queue `national_tax` right
+            // alongside `proof_income (is2Way=true)` so CODEF's newly authenticated 0001 session
+            // serves `national_tax` immediately (and aborts cleanly on drop if not yet signed).
+            let (income_parsed, queued_nat_outcome) = if let Some(mut two_way) = two_way_opt {
+                let mut attempt = 0usize;
+                loop {
+                    self.wait_two_way_slot(handle, 1, attempt).await;
+                    let nat_waiter = if skip_tax_cert {
+                        None
+                    } else {
+                        let token = self.bearer_token().await?;
+                        let nat_payload =
+                            Zeroizing::new(serde_json::to_vec(&nat_body).map_err(|_| {
+                                ProviderError::Malformed {
+                                    field: "national_tax",
+                                }
+                            })?);
+                        let http = self.http.clone();
+                        let calls = Arc::clone(&self.calls);
+                        let url = format!("{}{}", self.config.api_base, NATIONAL_TAX_CERT_PATH);
+                        Some(QueuedOutcomeTask::spawn(async move {
+                            Self::post_product_raw(
+                                &http,
+                                &calls,
+                                &url,
+                                token,
+                                nat_payload,
+                                ("national_tax", false, debug_non_prod),
+                            )
+                            .await
+                        }))
+                    };
+                    if nat_waiter.is_some() {
+                        tokio::time::sleep(self.queued_settle_delay()).await;
+                    }
+                    let base = build_proof_income_body(
+                        identity,
+                        method,
+                        &hometax_batch_id,
+                        years,
+                        sandbox_enc,
+                    );
+                    let mut cont = build_two_way_continue_body(base, &two_way, true);
+                    let res = self
+                        .post_product(PROOF_INCOME_PATH, &cont, "proof_income")
+                        .await;
+                    scrub_json_value(&mut cont);
+                    drop(cont);
+                    match res? {
+                        CodefOutcome::Ok(data) => {
+                            let parsed =
+                                parse_proof_income(data, years, self.config.allow_masked_sandbox)?;
+                            break (parsed, nat_waiter);
+                        }
+                        CodefOutcome::TwoWay(next) => {
+                            drop(nat_waiter);
+                            two_way = next;
+                            attempt += 1;
                         }
                     }
-                } else if let Some(prefetched) = prefetched_opt {
-                    Ok(prefetched)
-                } else {
-                    Err(ProviderError::NotFound)
                 }
+            } else if let Some(prefetched) = prefetched_opt {
+                (prefetched, None)
+            } else {
+                return Err(ProviderError::NotFound);
             };
 
-            let (income_parsed, national_tax_opt) = if skip_tax_cert {
-                drop(queued_nat);
-                (income_fut.await?, None)
+            let national_tax_opt = if skip_tax_cert {
+                None
             } else {
-                let nat_queued_fut = async {
-                    if let Some(task) = queued_nat {
-                        task.join().await
-                    } else {
-                        tokio::time::sleep(self.stagger_delay()).await;
+                let nat_res = match queued_nat_outcome {
+                    Some(task) => task.join().await,
+                    None => {
                         self.post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
                             .await
                     }
                 };
-                let (income_res, nat_res) = tokio::join!(income_fut, nat_queued_fut);
-                let income_parsed = income_res?;
                 let nat_data = match nat_res? {
                     CodefOutcome::Ok(data) => data,
                     CodefOutcome::TwoWay(mut two_way) => {
@@ -971,12 +964,14 @@ impl CodefProvider {
                             } else {
                                 self.wait_two_way_slot(handle, 1, attempt).await;
                             }
-                            let cont =
+                            let mut cont =
                                 build_two_way_continue_body(nat_body.clone(), &two_way, true);
-                            match self
+                            let res = self
                                 .post_product(NATIONAL_TAX_CERT_PATH, &cont, "national_tax")
-                                .await?
-                            {
+                                .await;
+                            scrub_json_value(&mut cont);
+                            drop(cont);
+                            match res? {
                                 CodefOutcome::Ok(data) => break data,
                                 CodefOutcome::TwoWay(next) => {
                                     two_way = next;
@@ -986,7 +981,7 @@ impl CodefProvider {
                         }
                     }
                 };
-                (income_parsed, Some(parse_national_tax_arrears(nat_data)?))
+                Some(parse_national_tax_arrears(nat_data)?)
             };
 
             // Push 2 (연말정산간소화 0004 다건 요청): stagger all 3 귀속 years 600ms apart under
@@ -1207,7 +1202,7 @@ impl CodefProvider {
                     method,
                     &hometax_batch_id,
                     years,
-                    Some(&session.encrypted_identity),
+                    sandbox_enc,
                 );
                 let cont = build_two_way_continue_body(base, &two_way, true);
                 match self
@@ -1233,7 +1228,7 @@ impl CodefProvider {
                     method,
                     &hometax_batch_id,
                     years,
-                    Some(&session.encrypted_identity),
+                    sandbox_enc,
                 );
                 let data = self
                     .expect_ok(handle, PROOF_INCOME_PATH, &body, "proof_income")

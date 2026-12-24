@@ -68,21 +68,24 @@
 </div>
 <div class="card gap-16">
 <fieldset class="choice" data-field="method">
-<legend class="field-label">간편인증 수단</legend>
-<div class="pills pills-grid-3">
-<label class="pill"><input type="radio" name="method" value="kakao" checked>카카오</label>
+<legend class="field-label">간편인증 수단 <span class="chip chip-gray">인증서가 발급된 앱 선택</span></legend>
+<div class="pills pills-grid-2">
+<label class="pill"><input type="radio" name="method" value="kakao" checked>카카오톡</label>
 <label class="pill"><input type="radio" name="method" value="toss">토스</label>
-<label class="pill"><input type="radio" name="method" value="pass">PASS</label>
+<label class="pill"><input type="radio" name="method" value="naver">네이버</label>
+<label class="pill"><input type="radio" name="method" value="pass">통신사 PASS</label>
 </div>
+<p class="help">선택한 앱 안에 민간인증서(카카오 인증서 · 토스인증서 · 네이버 인증서 · PASS 인증서)가 발급되어 있어야 알림이 도착해요.</p>
 <p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="carrier" data-carrier-box hidden>
-<legend class="field-label">통신사 (PASS 전용)</legend>
+<legend class="field-label">통신사 (PASS · 네이버 인증 필수)</legend>
 <div class="pills pills-grid-3">
 <label class="pill"><input type="radio" name="carrier" value="skt">SKT · 알뜰폰</label>
 <label class="pill"><input type="radio" name="carrier" value="kt">KT · 알뜰폰</label>
 <label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+ · 알뜰폰</label>
 </div>
+<p class="help">알뜰폰은 실제 사용 중인 통신망(SKT망 · KT망 · LG U+망)을 정확히 골라 주세요.</p>
 <p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
 </div>

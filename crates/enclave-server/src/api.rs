@@ -548,6 +548,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 }
                 json_reply(StatusCode::OK, &serde_json::json!({ "ok": true }))
             }
+            "reset" => match state.sessions.reset_auth(&sid) {
+                Ok(()) => json_reply(StatusCode::OK, &serde_json::json!({ "ok": true })),
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
+                    session_error_reply(err, return_url)
+                }
+            },
             "auth" => {
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");

@@ -528,10 +528,13 @@ enum SessionState {
     },
 }
 
+const MAX_AUTH_RESETS_PER_SESSION: u8 = 4;
+
 struct SessionEntry {
     spec: SessionSpec,
     expires_at: UnixSeconds,
     answers: Option<SecretAnswers>,
+    auth_resets: u8,
     state: SessionState,
 }
 
@@ -660,6 +663,7 @@ impl SessionStore {
                 spec,
                 expires_at,
                 answers: None,
+                auth_resets: 0,
                 state: SessionState::Open,
             },
         );
@@ -756,6 +760,26 @@ impl SessionStore {
         res?;
         cleanup.disarm();
         Ok(handle)
+    }
+
+    /// Cancels an in-flight `Collecting { Pending }` 간편인증 attempt (aborting its background
+    /// fetch task on drop) and re-opens the session so the user can pick another auth app or fix
+    /// a mistyped phone number without losing their room.
+    pub fn reset_auth(&self, id: &SessionId) -> Result<(), SessionError> {
+        let now = self.clock.now();
+        let mut map = self.lock();
+        let entry = map.get_live_mut(id, now)?;
+        match &entry.state {
+            SessionState::Open => Ok(()),
+            SessionState::Collecting {
+                fetch: FetchSlot::Pending { .. },
+            } if entry.auth_resets < MAX_AUTH_RESETS_PER_SESSION => {
+                entry.auth_resets += 1;
+                entry.state = SessionState::Open;
+                Ok(())
+            }
+            _ => Err(SessionError::InvalidState),
+        }
     }
 
     pub fn inspect(&self, id: &SessionId) -> Result<SessionSnapshot, SessionError> {

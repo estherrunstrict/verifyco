@@ -588,24 +588,25 @@ async fn codef_one_shot_hometax_waits_for_explicit_confirm_without_burning_retri
     let p_clone = Arc::clone(&provider);
     let fetch_task = tokio::spawn(async move { p_clone.fetch(pending, years()).await });
 
-    // Wait briefly so `fetch` enters `wait_two_way_slot` on step 1 and the 600ms-staggered
-    // `national_tax` batch request lands, while ensuring NO `is2Way=true` call fires on its own.
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    // Wait briefly so `fetch` enters `wait_two_way_slot` on step 1; initial Push 1 must send
+    // ONLY 1 clean `proof_income` call with zero premature `is2Way=true` or concurrent calls.
+    tokio::time::sleep(Duration::from_millis(250)).await;
     let p0 = provider.step_progress_for(&handle_str).unwrap();
     assert_eq!(p0.step, 1);
     assert!(!p0.checking);
     assert_eq!(p0.retry_count, 0);
-    assert_eq!(provider.call_count(), 2); // 1 proof_income + 1 staggered national_tax, 0 retries!
+    assert_eq!(provider.call_count(), 1);
 
     // Early click BEFORE signing on phone -> 1 retry recorded (`CF-03002`), still waiting cleanly.
     provider.confirm_for(Some(&handle_str));
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    tokio::time::sleep(Duration::from_millis(450)).await;
     let p1 = provider.step_progress_for(&handle_str).unwrap();
     assert_eq!(p1.step, 1);
     assert!(!p1.checking);
     assert_eq!(p1.retry_count, 1);
 
-    // Now the user completes phone signing and taps confirm -> completes Push 1 & Push 2 cleanly.
+    // Now the user completes phone signing and taps confirm -> Push 1 completes and advances to Step 2,
+    // then a second confirm completes Push 2 (yeartax).
     h.approve(&handle);
     provider.confirm_for(Some(&handle_str));
     let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)

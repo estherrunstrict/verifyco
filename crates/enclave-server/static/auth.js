@@ -244,7 +244,9 @@
     setError(form, "method", method ? "" : "인증 수단을 골라 주세요");
     if (!method) ok = false;
 
-    const needsCarrier = Boolean(method && method.value === "pass");
+    const needsCarrier = Boolean(
+      method && (method.value === "pass" || method.value === "naver")
+    );
     const carrier = one('input[name="carrier"]:checked', form);
     setError(form, "carrier", needsCarrier && !carrier ? "통신사를 골라 주세요" : "");
     if (needsCarrier && !carrier) ok = false;
@@ -1010,9 +1012,10 @@
   document.addEventListener("change", (event) => {
     const methodRadio = event.target.closest('input[name="method"]');
     if (methodRadio) {
+      const needsCarrier = methodRadio.value === "pass" || methodRadio.value === "naver";
       const box = one("[data-carrier-box]");
-      if (box) box.hidden = methodRadio.value !== "pass";
-      if (methodRadio.value !== "pass") {
+      if (box) box.hidden = !needsCarrier;
+      if (!needsCarrier) {
         const form = methodRadio.closest("form");
         if (form) setError(form, "carrier", "");
       }
@@ -1064,6 +1067,27 @@
           if (typeof triggerImmediateStatusPoll === "function") {
             triggerImmediateStatusPoll();
           }
+        });
+    } else if (target.dataset.action === "reset-auth") {
+      target.disabled = true;
+      target.textContent = "인증 화면으로 돌아가는 중…";
+      fetch("/v1/sessions/" + sessionId() + "/reset", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+        .then((res) => {
+          if (res.ok) {
+            window.location.replace("/s/" + sessionId());
+            return;
+          }
+          target.disabled = false;
+          target.textContent = "알림이 안 오나요? 다른 인증 앱 선택 · 번호 다시 입력";
+        })
+        .catch(() => {
+          target.disabled = false;
+          target.textContent = "알림이 안 오나요? 다른 인증 앱 선택 · 번호 다시 입력";
         });
     }
   });

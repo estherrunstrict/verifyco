@@ -137,7 +137,6 @@ fn base_simple_auth_fields(
     map.insert("loginTypeLevel".into(), json!(login_type_level(method)));
     map.insert("userName".into(), json!(identity.name.as_str()));
     map.insert("phoneNo".into(), json!(identity.phone.as_str()));
-    map.insert("identity".into(), json!(birth.as_str()));
     map.insert("loginIdentity".into(), json!(birth.as_str()));
     if matches!(method, AuthMethod::Pass) {
         map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
@@ -146,6 +145,10 @@ fn base_simple_auth_fields(
     map
 }
 
+/// Official CODEF `KR_PB_NT_090` (`/v1/kr/public/nt/proof-issue/proof-income`) body for
+/// `loginType = "5"` (회원 간편인증). Never sets `identity` or `applicationType` (both are
+/// reserved for 세무대리인 수임자 조회 in `KR_PB_NT_090`) or `proofType` (unused on `KR_PB_NT_090`).
+/// Per `KR_PB_NT_090` paramId 27, `telecom` is required for `loginTypeLevel = "5"` (PASS) and `"6"` (Naver).
 pub fn build_proof_income_body(
     identity: &Identity,
     method: AuthMethod,
@@ -155,6 +158,9 @@ pub fn build_proof_income_body(
 ) -> Value {
     let ys = years.years();
     let mut map = base_simple_auth_fields(ORG_HOMETAX, identity, method, batch_id);
+    if matches!(method, AuthMethod::Pass | AuthMethod::Naver) {
+        map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
+    }
     if let Some(enc) = encrypted_identity {
         map.insert("identityEnc".into(), json!(enc));
     }
@@ -162,10 +168,8 @@ pub fn build_proof_income_body(
     map.insert("endYear".into(), json!(ys[2].to_string()));
     map.insert("isIdentityViewYn".into(), json!("0"));
     map.insert("isAddrViewYn".into(), json!("0"));
-    map.insert("proofType".into(), json!("B0006"));
-    map.insert("usePurposes".into(), json!("04"));
-    map.insert("submitTargets".into(), json!("04"));
-    map.insert("applicationType".into(), json!("01"));
+    map.insert("usePurposes".into(), json!("99"));
+    map.insert("submitTargets".into(), json!("99"));
     Value::Object(map)
 }
 
@@ -186,13 +190,18 @@ pub fn build_two_way_continue_body(mut base: Value, two_way: &TwoWayInfo, approv
     base
 }
 
+/// Official CODEF `KR_PB_NT_056` (`/v1/kr/public/nt/etc-yearend-tax/income-tax-credit`) body:
+/// uses `identity` (`YYYYMMDD` for `loginType = "5"`) rather than `loginIdentity`.
 pub fn build_income_tax_credit_body(
     identity: &Identity,
     method: AuthMethod,
     batch_id: &str,
     year: u16,
 ) -> Value {
+    let birth = format_birth_yyyymmdd(identity);
     let mut map = base_simple_auth_fields(ORG_YEARTAX, identity, method, batch_id);
+    map.remove("loginIdentity");
+    map.insert("identity".into(), json!(birth.as_str()));
     map.insert("searchStartYear".into(), json!(year.to_string()));
     Value::Object(map)
 }
@@ -203,8 +212,11 @@ pub fn build_nhis_payment_body(
     batch_id: &str,
     years: TaxYears,
 ) -> Value {
+    let birth = format_birth_yyyymmdd(identity);
     let ys = years.years();
     let mut map = base_simple_auth_fields(ORG_NHIS, identity, method, batch_id);
+    map.remove("loginIdentity");
+    map.insert("identity".into(), json!(birth.as_str()));
     map.insert("startDate".into(), json!(format!("{}01", ys[0])));
     map.insert("endDate".into(), json!(format!("{}12", ys[2])));
     map.insert("usePurposes".into(), json!("2"));
@@ -213,19 +225,21 @@ pub fn build_nhis_payment_body(
     Value::Object(map)
 }
 
+/// Official CODEF `KR_PB_NT_083` (`/v1/kr/public/nt/proof-issue/tax-cert-all`) body:
+/// uses `loginIdentity` (`YYYYMMDD`), never sets `identity` or `applicationType` (tax-agent fields).
 pub fn build_national_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
     let mut map = base_simple_auth_fields(ORG_HOMETAX, identity, method, batch_id);
-    map.remove("identity");
     map.insert("isIdentityViewYN".into(), json!("0"));
     map.insert("isAddrViewYn".into(), json!("0"));
     map.insert("proofType".into(), json!("B0007"));
     map.insert("submitTargets".into(), json!("99"));
-    map.insert("applicationType".into(), json!("01"));
     Value::Object(map)
 }
 
 pub fn build_local_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
+    let birth = format_birth_yyyymmdd(identity);
     let mut map = base_simple_auth_fields(ORG_GOV24, identity, method, batch_id);
+    map.insert("identity".into(), json!(birth.as_str()));
     map.insert("phoneNo1".into(), json!(identity.phone.as_str()));
     map.insert("address".into(), json!("서울특별시"));
     map.insert("usePurposes".into(), json!("04"));
@@ -1817,5 +1831,40 @@ mod tests {
         assert_eq!(h.tax_base_won, 0);
         assert_eq!(h.official_price_won, 0);
         assert_eq!(h.market_ref_won, 0);
+    }
+
+    #[test]
+    fn hometax_and_yeartax_payloads_match_official_codef_schemas() {
+        let id = Identity {
+            name: "홍길동".into(),
+            birth_date: crate::secret::BirthDate {
+                year: 1993,
+                month: 4,
+                day: 17,
+            },
+            phone: "01012345678".into(),
+            rrn_back: String::new(),
+            carrier: Carrier::Kt,
+        };
+        let p_kakao = build_proof_income_body(&id, AuthMethod::Kakao, "vc-1", sample_years(), None);
+        assert_eq!(p_kakao["loginIdentity"], "19930417");
+        assert!(p_kakao.get("identity").is_none());
+        assert!(p_kakao.get("applicationType").is_none());
+        assert!(p_kakao.get("proofType").is_none());
+        assert!(p_kakao.get("identityEnc").is_none());
+        assert!(p_kakao.get("telecom").is_none());
+
+        let p_naver = build_proof_income_body(&id, AuthMethod::Naver, "vc-2", sample_years(), None);
+        assert_eq!(p_naver["loginTypeLevel"], "6");
+        assert_eq!(p_naver["telecom"], "1");
+
+        let nat = build_national_tax_body(&id, AuthMethod::Toss, "vc-1");
+        assert_eq!(nat["loginIdentity"], "19930417");
+        assert!(nat.get("identity").is_none());
+        assert!(nat.get("applicationType").is_none());
+
+        let yt = build_income_tax_credit_body(&id, AuthMethod::Kakao, "vc-yt", 2025);
+        assert_eq!(yt["identity"], "19930417");
+        assert!(yt.get("loginIdentity").is_none());
     }
 }

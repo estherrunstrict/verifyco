@@ -3,9 +3,11 @@
   const one = (s, r = document) => r.querySelector(s);
   const all = (s, r = document) => Array.from(r.querySelectorAll(s));
 
+  const DEFAULT_LIVE_API_ORIGIN = "https://chelsea-bold-leo-repairs.trycloudflare.com";
   let approveTicker = null;
   let approveAutoTimer = null;
   let liveApiOrigin = null;
+  let liveBackendPromise = null;
   let state = {
     mode: "SELF_TYPED",
     partnerA: null, // { m, nb, ib, sb, wb, hw } coarse banded summary only
@@ -18,26 +20,38 @@
     approveStartedAt: 0,
   };
 
-  async function detectLiveBackend() {
-    const candidates = [];
-    if (typeof window.FAIRPROVE_API_ORIGIN === "string" && window.FAIRPROVE_API_ORIGIN.trim()) {
-      candidates.push(window.FAIRPROVE_API_ORIGIN.trim().replace(/\/+$/, ""));
-    }
-    candidates.push("http://127.0.0.1:3000");
-    for (const origin of candidates) {
-      try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 1200);
-        const res = await fetch(origin + "/api/health", { cache: "no-store", signal: ctrl.signal });
-        clearTimeout(tid);
-        if (res.ok) {
-          liveApiOrigin = origin;
-          const note = one("[data-live-backend-note]");
-          if (note) note.textContent = "실시간 CODEF 간편인증 서버 연결됨 · 실제 휴대폰 인증 발송";
-          return;
-        }
-      } catch {}
-    }
+  function detectLiveBackend() {
+    if (liveBackendPromise) return liveBackendPromise;
+    liveBackendPromise = (async () => {
+      const candidates = [];
+      const apiParam = new URLSearchParams(location.search).get("api");
+      if (apiParam && /^https:\/\/[a-z0-9.-]+$/i.test(apiParam.trim())) {
+        candidates.push(apiParam.trim().replace(/\/+$/, ""));
+      }
+      if (typeof window.FAIRPROVE_API_ORIGIN === "string" && window.FAIRPROVE_API_ORIGIN.trim()) {
+        candidates.push(window.FAIRPROVE_API_ORIGIN.trim().replace(/\/+$/, ""));
+      }
+      candidates.push(DEFAULT_LIVE_API_ORIGIN);
+      if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+        candidates.push("http://127.0.0.1:3000");
+      }
+      for (const origin of candidates) {
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 3000);
+          const res = await fetch(origin + "/api/health", { cache: "no-store", signal: ctrl.signal });
+          clearTimeout(tid);
+          if (res.ok) {
+            liveApiOrigin = origin;
+            const note = one("[data-live-backend-note]");
+            if (note) note.textContent = "실시간 CODEF 간편인증 서버 연결됨 · 외부 휴대폰 실제 인증 발송";
+            return origin;
+          }
+        } catch {}
+      }
+      return null;
+    })();
+    return liveBackendPromise;
   }
 
   function stopApproveTicker() {
@@ -510,7 +524,7 @@
     showView("start");
   }
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
     const tabBtn = e.target.closest("[data-tab-btn]");
     if (tabBtn) {
       switchPreviewTab(tabBtn.dataset.tabBtn);
@@ -521,6 +535,14 @@
     if (!t || t.disabled) return;
 
     if (t.dataset.startMode === "VERIFIED") {
+      if (!liveApiOrigin && liveBackendPromise) {
+        const origLabel = t.textContent;
+        t.disabled = true;
+        t.textContent = "실시간 인증 서버 연결 확인 중…";
+        await liveBackendPromise;
+        t.disabled = false;
+        t.textContent = origLabel;
+      }
       if (liveApiOrigin) {
         location.assign(liveApiOrigin + "/?start=verified");
         return;

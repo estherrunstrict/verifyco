@@ -1023,6 +1023,23 @@
       mintToken(target, null);
     } else if (target.dataset.action === "choose-disclosure") {
       mintToken(target, target.dataset.choice);
+    } else if (target.dataset.action === "confirm-phone-approval") {
+      target.disabled = true;
+      const orig = target.textContent;
+      target.textContent = "승인 상태 확인 중...";
+      fetch("/v1/sessions/" + sessionId() + "/confirm", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      })
+        .catch(() => {})
+        .finally(() => {
+          window.setTimeout(() => {
+            target.disabled = false;
+            target.textContent = orig;
+          }, 1800);
+        });
     }
   });
 

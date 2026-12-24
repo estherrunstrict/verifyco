@@ -192,7 +192,17 @@
     if (page() === "invite" && link) initKakaoForm();
 
     if (page() === "start") {
-      const mode = new URLSearchParams(location.search).get("mode");
+      const params = new URLSearchParams(location.search);
+      const startNow = params.get("start");
+      if (startNow === "verified") {
+        const vBtn = one('[data-action="create"][data-level="VERIFIED"]');
+        if (vBtn && !vBtn.disabled) {
+          history.replaceState(null, "", location.pathname + "?mode=verified");
+          create(vBtn);
+          return;
+        }
+      }
+      const mode = params.get("mode");
       const targetLevel = mode === "verified" ? "VERIFIED" : mode === "free" ? "SELF_TYPED" : null;
       if (targetLevel) {
         const card = one('[data-level-card="' + targetLevel + '"]');

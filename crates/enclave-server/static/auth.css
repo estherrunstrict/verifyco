@@ -371,6 +371,8 @@ a.btn-secondary:hover { color: #ffffff; }
 
 .check-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .check-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.opt-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 4px; padding: 11px 13px; border-radius: 14px; background: rgba(20, 18, 16, 0.04); font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--ink-2); cursor: pointer; }
+.opt-check input[type="checkbox"] { width: 18px; height: 18px; margin: 1px 0 0; flex-shrink: 0; accent-color: var(--accent); }
 .dev-form { margin: 0; }
 
 /* Execution bar, timeline, segmented tabs & personal bento */

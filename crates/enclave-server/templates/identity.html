@@ -21,7 +21,7 @@
 <form method="post" class="content gap-16" data-form="identity" novalidate>
 <div class="agent-bar">
 <span class="agent-bar-left"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span>독립 보안 에이전트 · 제로 저장</span></span>
-<span class="agent-timer" data-id-readiness>0 / 3</span>
+<span class="agent-timer" data-id-readiness>0 / 4</span>
 </div>
 <div class="chat-row">
 <span class="chat-avatar" aria-hidden="true">✦</span>
@@ -58,12 +58,13 @@
 </div>
 <div class="field" data-field="rrn_back">
 <div class="field-head">
-<label class="field-label" for="id-rrn-back">주민등록번호 뒷자리 <span class="chip chip-gray">선택 · 주택 보유 조회</span></label>
+<label class="field-label" for="id-rrn-back">주민등록번호 뒷자리 (7자리) <span class="chip chip-indigo">홈택스 본인인증 필수</span></label>
 <span class="field-ready" data-ready-for="rrn_back" hidden></span>
 </div>
-<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="7자리 숫자 (위택스 재산세 자동 조회)" maxlength="7"></span>
-<p class="help">입력하면 주소 입력 없이 위택스 재산세로 자가 보유 · 공시가격 구간까지 확인해요. 계산 직후 메모리에서 즉시 소거돼요. (토스 선택 시 3차 위택스 인증은 카카오톡으로 전송돼요)</p>
+<span class="input-wrap"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" placeholder="뒤 7자리 숫자 입력" maxlength="7"></span>
+<p class="help">홈택스 회원가입 여부와 관계없이 인증 알림을 정확히 보내는 데만 쓰이며, 조회 직후 메모리에서 즉시 소거돼요.</p>
 <p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
+<label class="opt-check"><input type="checkbox" name="include_wetax" value="1"><span>위택스 재산세로 보유 주택 · 공시가격 구간도 함께 조회하기 (선택 · 3차 추가 인증)</span></label>
 </div>
 </div>
 <div class="card gap-16">

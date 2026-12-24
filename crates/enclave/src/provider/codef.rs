@@ -328,6 +328,11 @@ struct PendingSession {
     created_at: Instant,
 }
 
+struct PendingCancel {
+    path: &'static str,
+    payload: Zeroizing<Vec<u8>>,
+}
+
 pub struct CodefProvider {
     config: CodefConfig,
     http: Client,
@@ -335,6 +340,7 @@ pub struct CodefProvider {
     pending: Mutex<HashMap<Handle, PendingSession>>,
     confirm_notify: Arc<Notify>,
     confirm_by_handle: Mutex<HashMap<Handle, Arc<Notify>>>,
+    cancel_by_handle: Mutex<HashMap<Handle, PendingCancel>>,
     progress: Mutex<HashMap<Handle, StepProgress>>,
     calls: Arc<AtomicU64>,
 }
@@ -353,6 +359,11 @@ impl Drop for ProgressClear<'_> {
             .remove(&self.handle);
         self.provider
             .confirm_by_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.handle);
+        self.provider
+            .cancel_by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.handle);
@@ -379,6 +390,7 @@ impl CodefProvider {
             pending: Mutex::new(HashMap::new()),
             confirm_notify: Arc::new(Notify::new()),
             confirm_by_handle: Mutex::new(HashMap::new()),
+            cancel_by_handle: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
             calls: Arc::new(AtomicU64::new(0)),
         })
@@ -416,6 +428,75 @@ impl CodefProvider {
             }
         }
         self.confirm_waiting();
+    }
+
+    /// Explicitly closes an open CODEF 2-way transaction (`is2Way: true, simpleAuth: "0"`) when
+    /// the user resets/switches auth apps so CODEF does not hold a 4m30s same-account lock.
+    pub async fn cancel_for(&self, handle_raw: Option<&str>) {
+        let entry = {
+            let mut map = self
+                .cancel_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(raw) = handle_raw
+                && let Some(h) = Handle::parse(raw)
+            {
+                map.remove(&h)
+            } else {
+                let first_key = map.keys().next().cloned();
+                first_key.and_then(|k| map.remove(&k))
+            }
+        };
+        let Some(PendingCancel { path, payload }) = entry else {
+            return;
+        };
+        let Ok(token) = self.bearer_token().await else {
+            return;
+        };
+        let url = format!("{}{}", self.config.api_base, path);
+        let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
+        let _ = Self::post_product_raw(
+            &self.http,
+            &self.calls,
+            &url,
+            token,
+            payload,
+            ("cancel_2way", true, debug_non_prod),
+        )
+        .await;
+    }
+
+    fn set_pending_cancel(
+        &self,
+        handle: &Handle,
+        path: &'static str,
+        base: Value,
+        tw: &TwoWayInfo,
+    ) {
+        let mut cancel_val = build_two_way_continue_body(base, tw, false);
+        if let Ok(bytes) = serde_json::to_vec(&cancel_val) {
+            let mut map = self
+                .cancel_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if map.len() < MAX_PENDING_SESSIONS || map.contains_key(handle) {
+                map.insert(
+                    handle.clone(),
+                    PendingCancel {
+                        path,
+                        payload: Zeroizing::new(bytes),
+                    },
+                );
+            }
+        }
+        scrub_json_value(&mut cancel_val);
+    }
+
+    fn clear_pending_cancel(&self, handle: &Handle) {
+        self.cancel_by_handle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(handle);
     }
 
     /// Whether this provider runs in 2-push fact-only Hometax 간편인증 mode.
@@ -559,6 +640,7 @@ impl CodefProvider {
                 p.checking = true;
             }
         }
+        self.clear_pending_cancel(handle);
     }
 
     /// Total number of CODEF product HTTP calls issued by this provider instance.
@@ -583,8 +665,13 @@ impl CodefProvider {
             birth_date: inner.birth_date,
             phone: inner.phone.clone(),
             rrn_back: inner.rrn_back.clone(),
+            include_wetax: inner.include_wetax,
             carrier: inner.carrier,
         })
+    }
+
+    fn should_run_wetax(identity: &Identity) -> bool {
+        identity.include_wetax && Self::has_valid_rrn_back(identity)
     }
 
     fn has_valid_rrn_back(identity: &Identity) -> bool {
@@ -748,7 +835,12 @@ impl CodefProvider {
             build_proof_income_body(inner, method, &batch_id, default_years, sandbox_enc);
 
         if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
-            eprintln!("codef-debug: start_auth method={method:?}");
+            let login_kind = if Self::has_valid_rrn_back(inner) {
+                "6(non-member-13)"
+            } else {
+                "5(member-8)"
+            };
+            eprintln!("codef-debug: start_auth method={method:?} loginType={login_kind}");
         }
 
         // Send ONLY the clean single `proof_income` request on initial start so zero concurrent
@@ -791,7 +883,7 @@ impl CodefProvider {
         }
         map.insert(handle.clone(), session);
         if self.config.one_shot_hometax {
-            let total_steps = if Self::has_valid_rrn_back(identity.expose()) {
+            let total_steps = if Self::should_run_wetax(identity.expose()) {
                 3
             } else {
                 2
@@ -865,7 +957,7 @@ impl CodefProvider {
             (self.config.env == CodefEnv::Sandbox).then_some(session.encrypted_identity.as_str());
 
         if self.config.one_shot_hometax {
-            let run_wetax = Self::has_valid_rrn_back(identity);
+            let run_wetax = Self::should_run_wetax(identity);
             let total_steps = if run_wetax { 3 } else { 2 };
             let skip_tax_cert = self.config.skip_tax_cert;
             let label = if skip_tax_cert {
@@ -883,6 +975,18 @@ impl CodefProvider {
             let (income_parsed, queued_nat_outcome) = if let Some(mut two_way) = two_way_opt {
                 let mut attempt = 0usize;
                 loop {
+                    self.set_pending_cancel(
+                        handle,
+                        PROOF_INCOME_PATH,
+                        build_proof_income_body(
+                            identity,
+                            method,
+                            &hometax_batch_id,
+                            years,
+                            sandbox_enc,
+                        ),
+                        &two_way,
+                    );
                     self.wait_two_way_slot(handle, 1, attempt).await;
                     let nat_waiter = if skip_tax_cert {
                         None
@@ -1011,6 +1115,12 @@ impl CodefProvider {
                     CodefOutcome::TwoWay(mut two_way) => {
                         let mut attempt = 0usize;
                         loop {
+                            self.set_pending_cancel(
+                                handle,
+                                INCOME_TAX_CREDIT_PATH,
+                                body0.clone(),
+                                &two_way,
+                            );
                             self.wait_two_way_slot(handle, 2, attempt).await;
                             let cont = build_two_way_continue_body(body0.clone(), &two_way, true);
                             match self

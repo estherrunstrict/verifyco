@@ -18,6 +18,7 @@ fn identity(name: &str) -> Secret<Identity> {
         },
         phone: "01000000000".into(),
         rrn_back: String::new(),
+        include_wetax: false,
         carrier: Carrier::Kt,
     })
 }

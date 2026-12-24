@@ -44,6 +44,7 @@ fn person(name: &str) -> Identity {
         },
         phone: "01000000000".into(),
         rrn_back: String::new(),
+        include_wetax: false,
         carrier: Carrier::LgUplus,
     }
 }
@@ -637,6 +638,7 @@ async fn codef_live_sandbox_smoke() {
         },
         phone: "01012345678".into(),
         rrn_back: String::new(),
+        include_wetax: false,
         carrier: Carrier::Skt,
     });
     let pending = provider.start(&sample, AuthMethod::Kakao).await.unwrap();

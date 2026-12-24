@@ -548,15 +548,21 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 }
                 json_reply(StatusCode::OK, &serde_json::json!({ "ok": true }))
             }
-            "reset" => match state.sessions.reset_auth(&sid) {
-                Ok(()) => json_reply(StatusCode::OK, &serde_json::json!({ "ok": true })),
-                Err(err) => {
-                    let return_url = is_terminal_error(err)
-                        .then(|| state.web_sessions.get_return_url(&sid))
-                        .flatten();
-                    session_error_reply(err, return_url)
+            "reset" => {
+                if let Some(codef) = state.codef.as_ref() {
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    codef.cancel_for(handle.as_deref()).await;
                 }
-            },
+                match state.sessions.reset_auth(&sid) {
+                    Ok(()) => json_reply(StatusCode::OK, &serde_json::json!({ "ok": true })),
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.get_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
+                }
+            }
             "auth" => {
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
@@ -1613,6 +1619,7 @@ mod tests {
             },
             phone: "01012345678".to_owned(),
             rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         };
         let handle = state
@@ -1714,6 +1721,7 @@ mod tests {
             },
             phone: "01012345678".to_owned(),
             rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         };
         let handle = state

@@ -137,9 +137,21 @@
       phoneBadge.hidden = true;
     }
 
+    const rrnDigits = ((form.elements.rrn_back && form.elements.rrn_back.value) || "").replace(/[^0-9]/g, "");
+    const rrnBadge = one('[data-ready-for="rrn_back"]', form);
+    if (rrnDigits.length === 7) {
+      readyCount += 1;
+      if (rrnBadge) {
+        rrnBadge.textContent = "✓ 7자리 확인";
+        rrnBadge.hidden = false;
+      }
+    } else if (rrnBadge) {
+      rrnBadge.hidden = true;
+    }
+
     const counter = one("[data-id-readiness]", form);
     if (counter) {
-      counter.textContent = readyCount === 3 ? "READY ✓" : readyCount + " / 3";
+      counter.textContent = readyCount === 4 ? "READY ✓" : readyCount + " / 4";
     }
   }
 
@@ -232,13 +244,20 @@
 
     const rrnInput = form.elements.rrn_back;
     const rrnBack = rrnInput ? rrnInput.value.replace(/[^0-9]/g, "") : "";
-    const rrnOk = rrnBack.length === 0 || rrnBack.length === 7;
+    const rrnOk = rrnBack.length === 7;
     setError(
       form,
       "rrn_back",
-      rrnOk ? "" : "주민등록번호 뒷자리 7자리를 입력하거나 비워 두세요"
+      !rrnBack
+        ? "주민등록번호 뒷자리 7자리를 입력해 주세요"
+        : rrnOk
+          ? ""
+          : "주민등록번호 뒷자리 7자리를 정확히 입력해 주세요"
     );
     if (!rrnOk) ok = false;
+
+    const wetaxInput = form.elements.include_wetax;
+    const includeWetax = Boolean(wetaxInput && wetaxInput.checked);
 
     const method = one('input[name="method"]:checked', form);
     setError(form, "method", method ? "" : "인증 수단을 골라 주세요");
@@ -274,6 +293,7 @@
             birth_date: birthDate,
             phone: phoneDigits,
             rrn_back: rrnBack,
+            include_wetax: includeWetax,
             carrier: needsCarrier && carrier ? carrier.value : "kt",
           },
           method: method.value,

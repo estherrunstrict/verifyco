@@ -124,20 +124,42 @@ fn format_birth_yyyymmdd(identity: &Identity) -> Zeroizing<String> {
     ))
 }
 
+fn has_full_rrn(identity: &Identity) -> bool {
+    identity.rrn_back.len() == 7 && identity.rrn_back.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn format_full_rrn_13(identity: &Identity) -> Zeroizing<String> {
+    Zeroizing::new(format!(
+        "{:02}{:02}{:02}{}",
+        identity.birth_date.year % 100,
+        identity.birth_date.month,
+        identity.birth_date.day,
+        identity.rrn_back
+    ))
+}
+
 fn base_simple_auth_fields(
     organization: &str,
     identity: &Identity,
     method: AuthMethod,
     batch_id: &str,
 ) -> serde_json::Map<String, Value> {
-    let birth = format_birth_yyyymmdd(identity);
+    let use_non_member = has_full_rrn(identity);
+    let login_id = if use_non_member {
+        format_full_rrn_13(identity)
+    } else {
+        format_birth_yyyymmdd(identity)
+    };
     let mut map = serde_json::Map::new();
     map.insert("organization".into(), json!(organization));
-    map.insert("loginType".into(), json!("5"));
+    map.insert(
+        "loginType".into(),
+        json!(if use_non_member { "6" } else { "5" }),
+    );
     map.insert("loginTypeLevel".into(), json!(login_type_level(method)));
     map.insert("userName".into(), json!(identity.name.as_str()));
     map.insert("phoneNo".into(), json!(identity.phone.as_str()));
-    map.insert("loginIdentity".into(), json!(birth.as_str()));
+    map.insert("loginIdentity".into(), json!(login_id.as_str()));
     if matches!(method, AuthMethod::Pass) {
         map.insert("telecom".into(), json!(telecom_code(identity.carrier)));
     }
@@ -145,10 +167,10 @@ fn base_simple_auth_fields(
     map
 }
 
-/// Official CODEF `KR_PB_NT_090` (`/v1/kr/public/nt/proof-issue/proof-income`) body for
-/// `loginType = "5"` (회원 간편인증). Never sets `identity` or `applicationType` (both are
-/// reserved for 세무대리인 수임자 조회 in `KR_PB_NT_090`) or `proofType` (unused on `KR_PB_NT_090`).
-/// Per `KR_PB_NT_090` paramId 27, `telecom` is required for `loginTypeLevel = "5"` (PASS) and `"6"` (Naver).
+/// Official CODEF `KR_PB_NT_090` (`/v1/kr/public/nt/proof-issue/proof-income`) body.
+/// Uses `loginType = "6"` (비회원 간편인증, 13-digit RRN) whenever 7-digit `rrn_back` is present
+/// so Hometax dispatches push notifications even for users without a registered Hometax member ID;
+/// falls back to `loginType = "5"` (`YYYYMMDD`) when `rrn_back` is empty.
 pub fn build_proof_income_body(
     identity: &Identity,
     method: AuthMethod,
@@ -168,8 +190,8 @@ pub fn build_proof_income_body(
     map.insert("endYear".into(), json!(ys[2].to_string()));
     map.insert("isIdentityViewYn".into(), json!("0"));
     map.insert("isAddrViewYn".into(), json!("0"));
-    map.insert("usePurposes".into(), json!("99"));
-    map.insert("submitTargets".into(), json!("99"));
+    map.insert("usePurposes".into(), json!("04"));
+    map.insert("submitTargets".into(), json!("04"));
     Value::Object(map)
 }
 
@@ -191,17 +213,17 @@ pub fn build_two_way_continue_body(mut base: Value, two_way: &TwoWayInfo, approv
 }
 
 /// Official CODEF `KR_PB_NT_056` (`/v1/kr/public/nt/etc-yearend-tax/income-tax-credit`) body:
-/// uses `identity` (`YYYYMMDD` for `loginType = "5"`) rather than `loginIdentity`.
+/// uses `identity` (13-digit RRN for `loginType = "6"`, or `YYYYMMDD` for `loginType = "5"`).
 pub fn build_income_tax_credit_body(
     identity: &Identity,
     method: AuthMethod,
     batch_id: &str,
     year: u16,
 ) -> Value {
-    let birth = format_birth_yyyymmdd(identity);
     let mut map = base_simple_auth_fields(ORG_YEARTAX, identity, method, batch_id);
-    map.remove("loginIdentity");
-    map.insert("identity".into(), json!(birth.as_str()));
+    if let Some(login_id) = map.remove("loginIdentity") {
+        map.insert("identity".into(), login_id);
+    }
     map.insert("searchStartYear".into(), json!(year.to_string()));
     Value::Object(map)
 }
@@ -215,6 +237,7 @@ pub fn build_nhis_payment_body(
     let birth = format_birth_yyyymmdd(identity);
     let ys = years.years();
     let mut map = base_simple_auth_fields(ORG_NHIS, identity, method, batch_id);
+    map.insert("loginType".into(), json!("5"));
     map.remove("loginIdentity");
     map.insert("identity".into(), json!(birth.as_str()));
     map.insert("startDate".into(), json!(format!("{}01", ys[0])));
@@ -226,7 +249,7 @@ pub fn build_nhis_payment_body(
 }
 
 /// Official CODEF `KR_PB_NT_083` (`/v1/kr/public/nt/proof-issue/tax-cert-all`) body:
-/// uses `loginIdentity` (`YYYYMMDD`), never sets `identity` or `applicationType` (tax-agent fields).
+/// uses `loginIdentity` (13-digit RRN for `loginType = "6"`, or `YYYYMMDD` for `loginType = "5"`).
 pub fn build_national_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
     let mut map = base_simple_auth_fields(ORG_HOMETAX, identity, method, batch_id);
     map.insert("isIdentityViewYN".into(), json!("0"));
@@ -239,6 +262,8 @@ pub fn build_national_tax_body(identity: &Identity, method: AuthMethod, batch_id
 pub fn build_local_tax_body(identity: &Identity, method: AuthMethod, batch_id: &str) -> Value {
     let birth = format_birth_yyyymmdd(identity);
     let mut map = base_simple_auth_fields(ORG_GOV24, identity, method, batch_id);
+    map.insert("loginType".into(), json!("5"));
+    map.insert("loginIdentity".into(), json!(birth.as_str()));
     map.insert("identity".into(), json!(birth.as_str()));
     map.insert("phoneNo1".into(), json!(identity.phone.as_str()));
     map.insert("address".into(), json!("서울특별시"));
@@ -1844,15 +1869,38 @@ mod tests {
             },
             phone: "01012345678".into(),
             rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         };
         let p_kakao = build_proof_income_body(&id, AuthMethod::Kakao, "vc-1", sample_years(), None);
+        assert_eq!(p_kakao["loginType"], "5");
         assert_eq!(p_kakao["loginIdentity"], "19930417");
         assert!(p_kakao.get("identity").is_none());
         assert!(p_kakao.get("applicationType").is_none());
         assert!(p_kakao.get("proofType").is_none());
         assert!(p_kakao.get("identityEnc").is_none());
         assert!(p_kakao.get("telecom").is_none());
+
+        let mut id_rrn = Identity {
+            name: "홍길동".into(),
+            birth_date: crate::secret::BirthDate {
+                year: 1993,
+                month: 4,
+                day: 17,
+            },
+            phone: "01012345678".into(),
+            rrn_back: "1234567".into(),
+            include_wetax: false,
+            carrier: Carrier::Kt,
+        };
+        let p_non_member =
+            build_proof_income_body(&id_rrn, AuthMethod::Toss, "vc-6", sample_years(), None);
+        assert_eq!(p_non_member["loginType"], "6");
+        assert_eq!(p_non_member["loginIdentity"], "9304171234567");
+        let yt_non_member = build_income_tax_credit_body(&id_rrn, AuthMethod::Toss, "vc-yt6", 2025);
+        assert_eq!(yt_non_member["loginType"], "6");
+        assert_eq!(yt_non_member["identity"], "9304171234567");
+        id_rrn.zeroize();
 
         let p_naver = build_proof_income_body(&id, AuthMethod::Naver, "vc-2", sample_years(), None);
         assert_eq!(p_naver["loginTypeLevel"], "6");

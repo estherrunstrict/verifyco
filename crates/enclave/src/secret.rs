@@ -45,10 +45,14 @@ pub struct Identity {
     pub birth_date: BirthDate,
     /// Digits only, such as `01012345678`.
     pub phone: String,
-    /// Optional 7-digit back of 주민등록번호 required by WeTax (`위택스`) property-tax lookup.
-    /// Zeroed in place on drop and never logged or persisted.
+    /// 7-digit back of 주민등록번호 used for non-member Hometax 간편인증 (`loginType="6"`) and
+    /// optional WeTax (`위택스`) property-tax lookup. Zeroed in place on drop and never persisted.
     #[serde(default)]
     pub rrn_back: String,
+    /// Whether the user opted into optional Step 3 WeTax housing property-tax lookup.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub include_wetax: bool,
     /// Which carrier the phone is on. Not identifying on its own, so it is not zeroed.
     #[zeroize(skip)]
     pub carrier: Carrier,
@@ -87,6 +91,7 @@ mod tests {
             },
             phone: "01012345678".into(),
             rrn_back: "1234567".into(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         }
     }

@@ -4,6 +4,8 @@
   const all = (s, r = document) => Array.from(r.querySelectorAll(s));
 
   let approveTicker = null;
+  let approveAutoTimer = null;
+  let liveApiOrigin = null;
   let state = {
     mode: "SELF_TYPED",
     partnerA: null, // { m, nb, ib, sb, wb, hw } coarse banded summary only
@@ -16,10 +18,36 @@
     approveStartedAt: 0,
   };
 
+  async function detectLiveBackend() {
+    const candidates = [];
+    if (typeof window.FAIRPROVE_API_ORIGIN === "string" && window.FAIRPROVE_API_ORIGIN.trim()) {
+      candidates.push(window.FAIRPROVE_API_ORIGIN.trim().replace(/\/+$/, ""));
+    }
+    candidates.push("http://127.0.0.1:3000");
+    for (const origin of candidates) {
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 1200);
+        const res = await fetch(origin + "/api/health", { cache: "no-store", signal: ctrl.signal });
+        clearTimeout(tid);
+        if (res.ok) {
+          liveApiOrigin = origin;
+          const note = one("[data-live-backend-note]");
+          if (note) note.textContent = "실시간 CODEF 간편인증 서버 연결됨 · 실제 휴대폰 인증 발송";
+          return;
+        }
+      } catch {}
+    }
+  }
+
   function stopApproveTicker() {
     if (approveTicker) {
       clearInterval(approveTicker);
       approveTicker = null;
+    }
+    if (approveAutoTimer) {
+      clearTimeout(approveAutoTimer);
+      approveAutoTimer = null;
     }
   }
 
@@ -180,7 +208,7 @@
     if (reportMarker) reportMarker.textContent = state.hasWetax ? "04" : "03";
 
     const methodEl = one("[data-approve-method-label]");
-    if (methodEl) methodEl.textContent = methodDisplayName(state.authMethod);
+    if (methodEl) methodEl.textContent = methodDisplayName(state.authMethod) + " (데모 시뮬레이션)";
 
     renderApproveStep();
     showView("approve");
@@ -229,38 +257,46 @@
     if (meta) meta.textContent = "3 / 4";
     if (actionBox) actionBox.hidden = false;
 
+    if (approveAutoTimer) {
+      clearTimeout(approveAutoTimer);
+      approveAutoTimer = null;
+    }
+
     if (step === 1) {
-      if (agentState) agentState.textContent = "1차 홈택스 공적자료 서명 대기 중";
-      if (title) title.textContent = "첫 번째 인증을 승인해 주세요";
-      if (lead) lead.textContent = methodDisplayName(state.authMethod) + " 앱으로 도착한 홈택스 소득·납세증명 요청을 승인해 주세요.";
-      if (counter) counter.textContent = "1 / " + total + "차 승인 대기";
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "1차 홈택스 인증 승인 완료"; }
-      setNode("1", "is-active", "01", "승인 대기", "chip-indigo", "→ 휴대폰 간편인증 앱으로 1차 서명 요청 전송됨");
+      if (agentState) agentState.textContent = "1단계 · 홈택스 소득·납세증명 시뮬레이션 중";
+      if (title) title.textContent = "1단계 공적자료 조회 시연 중";
+      if (lead) lead.textContent = "최근 3개년 홈택스 소득금액증명 및 납세 상태를 조회하는 과정을 시연하고 있어요. 자동으로 2단계로 넘어갑니다.";
+      if (counter) counter.textContent = "1 / " + total + "단계 자동 진행 중";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "2단계로 바로 진행"; }
+      setNode("1", "is-active", "01", "시뮬레이션 중", "chip-indigo", "→ 홈택스 3개년 소득금액증명 · 납세증명 조회 시뮬레이션");
       setNode("2", "", "02", "대기", "chip-gray", "");
       if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
       setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
+      approveAutoTimer = setTimeout(() => { state.approveStep = 2; renderApproveStep(); }, 1300);
     } else if (step === 2) {
-      if (agentState) agentState.textContent = "1차 수집 완료 · 2차 연말정산 요청 중";
-      if (title) title.textContent = "두 번째 인증 요청을 보냈어요";
+      if (agentState) agentState.textContent = "1단계 완료 · 2단계 연말정산 지출 시뮬레이션 중";
+      if (title) title.textContent = "2단계 연말정산 실측 지출 시연 중";
       if (lead) lead.textContent = state.hasWetax
-        ? "첫 번째 홈택스 증명이 완료되었어요. 두 번째 연말정산 지출·보험료 알림을 승인하면 위택스 주택 조회로 넘어가요."
-        : "첫 번째 홈택스 증명이 완료되었어요. 두 번째 연말정산 지출·보험료 알림만 승인하면 나만 보는 3개년 리포트가 열려요.";
-      if (counter) counter.textContent = "2 / " + total + "차 승인 대기";
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "2차 연말정산 인증 승인 완료"; }
+        ? "첫 번째 홈택스 단계가 완료되었어요. 연말정산 지출·보험료 확인 후 3단계 위택스 주택 조회로 자동 전환됩니다."
+        : "첫 번째 홈택스 단계가 완료되었어요. 연말정산 지출·보험료 확인 후 나만 보는 3개년 리포트가 자동으로 열려요.";
+      if (counter) counter.textContent = "2 / " + total + "단계 자동 진행 중";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = state.hasWetax ? "3단계로 바로 진행" : "결과 바로 열기"; }
       setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
-      setNode("2", "is-active", "02", "승인 대기", "chip-indigo", "→ 2차 연말정산 카드·현금영수증·건보 요청 전송됨");
+      setNode("2", "is-active", "02", "시뮬레이션 중", "chip-indigo", "→ 연말정산 3개년 카드·현금영수증·건보 조회 시뮬레이션");
       if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
       setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
+      approveAutoTimer = setTimeout(() => { state.approveStep = 3; renderApproveStep(); }, 1300);
     } else if (step === 3 && state.hasWetax) {
-      if (agentState) agentState.textContent = "2차 수집 완료 · 3차 위택스 재산세 요청 중";
-      if (title) title.textContent = "마지막 주택 보유 확인 요청을 보냈어요";
-      if (lead) lead.textContent = "위택스 재산세 알림을 승인하면 원본 주소는 즉시 소거되고 주택 공시가격 구간만 반영돼요.";
-      if (counter) counter.textContent = "3 / 3차 승인 대기";
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "3차 위택스 인증 승인 완료"; }
+      if (agentState) agentState.textContent = "2단계 완료 · 3단계 위택스 재산세 시뮬레이션 중";
+      if (title) title.textContent = "3단계 보유 주택 구간 확인 시연 중";
+      if (lead) lead.textContent = "위택스 재산세 과세 내역으로 공시가격 구간만 계산하고 원본 주소는 즉시 메모리에서 소거합니다.";
+      if (counter) counter.textContent = "3 / 3단계 자동 진행 중";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "결과 바로 열기"; }
       setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
       setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
-      setNode("3", "is-active", "03", "승인 대기", "chip-indigo", "→ 3차 위택스 재산세 과세내역 요청 전송됨");
+      setNode("3", "is-active", "03", "시뮬레이션 중", "chip-indigo", "→ 위택스 재산세 과세내역 조회 및 주소 소거 시뮬레이션");
       setNode("report", "", "04", "대기", "chip-gray", "");
+      approveAutoTimer = setTimeout(() => { state.approveStep = 4; renderApproveStep(); }, 1300);
     } else {
       if (agentState) agentState.textContent = "공적자료 수집 완료 · 원본 메모리 소거 중";
       if (title) title.textContent = "내 3개년 실측 리포트를 정리하고 있어요";
@@ -272,7 +308,7 @@
       setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
       if (state.hasWetax) setNode("3", "is-done", "✓", "수집 완료", "chip-green", "✓ 위택스 재산세 조회 · 원본 주소 소거 완료");
       setNode("report", "is-active", state.hasWetax ? "04" : "03", "생성 중", "chip-indigo", "");
-      setTimeout(() => openPersonalPreview(), 550);
+      approveAutoTimer = setTimeout(() => openPersonalPreview(), 650);
     }
   }
 
@@ -451,6 +487,7 @@
   }
 
   function init() {
+    detectLiveBackend();
     const m = /^#fp=([A-Za-z0-9_-]+)$/.exec(location.hash || "");
     if (m) {
       const payload = decodePayload(m[1]);
@@ -484,6 +521,10 @@
     if (!t || t.disabled) return;
 
     if (t.dataset.startMode === "VERIFIED") {
+      if (liveApiOrigin) {
+        location.assign(liveApiOrigin + "/?start=verified");
+        return;
+      }
       state.mode = "VERIFIED";
       state.partnerA = null;
       state.mine = null;

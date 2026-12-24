@@ -73,7 +73,7 @@
           <span class="dark-pill">2 · 휴대폰 간편인증</span>
           <span class="dark-pill">3 · 내 3개년 봉인 후 초대</span>
         </div>
-        <p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>1회 결제로 2인 참여 · 7일 미완료 100% 자동 환불</p>
+        <p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span><span data-live-backend-note>1회 결제로 2인 참여 · 7일 미완료 100% 자동 환불</span></p>
         <button type="button" class="btn btn-accent" data-start-mode="VERIFIED">간편인증 리포트 시작</button>
       </div>
 
@@ -174,6 +174,9 @@
     <span class="agent-bar-left"><span class="status-dot status-dot-sm status-dot-indigo" aria-hidden="true"></span><span>독립 보안 에이전트 · 제로 저장</span></span>
     <span class="agent-timer" data-id-readiness>0 / 3</span>
   </div>
+  <div class="card card-amber gap-8" data-static-sim-banner>
+    <p class="amber-note">현재 <strong>fairprove.com</strong>은 정적 호스팅(GitHub Pages)에 연결되어 있어 실제 휴대폰 인증 앱 푸시 대신 <strong>공적자료 수집·소거 시뮬레이션</strong>으로 자동 시연됩니다. 실제 카카오·토스·PASS 휴대폰 간편인증은 실행 중인 CODEF Enclave 서버(<code>http://127.0.0.1:3000</code>)에서 바로 진행할 수 있어요.</p>
+  </div>
   <div class="chat-row">
     <span class="chat-avatar" aria-hidden="true">✦</span>
     <div class="chat-body">
@@ -248,15 +251,18 @@
     <span class="stepper-meta" data-approve-stepper-meta>3 / 4</span>
   </div>
   <div class="agent-bar">
-    <span class="agent-bar-left"><span class="status-dot status-dot-sm status-dot-indigo" aria-hidden="true" data-approve-dot></span><span data-agent-state>실시간 공적자료 수집 에이전트</span></span>
+    <span class="agent-bar-left"><span class="status-dot status-dot-sm status-dot-indigo" aria-hidden="true" data-approve-dot></span><span data-agent-state>공적자료 수집 시뮬레이션 진행 중</span></span>
     <span class="agent-timer" data-agent-timer>00:00</span>
+  </div>
+  <div class="card card-amber gap-8" data-static-sim-banner>
+    <p class="amber-note">정적 데모(GitHub Pages) 시뮬레이션 모드입니다. 실제 휴대폰 푸시는 발송되지 않으며 단계별 수집·소거 과정이 자동으로 완료됩니다.</p>
   </div>
   <div class="chat-row">
     <span class="chat-avatar" aria-hidden="true">✦</span>
     <div class="chat-body">
       <span class="chat-sender">보안 에이전트</span>
-      <h1 class="chat-title" data-approve-title>첫 번째 인증을 승인해 주세요</h1>
-      <p class="chat-text" data-approve-lead>선택한 인증 앱으로 도착한 서명 요청을 승인하면 다음 공적자료 조회로 자동 전환돼요.</p>
+      <h1 class="chat-title" data-approve-title>공적자료 조회 단계를 시연하고 있어요</h1>
+      <p class="chat-text" data-approve-lead>단계별 수집과 메모리 즉시 소거(Zeroize)가 끝나면 나만 보는 3개년 리포트로 자동 전환돼요.</p>
     </div>
   </div>
 
@@ -320,11 +326,11 @@
 
   <div class="card gap-10" data-approve-action-box>
     <div class="row-between">
-      <span class="chip chip-ink" data-approve-method-label>카카오 간편인증</span>
-      <span class="note" data-approve-step-counter>1 / 2차 승인 대기</span>
+      <span class="chip chip-ink" data-approve-method-label>카카오 간편인증 시뮬레이션</span>
+      <span class="note" data-approve-step-counter>1 / 2단계 자동 진행 중</span>
     </div>
-    <p class="sub">휴대폰 앱에서 인증을 마친 뒤 아래 승인 확인 버튼을 눌러 다음 단계로 진행해 주세요.</p>
-    <button type="button" class="btn" data-approve-confirm>1차 휴대폰 인증 승인 완료</button>
+    <p class="sub">잠시 기다리시면 다음 단계로 자동 전환되며, 아래 버튼을 누르면 즉시 다음 단계로 넘어갑니다.</p>
+    <button type="button" class="btn" data-approve-confirm>다음 단계 바로 진행</button>
   </div>
 </div>
 

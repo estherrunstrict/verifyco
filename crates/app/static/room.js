@@ -797,6 +797,37 @@
           kLink.href = safeKosis;
           if (bm.kosis_single_table_id) kLink.textContent = "KOSIS " + bm.kosis_single_table_id;
         }
+        if (bm.ed) {
+          const ed = bm.ed;
+          const acc = one("[data-ed-priv-accent]");
+          if (acc && ed.hero_accent) acc.textContent = ed.hero_accent;
+          if (ed.gauge) {
+            const gFill = one("[data-ed-priv-gauge-fill]");
+            const gTick = one("[data-ed-priv-gauge-tick]");
+            const gDot = one("[data-ed-priv-gauge-dot]");
+            const gPeer = one("[data-ed-priv-gauge-peer]");
+            const gUser = one("[data-ed-priv-gauge-user]");
+            if (gFill) gFill.setAttribute("width", String(ed.gauge.fill_w));
+            if (gTick) gTick.setAttribute("x", String(ed.gauge.peer_tick_x));
+            if (gDot) gDot.setAttribute("cx", String(ed.gauge.user_x));
+            if (gPeer) {
+              gPeer.setAttribute("x", String(ed.gauge.peer_lbl_x));
+              gPeer.textContent = ed.gauge.peer_label;
+            }
+            if (gUser) {
+              gUser.setAttribute("x", String(ed.gauge.user_lbl_x));
+              gUser.textContent = ed.gauge.user_label;
+            }
+          }
+          const allocEye = one("[data-ed-priv-alloc-eyebrow]");
+          if (allocEye && ed.alloc_eyebrow) allocEye.textContent = ed.alloc_eyebrow;
+          const a80 = one("[data-ed-priv-alloc-80]");
+          if (a80 && ed.alloc_housing) a80.textContent = ed.alloc_housing;
+          const a10a = one("[data-ed-priv-alloc-10a]");
+          if (a10a && ed.alloc_wedding) a10a.textContent = ed.alloc_wedding;
+          const a10b = one("[data-ed-priv-alloc-10b]");
+          if (a10b && ed.alloc_reserve) a10b.textContent = ed.alloc_reserve;
+        }
       }
       renderDecileTrack(one("[data-private-deciles]"), pr.percentile);
       const meter = one("[data-private-meter]");
@@ -1559,6 +1590,37 @@
     }
   }
 
+  async function shareReport() {
+    const shareUrl = location.origin + "/r/" + token() + "/report";
+    const feedback = one("[data-share-feedback]");
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "결혼 준비 리포트 · FairProve",
+          text: "우리 둘의 합산 결혼 준비 리포트를 확인해 보세요.",
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) copied = copyWithTextareaFallback(shareUrl);
+    if (feedback) {
+      feedback.textContent = copied ? "리포트 링크를 복사했어요" : shareUrl;
+      feedback.hidden = false;
+    }
+  }
+
   function replaceOrReload(targetPath) {
     if (location.pathname === targetPath) {
       location.reload();
@@ -1669,6 +1731,7 @@
     else if (target.dataset.action === "kakao-send") sendViaKakao();
     else if (target.dataset.action === "subscribe-alimtalk") subscribeAlimtalk(target);
     else if (target.dataset.action === "kakao-bot-send") sendKakaoBotUtterance(target);
+    else if (target.dataset.action === "share-report") shareReport();
     else if (target.dataset.action === "share") share();
     else if (target.dataset.action === "interest") interest(target);
     else if (target.dataset.action === "ack-cookie") ackCookieNotice();

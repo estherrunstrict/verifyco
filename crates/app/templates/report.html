@@ -1,279 +1,421 @@
 {% extends "base.html" %}
-{% block title %}우리 둘의 리포트 · FairProve{% endblock %}
+{% block title %}결혼 준비 리포트 · FairProve{% endblock %}
 {% block body %}data-page="report" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">공동 2인 통계 리포트</span></header>
 {% match content %}
 {% when ReportContent::TokenExpired %}
-<div class="content gap-16" data-report-expired>
-<div class="chat-row">
-<span class="chat-avatar" aria-hidden="true"></span>
-<div class="chat-body">
-<span class="chat-sender">FairProve</span>
-<h1 class="chat-title">리포트 열람 시간이 지났어요</h1>
-<p class="chat-text">보안을 위해 리포트는 24시간마다 다시 열어야 해요. 아래 버튼을 누르면 바로 다시 볼 수 있어요.</p>
-</div>
-</div>
-<div class="alert" role="alert" data-refresh-error hidden><div><p class="alert-title" data-refresh-error-text></p></div></div>
-</div>
-<div class="chat-dock">
-<button type="button" class="btn" data-action="refresh-report">다시 열기</button>
-<a class="btn btn-secondary" href="/">새 방 만들기</a>
+<header class="ed-header">
+  <a href="/home" class="ed-header-title">결혼 준비 리포트</a>
+  <span class="ed-header-date">보안 만료</span>
+</header>
+<div class="ed-main" data-report-expired>
+  <section class="ed-section">
+    <span class="ed-eyebrow-pill">24시간 보안 열람</span>
+    <h1 class="ed-h1">리포트 열람 시간이 지났어요</h1>
+    <p class="ed-hero-sub">보안을 위해 리포트는 24시간마다 다시 열어야 해요. 아래 버튼을 누르면 바로 다시 볼 수 있어요.</p>
+    <div class="alert" role="alert" data-refresh-error hidden><div><p class="alert-title" data-refresh-error-text></p></div></div>
+    <div class="ed-cta-stack">
+      <button type="button" class="ed-primary-btn" data-action="refresh-report">다시 열기</button>
+      <a class="ed-sub-btn" href="/">새 방 만들기</a>
+    </div>
+  </section>
 </div>
 {% when ReportContent::Active(view) %}
-<div class="content gap-12" data-report{% if view.verified %} data-verified="true"{% endif %}>
-{% if view.verified %}
-<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-indigo">간편인증 실측</span><span class="chip chip-gray">직접 입력 0개</span></div>
+<header class="ed-header">
+  <a href="/home" class="ed-header-title">결혼 준비 리포트</a>
+  <span class="ed-header-date tnum">{{ view.ed.edition_ym }}</span>
+</header>
 
-{% if let Some(ty) = view.three_year %}
-<section class="card card-dark gap-12 pad-20" aria-label="합산 실측 저축 여력" data-fact-hero-card>
-<div class="row-between">
-<span class="eyebrow-dark">홈택스 공적자료 · 2인 합산 월 순저축</span>
-<span class="tier-basis">{{ ty.cashflow_bullet.delta_badge }}</span>
-</div>
-<div class="stack-2"><span class="tier">월 {{ ty.average_savings }}</span></div>
-<div class="dark-kpi-grid">
-<div class="dark-kpi"><span>합산 저축률</span><strong class="tnum">{{ ty.savings_rate }}</strong><em>전국 평균 27.3%</em></div>
-<div class="dark-kpi"><span>최소해 하방선</span><strong class="tnum">월 {{ ty.weak_year_savings }}</strong><em>보수적 기준</em></div>
-<div class="dark-kpi"><span>1년 축적 페이스</span><strong class="tnum">+{{ ty.accum_1y_eok }}</strong><em>연간 순저축</em></div>
-<div class="dark-kpi"><span>3년 축적 페이스</span><strong class="tnum">+{{ ty.accum_3y_eok }}</strong><em>중기 자산 형성</em></div>
-</div>
-<div class="stat-viz-dark" aria-label="공동 2인 월 저축 제로베이스 국가통계 비교">
-<div class="viz-head-dark">
-<span>월 순저축 vs 국가 기준 (0원 기준, 단위: 만 원)</span>
-<span class="viz-legend-inline"><i class="lg-dot lg-gold"></i>평균{% if ty.has_multi_year %} <i class="lg-dot lg-emerald"></i>최소해{% endif %}</span>
-</div>
-<svg class="flow-split-svg" viewBox="0 0 320 52" role="img" aria-label="2인 월 순저축 국가 평균 비교 막대">
-<rect x="0" y="12" width="320" height="14" rx="7" class="svg-dark-track"/>
-{% if ty.cashflow_bullet.bar_w > 0 %}<rect x="0" y="12" width="{{ ty.cashflow_bullet.bar_w }}" height="14" rx="7" class="svg-dark-fill"/>{% endif %}
-<rect x="{{ ty.cashflow_bullet.band_x }}" y="9" width="{{ ty.cashflow_bullet.band_w }}" height="20" rx="4" class="svg-dark-band"/>
-{% if let Some(fx) = ty.cashflow_bullet.floor_x %}<circle cx="{{ fx }}" cy="19" r="4.5" class="svg-floor-pin"/>{% endif %}
-<line x1="{{ ty.cashflow_bullet.nat_x }}" y1="5" x2="{{ ty.cashflow_bullet.nat_x }}" y2="33" class="svg-dark-tick"/>
-<line x1="{{ ty.cashflow_bullet.nw_x }}" y1="5" x2="{{ ty.cashflow_bullet.nw_x }}" y2="33" class="svg-dark-tick-alt"/>
-<text x="0" y="46" class="svg-dark-lbl">0</text>
-<text x="{{ ty.cashflow_bullet.nat_text_x }}" y="46" text-anchor="middle" class="svg-dark-lbl">┆전국 {{ ty.cashflow_bullet.nat_man_label }}</text>
-<text x="{{ ty.cashflow_bullet.nw_text_x }}" y="46" text-anchor="middle" class="svg-dark-lbl-accent">┆초혼 {{ ty.cashflow_bullet.nw_man_label }}</text>
-<text x="320" y="46" text-anchor="end" class="svg-dark-lbl">{{ ty.cashflow_bullet.max_label }}</text>
-</svg>
-</div>
-</section>
-{% endif %}
+<div class="ed-main" data-report{% if view.verified %} data-verified="true"{% endif %}>
+  <section class="ed-section" aria-label="우리 둘의 현재 위치" data-fact-hero-card>
+    <div class="ed-pill-row">
+      <span class="ed-eyebrow-pill">{{ view.segment }} 중 합친 순자산 위치</span>
+      {% if view.verified %}
+      <span class="ed-eyebrow-pill ed-pill-blue">간편인증 실측 · 직접 입력 0개</span>
+      {% else %}
+      <span class="ed-eyebrow-pill">숫자 직접 입력 · 예상치</span>
+      {% if view.published %}<span class="ed-eyebrow-pill">추정(공표통계 기반)</span>{% endif %}
+      {% endif %}
+    </div>
 
-{% if let Some(cp) = view.clean_pass %}
-<section class="card card-sm gap-8{% if cp.all_clear %} card-clean-clear{% endif %}" aria-label="클린 패스" data-clean-pass-card>
-<div class="clean-head"><span class="eyebrow">공동 클린 패스</span>{% if cp.all_clear %}<span class="chip chip-green">모두 이상 없음</span>{% endif %}</div>
-{% if cp.all_clear %}
-<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ cp.all_clear_line }}</span></div>
-{% else %}
-<p class="clean-title">본인이 공개한 항목이 있어요</p>
-<div class="stack-8">
-{% for item in cp.disclosed_items %}
-<div class="clean-disclosed-row"><span class="item">{{ item }}</span><span class="chip chip-amber">본인이 공개했어요</span></div>
-{% endfor %}
-</div>
-{% if let Some(clear_line) = cp.clear_summary %}
-<div class="clean-line"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>{{ clear_line }}</span></div>
-{% endif %}
-<p class="help">금액·날짜·개인 귀속 여부는 표시하지 않아요</p>
-{% endif %}
-</section>
-{% endif %}
+    <h1 class="ed-h1">{{ view.ed.hero_headline }}</h1>
+    <div class="ed-hero-val-row">
+      <p class="ed-hero-num tnum">{{ view.ed.hero_value }}</p>
+      <span class="tier">{{ view.tier }}</span>
+    </div>
 
-{% if let Some(ty) = view.three_year %}
-<section class="card gap-12" aria-label="최근 3년 흐름" data-three-year-card>
-<div class="row-between nowrap-row"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> 현금흐름 · 저축률 국가통계</span>{% if let Some(note) = ty.partial_years_note %}<span class="chip chip-gray" data-years-note>{{ note }}</span>{% else %}<span class="chip chip-green">{{ ty.rate_badge }}</span>{% endif %}</div>
-<div class="flow-viz-box">
-<div class="viz-head-light">
-<span>합산 순저축률 <strong class="tnum">{{ ty.savings_rate }}</strong> (0% 기준)</span>
-<span>전국 {{ ty.rate_bullet.nat_rate_label }} · 고저축 {{ ty.rate_bullet.high_rate_label }}</span>
-</div>
-<svg class="flow-split-svg" viewBox="0 0 320 38" role="img" aria-label="합산 저축률 국가 기준 비교 막대">
-<rect x="0" y="6" width="320" height="12" rx="6" class="svg-bar-track"/>
-{% if ty.rate_bullet.bar_w > 0 %}<rect x="0" y="6" width="{{ ty.rate_bullet.bar_w }}" height="12" rx="6" class="svg-bar-save"/>{% endif %}
-<rect x="{{ ty.rate_bullet.band_x }}" y="4" width="{{ ty.rate_bullet.band_w }}" height="16" rx="4" class="svg-light-band"/>
-<line x1="{{ ty.rate_bullet.nat_x }}" y1="2" x2="{{ ty.rate_bullet.nat_x }}" y2="22" class="svg-bench-line"/>
-<line x1="{{ ty.rate_bullet.high_x }}" y1="2" x2="{{ ty.rate_bullet.high_x }}" y2="22" class="svg-bench-line-alt"/>
-<text x="{{ ty.rate_bullet.nat_x }}" y="34" text-anchor="middle" class="svg-bench-text">┆평균 {{ ty.rate_bullet.nat_rate_label }}</text>
-<text x="{{ ty.rate_bullet.high_x }}" y="34" text-anchor="middle" class="svg-bench-text-accent">┆상위 {{ ty.rate_bullet.high_rate_label }}</text>
-</svg>
-<div class="viz-head-light">
-<span><i class="lg-dot lg-terra"></i>소비·공제 비중</span>
-<span><i class="lg-dot lg-emerald"></i>순저축 {{ ty.savings_rate }}</span>
-</div>
-<svg class="flow-split-svg" viewBox="0 0 320 22" role="img" aria-label="합산 실수령 100% 중 소비와 저축 구성비">
-<rect x="0" y="4" width="320" height="14" rx="7" class="svg-bar-track"/>
-<rect x="0" y="4" width="{{ ty.spend_svg_width }}" height="14" rx="7" class="svg-bar-spend"/>
-{% if ty.sav_svg_width > 0 %}<rect x="{{ ty.spend_svg_width }}" y="4" width="{{ ty.sav_svg_width }}" height="14" rx="7" class="svg-bar-save"/>{% endif %}
-<line x1="233" y1="1" x2="233" y2="21" class="svg-bench-line"/>
-</svg>
-</div>
-<div class="metric-list">
-{% if let Some(var_word) = ty.variation %}
-<div class="metric-row"><span class="muted-sm">연도별 변동</span><span class="strong-sm" data-variation-word>{{ var_word }}</span></div>
-{% endif %}
-{% if let Some(trend_word) = ty.trend_label %}{% if let Some(trend_class) = ty.trend_class %}
-<div class="divider-flush"></div>
-<div class="metric-row">
-<span class="muted-sm">소득 흐름</span>
-<div class="trend-wrap">
-<span class="strong-sm" data-trend-word>{{ trend_word }}</span>
-<div class="trend-bars {{ trend_class }}" aria-hidden="true"><span class="trend-bar bar-1"></span><span class="trend-bar bar-2"></span><span class="trend-bar bar-3"></span></div>
-</div>
-</div>
-{% endif %}{% endif %}
-</div>
-{% if ty.negative_savings %}<p class="note">지출이 실수령액을 웃도는 구간이에요.</p>{% endif %}
-</section>
+    <p class="ed-hero-sub">
+      {{ view.ed.hero_lead }}<strong class="ed-blue-strong">{{ view.ed.hero_accent }}</strong>
+    </p>
 
-<section class="card gap-12" aria-label="누적 저축 페이스 및 연령대별 순자산 기준선">
-<div class="row-between nowrap-row"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 누적 저축 vs 국가 순자산</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
-<div class="kpi-strip-3">
-<div class="kpi-mini"><span>1년 누적</span><strong class="tnum">+{{ ty.accum_1y_eok }}</strong></div>
-<div class="kpi-mini is-accent"><span>3년 누적</span><strong class="tnum">+{{ ty.accum_3y_eok }}</strong></div>
-<div class="kpi-mini"><span>5년 누적</span><strong class="tnum">+{{ ty.accum_5y_eok }}</strong></div>
-</div>
-<div class="hbar-list">
-{% for row in ty.accum_ladder %}
-<div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
-<div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
-<svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
-</div>
-{% endfor %}
-</div>
-</section>
-{% endif %}
+    <div class="ed-gauge-wrap">
+      <svg class="ed-gauge-svg" viewBox="0 0 360 46" role="img" aria-label="동일 연령대 기준 합산 위치 게이지">
+        <rect x="8" y="10" width="344" height="6" rx="3" class="ed-gauge-track"/>
+        <rect x="8" y="10" width="{{ view.ed.gauge.fill_w }}" height="6" rx="3" class="ed-gauge-fill"/>
+        <rect x="{{ view.ed.gauge.peer_tick_x }}" y="5" width="2" height="16" rx="1" class="ed-gauge-tick"/>
+        <circle cx="{{ view.ed.gauge.user_x }}" cy="13" r="7" class="ed-gauge-dot"/>
+        <text x="{{ view.ed.gauge.peer_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-peer-lbl">{{ view.ed.gauge.peer_label }}</text>
+        <text x="{{ view.ed.gauge.user_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-user-lbl">{{ view.ed.gauge.user_label }}</text>
+      </svg>
+    </div>
+  </section>
 
-{% else %}
-<div class="row-wrap"><span class="chip chip-green"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>두 분 모두 참여</span><span class="chip chip-gray">숫자 직접 입력 · 예상치</span>{% if view.published %}<span class="chip chip-gray">추정(공표통계 기반)</span>{% endif %}</div>
+  <div class="ed-divider"></div>
 
-<section class="card card-dark gap-14 pad-20" aria-label="합친 자산 위치">
-<div class="row-between">
-<span class="eyebrow-dark">{{ view.segment }} 중 합친 순자산 위치</span>
-<span class="tier-basis tnum">{{ view.tier_won_bounds }}</span>
-</div>
-<div class="stack-2"><span class="tier">{{ view.tier }}</span><span class="tier-range tnum">{{ view.tier_range }} · {{ view.tier_won_bounds }}</span></div>
-<div class="scale tier-scale-viz" aria-label="전체 가구 분포 대비 순자산 등급 및 금액 기준">
-{% for step in view.scale %}<div class="scale-step tier-step-{{ step.idx }}{% if step.reached %} is-reached{% endif %}{% if step.current %} is-current{% endif %}"><div class="tier-pop-wrap">{% if step.current %}<span class="tier-pin">우리 위치</span>{% endif %}<div class="tier-pop-col"></div></div><span class="tier-pop-share">{{ step.pop_share }}</span><div class="scale-bar"></div><span class="scale-name">{{ step.name }}</span><span class="scale-range">{{ step.won_range }}</span><span class="scale-sub">{{ step.range }}</span></div>{% endfor %}
-</div>
-<div class="dark-kpi-grid">
-<div class="dark-kpi"><span>동일 연령대 중앙값</span><strong class="tnum">{{ view.segment_median_eok }}</strong><em>P50 기준</em></div>
-{% if let Some(mean_eok) = view.segment_mean_eok %}
-<div class="dark-kpi"><span>동일 연령대 평균</span><strong class="tnum">{{ mean_eok }}</strong><em>KOSIS 평균</em></div>
-{% else %}
-<div class="dark-kpi"><span>전국 가구 중앙값</span><strong class="tnum">{{ view.all_median_eok }}</strong><em>전체 기준</em></div>
-{% endif %}
-</div>
-</section>
+  <section class="ed-section" aria-label="월 현금흐름 및 저축률 비교">
+    <p class="ed-sec-kicker">월 현금흐름 · 저축 체력</p>
+    <h2 class="ed-h2">월 소득의 {{ view.ed.cf_rate_obj }}<br>저축하고 있어요</h2>
+    <p class="ed-sec-sub">
+      {{ view.ed.cf_vs_peer_lead }}<strong class="ed-blue-strong">{{ view.ed.cf_vs_peer_accent }}</strong>
+    </p>
 
-<section class="card gap-12" aria-label="합산 저축 여력 및 국가통계 비교">
-<div class="row-between nowrap-row"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> 2인 합산 현금흐름 · 국가통계</span><span class="chip chip-indigo">{{ view.rate_badge }}</span></div>
-<div class="grid2">
-<div class="metric-tile metric-tile-primary"><span class="eyebrow">월 합산 순저축</span><span class="stat tnum">{{ view.savings }}</span><span class="help">{{ view.cashflow_bullet.delta_badge }}</span></div>
-<div class="metric-tile"><span class="eyebrow">합산 순저축률</span><span class="stat tnum">{{ view.savings_rate }}</span><span class="help">전국 평균 {{ view.rate_bullet.nat_rate_label }}</span></div>
-</div>
-<div class="flow-viz-box">
-<div class="viz-head-light"><span>월 순저축 vs 국가 기준 (0원 기준)</span><span>전국 {{ view.cashflow_bullet.nat_man_label }} · 초혼 {{ view.cashflow_bullet.nw_man_label }}</span></div>
-<svg class="flow-split-svg" viewBox="0 0 320 38" role="img" aria-label="2인 월 순저축 국가 평균 비교 막대">
-<rect x="0" y="6" width="320" height="12" rx="6" class="svg-bar-track"/>
-{% if view.cashflow_bullet.bar_w > 0 %}<rect x="0" y="6" width="{{ view.cashflow_bullet.bar_w }}" height="12" rx="6" class="svg-bar-save"/>{% endif %}
-<rect x="{{ view.cashflow_bullet.band_x }}" y="4" width="{{ view.cashflow_bullet.band_w }}" height="16" rx="4" class="svg-light-band"/>
-<line x1="{{ view.cashflow_bullet.nat_x }}" y1="2" x2="{{ view.cashflow_bullet.nat_x }}" y2="22" class="svg-bench-line"/>
-<line x1="{{ view.cashflow_bullet.nw_x }}" y1="2" x2="{{ view.cashflow_bullet.nw_x }}" y2="22" class="svg-bench-line-alt"/>
-<text x="{{ view.cashflow_bullet.nat_text_x }}" y="34" text-anchor="middle" class="svg-bench-text">┆전국 {{ view.cashflow_bullet.nat_man_label }}</text>
-<text x="{{ view.cashflow_bullet.nw_text_x }}" y="34" text-anchor="middle" class="svg-bench-text-accent">┆초혼 {{ view.cashflow_bullet.nw_man_label }}</text>
-</svg>
-<div class="viz-head-light"><span><i class="lg-dot lg-terra"></i>소비·이체</span><span><i class="lg-dot lg-emerald"></i>순저축 {{ view.savings_rate }}</span></div>
-<svg class="flow-split-svg" viewBox="0 0 320 22" role="img" aria-label="합산 실수령 100% 중 소비와 저축 비율">
-<rect x="0" y="4" width="320" height="14" rx="7" class="svg-bar-track"/>
-<rect x="0" y="4" width="{{ view.spend_svg_width }}" height="14" rx="7" class="svg-bar-spend"/>
-{% if view.sav_svg_width > 0 %}<rect x="{{ view.spend_svg_width }}" y="4" width="{{ view.sav_svg_width }}" height="14" rx="7" class="svg-bar-save"/>{% endif %}
-<line x1="233" y1="1" x2="233" y2="21" class="svg-bench-line"/>
-</svg>
-</div>
-{% if view.negative_savings %}<p class="note">지출이 실수령액을 웃도는 구간이에요.</p>{% endif %}
-</section>
+    <div class="ed-split-block">
+      <div class="ed-split-meta tnum">
+        <span>{{ view.ed.cf_top_left }}</span>
+        <span class="ed-split-meta-val">{{ view.ed.cf_top_right }}</span>
+      </div>
+      <svg class="ed-split-svg" viewBox="0 0 360 12" role="img" aria-label="월 저축 및 소비 비중 바">
+        {% if view.ed.split.sav_w > 0 %}<rect x="0" y="0" width="{{ view.ed.split.sav_w }}" height="12" rx="5" class="ed-split-blue"/>{% endif %}
+        {% if view.ed.split.spend_w > 0 %}<rect x="{{ view.ed.split.spend_x }}" y="0" width="{{ view.ed.split.spend_w }}" height="12" rx="5" class="ed-split-gray"/>{% endif %}
+      </svg>
+    </div>
 
-<section class="card gap-12" aria-label="누적 저축 페이스 및 연령대별 순자산 기준선">
-<div class="row-between nowrap-row"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 누적 저축 vs 국가 순자산</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
-<div class="kpi-strip-3">
-<div class="kpi-mini"><span>1년 누적</span><strong class="tnum">+{{ view.accum_1y_eok }}</strong></div>
-<div class="kpi-mini is-accent"><span>3년 누적</span><strong class="tnum">+{{ view.accum_3y_eok }}</strong></div>
-<div class="kpi-mini"><span>5년 누적</span><strong class="tnum">+{{ view.accum_5y_eok }}</strong></div>
-</div>
-<div class="hbar-list">
-{% for row in view.accum_ladder %}
-<div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
-<div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
-<svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
-</div>
-{% endfor %}
-</div>
-</section>
-{% endif %}
+    <ul class="ed-flow-list">
+      <li class="ed-flow-item">
+        <div class="ed-flow-left">
+          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+          <div>
+            <p class="ed-flow-title">월 저축·투자</p>
+            <p class="ed-flow-sub">{{ view.ed.cf_accum_1y_note }}</p>
+          </div>
+        </div>
+        <div class="ed-flow-right tnum">
+          <span class="ed-flow-amt">{{ view.ed.cf_monthly_savings }}</span>
+          <span class="ed-flow-pct-blue">{{ view.ed.cf_rate }}</span>
+        </div>
+      </li>
+      <li class="ed-flow-item">
+        <div class="ed-flow-left">
+          <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+          <div>
+            <p class="ed-flow-title">월 소비·지출</p>
+            <p class="ed-flow-sub">{{ view.ed.cf_spend_sub }}</p>
+          </div>
+        </div>
+        <div class="ed-flow-right tnum">
+          <span class="ed-flow-amt">{{ view.ed.cf_spend_share }}</span>
+        </div>
+      </li>
+    </ul>
 
-<section class="card gap-12" aria-label="대한민국 초혼 및 전체 가구 국가통계 레퍼런스">
-<div class="row-between nowrap-row">
-<span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.png" alt="" width="20" height="20"> 초혼·전체 가구 국가통계</span>
-<span class="chip chip-gray">{{ view.board.edition }} 기준</span>
-</div>
-<div class="grid2">
-<div class="bench-tile">
-<span class="bench-kicker">초혼 평균 연소득</span>
-<strong class="bench-num tnum">{{ view.board.nw_income_mean }}</strong>
-<svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_over_1eok_w }}" height="6" rx="3" class="svg-hbar-accent"/></svg>
-<span class="bench-sub">1억+ {{ view.board.nw_over_1eok_pct }} · 전체 {{ view.board.all_income_mean }}</span>
-</div>
-<div class="bench-tile">
-<span class="bench-kicker">초혼 맞벌이 비중</span>
-<strong class="bench-num tnum">{{ view.board.nw_dual_earner_pct }}</strong>
-<svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_dual_earner_w }}" height="6" rx="3" class="svg-hbar-emerald"/></svg>
-<span class="bench-sub">2인 소득 합산 가구 비율</span>
-</div>
-<div class="bench-tile">
-<span class="bench-kicker">초혼 주택 소유율</span>
-<strong class="bench-num tnum">{{ view.board.nw_home_owner_pct }}</strong>
-<svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_home_owner_w }}" height="6" rx="3" class="svg-hbar-emerald"/></svg>
-<span class="bench-sub">무주택 {{ view.board.nw_home_none_pct }}</span>
-</div>
-<div class="bench-tile">
-<span class="bench-kicker">금융대출 중앙값</span>
-<strong class="bench-num tnum">{{ view.board.nw_loan_median_eok }}</strong>
-<svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_loan_holder_w }}" height="6" rx="3" class="svg-hbar-accent"/></svg>
-<span class="bench-sub">대출 보유율 {{ view.board.nw_loan_holder_pct }}</span>
-</div>
-</div>
-<div class="kosis-links-strip">
-<a class="kosis-tag-link" href="{{ view.board.age_table_url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ view.board.age_table_id }} 연령별 자산</a>
-<a class="kosis-tag-link" href="{{ view.board.nw_table_url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ view.board.nw_table_id }} 신혼 가구 통계</a>
-<span class="kosis-date-tag">갱신 {{ view.board.compiled_on }}</span>
-</div>
-</section>
+    <div class="ed-compare-box">
+      <p class="ed-compare-title">또래 대비 저축률 비교</p>
+      <div class="ed-compare-rows">
+        <div class="ed-compare-row">
+          <div class="ed-compare-head">
+            <div class="ed-compare-label-wrap">
+              <span class="ed-compare-label-main">우리 저축률</span>
+              <span class="ed-tint-badge">{{ view.ed.cf_badge }}</span>
+            </div>
+            <span class="ed-compare-val-blue tnum">{{ view.ed.cf_rate }}</span>
+          </div>
+          <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+            <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+            <rect x="0" y="0" width="{{ view.ed.cf_user_bar_w }}" height="8" rx="4" class="ed-gauge-fill"/>
+          </svg>
+        </div>
 
-<section class="card card-sm gap-8 zero-card" aria-label="개인 금액 서버 무저장 증명">
-<div class="row-between"><span class="eyebrow">Zero-Storage · 역산 불가</span><span class="chip chip-ink">1인 원본 0바이트</span></div>
-<div class="zero-pipe">
-<div class="zero-step"><span class="zero-num">01</span><strong>개별 조회·입력</strong><span>각자 기기에서 진행</span></div>
-<div class="zero-step"><span class="zero-num">02</span><strong>2인 구간 합산</strong><span>넓은 통계 구간화</span></div>
-<div class="zero-step is-wiped"><span class="zero-num">03</span><strong>원본 즉시 파기</strong><span>서류·개인금액 0건</span></div>
-</div>
-</section>
+        <div class="ed-compare-row">
+          <div class="ed-compare-head">
+            <span class="ed-compare-label-muted">{{ view.ed.cf_peer_label }}</span>
+            <span class="ed-compare-val-muted tnum">{{ view.ed.cf_peer_rate }}</span>
+          </div>
+          <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+            <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+            <rect x="0" y="0" width="{{ view.ed.cf_peer_bar_w }}" height="8" rx="4" class="ed-bar-peer"/>
+          </svg>
+        </div>
+      </div>
+      <p class="ed-compare-insight">
+        {{ view.ed.cf_insight_prefix }}<strong class="ed-ink-strong">{{ view.ed.cf_insight_strong }}</strong>{{ view.ed.cf_insight_suffix }}
+      </p>
+    </div>
+  </section>
 
-<div class="source-foot">{% let source = view.source %}{% include "source.html" %}</div>
+  <div class="ed-divider"></div>
 
-{% if !view.verified %}
-<section class="card gap-10 letter-paper" aria-labelledby="clean-pass-title" data-interest-card>
-<div class="row-between"><span class="eyebrow" id="clean-pass-title">공적자료 실측 · 클린 패스</span><span class="chip chip-gray">준비 중</span></div>
-<p class="sub">간편인증 실측 모드는 국세·지방세·건강보험료 체납 여부와 3개년 현금흐름을 직접 입력 없이 확인해요.</p>
-<p class="note">카드론·대출 연체와 신용점수는 보지 않아요.</p>
-<button type="button" class="btn btn-secondary" data-action="interest">나오면 써 보고 싶어요</button>
-<p class="hint center" data-interest-done hidden aria-live="polite">의견을 남겼어요. 연락처는 받지 않아 별도 알림은 가지 않아요.</p>
-<p class="field-error center" data-interest-error role="alert" hidden>남기지 못했어요. 잠시 후 다시 눌러 주세요.</p>
-</section>
-{% endif %}
-</div>
-<div class="actions">
-{% if view.verified %}<button type="button" class="btn btn-outline" data-go="/r/{{ token }}/private" data-needs-key data-show-with-key hidden>나만 보는 1인 결과 보기</button>{% endif %}
-<a class="btn btn-secondary" href="/">새 방 만들기</a>
+  <section class="ed-section" aria-label="권장 예산 배분">
+    <p class="ed-sec-kicker">{{ view.ed.alloc_eyebrow }}</p>
+    <h2 class="ed-h2">비상금까지 지키는<br>가장 안전한 배분이에요</h2>
+
+    <div class="ed-alloc-list">
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+            <path d="M9.5 21v-6h5v6"/>
+          </svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top">
+            <p class="ed-alloc-name">신혼집 (주거)</p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_housing }} <span class="ed-alloc-pct">(80%)</span></p>
+          </div>
+          <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+        </div>
+      </div>
+
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+          </svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top">
+            <p class="ed-alloc-name">결혼·혼수·신혼여행</p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_wedding }} <span class="ed-alloc-pct">(10%)</span></p>
+          </div>
+          <p class="ed-alloc-desc">예식과 혼수 지출이 주거 자금을 침범하지 않는 선이에요.</p>
+        </div>
+      </div>
+
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top">
+            <p class="ed-alloc-name">신혼 비상금</p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_reserve }} <span class="ed-alloc-pct">(10%)</span></p>
+          </div>
+          <p class="ed-alloc-desc">입주 후 6개월치 생활비로 남겨두는 돈이에요.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ed-section ed-next-section" aria-label="다음 액션 가이드">
+    {% if let Some(cp) = view.clean_pass %}
+    <div class="ed-clean-box{% if cp.all_clear %} is-clear{% endif %}" aria-label="클린 패스" data-clean-pass-card>
+      <div class="ed-clean-head">
+        <span class="ed-clean-title">공동 클린 패스</span>
+        {% if cp.all_clear %}<span class="ed-tint-badge ed-badge-green">두 분 모두 이상 없음</span>{% endif %}
+      </div>
+      {% if cp.all_clear %}
+      <p class="ed-clean-copy">{{ cp.all_clear_line }}</p>
+      {% else %}
+      <p class="ed-clean-copy">본인이 공개한 항목이 있어요</p>
+      <div class="ed-disclosed-list">
+        {% for item in cp.disclosed_items %}
+        <div class="ed-disclosed-row"><span>{{ item }}</span><span class="chip chip-amber">본인이 공개했어요</span></div>
+        {% endfor %}
+      </div>
+      {% if let Some(clear_line) = cp.clear_summary %}
+      <p class="ed-clean-copy">{{ clear_line }}</p>
+      {% endif %}
+      <p class="ed-clean-note">금액·날짜·개인 귀속 여부는 표시하지 않아요</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="ed-action-box">
+      <h3 class="ed-action-heading">지금 우리에게 가장 유리한 선택</h3>
+      <div class="ed-action-list">
+        <div class="ed-action-row">
+          <span class="ed-action-num">1</span>
+          <div>
+            <p class="ed-action-title">{{ view.ed.action_1_title }}</p>
+            <p class="ed-action-desc">{{ view.ed.action_1_body }}</p>
+          </div>
+        </div>
+        <div class="ed-action-row">
+          <span class="ed-action-num">2</span>
+          <div>
+            <p class="ed-action-title">{{ view.ed.action_2_title }}</p>
+            <p class="ed-action-desc">{{ view.ed.action_2_body }}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ed-cta-stack">
+      <button type="button" class="ed-primary-btn" data-action="share-report">이 리포트 공유하기</button>
+      <p class="ed-share-feedback" data-share-feedback hidden aria-live="polite"></p>
+      <div class="ed-sub-actions">
+        {% if view.verified %}<button type="button" class="ed-sub-btn" data-go="/r/{{ token }}/private" data-needs-key data-show-with-key hidden>나만 보는 1인 결과 보기</button>{% endif %}
+        <a class="ed-sub-btn" href="/">새 방 만들기</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-appendix-zone" aria-label="첨부 상세 통계 및 출처">
+    <p class="ed-appendix-kicker">첨부 자료 · 상세 국가통계 및 무저장 증명</p>
+
+    {% if view.verified %}
+    {% if let Some(ty) = view.three_year %}
+    <details class="ed-appendix" data-three-year-card>
+      <summary class="ed-appendix-sum">
+        <span>첨부 1 · 실측 현금흐름 상세 및 누적 사다리</span>
+        {% if let Some(note) = ty.partial_years_note %}<span class="ed-appendix-tag" data-years-note>{{ note }}</span>{% else %}<span class="ed-appendix-tag">KOSIS {{ view.board.age_table_id }}</span>{% endif %}
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="dark-kpi-grid">
+          <div class="dark-kpi"><span>월 합산 순저축</span><strong class="tnum">월 {{ ty.average_savings }}</strong><em>{{ ty.cashflow_bullet.delta_badge }}</em></div>
+          <div class="dark-kpi"><span>최소해 하방선</span><strong class="tnum">월 {{ ty.weak_year_savings }}</strong><em>보수적 기준</em></div>
+          <div class="dark-kpi"><span>1년 축적 페이스</span><strong class="tnum">+{{ ty.accum_1y_eok }}</strong><em>연간 순저축</em></div>
+          <div class="dark-kpi"><span>5년 축적 페이스</span><strong class="tnum">+{{ ty.accum_5y_eok }}</strong><em>장기 자산 형성</em></div>
+        </div>
+
+        <div class="flow-viz-box">
+          <div class="viz-head-light">
+            <span>월 순저축 vs 국가 기준 (0원 기준)</span>
+            <span>전국 {{ ty.cashflow_bullet.nat_man_label }} · 초혼 {{ ty.cashflow_bullet.nw_man_label }}</span>
+          </div>
+          <svg class="flow-split-svg" viewBox="0 0 320 52" role="img" aria-label="2인 월 순저축 국가 평균 비교 막대">
+            <rect x="0" y="12" width="320" height="14" rx="7" class="svg-dark-track"/>
+            {% if ty.cashflow_bullet.bar_w > 0 %}<rect x="0" y="12" width="{{ ty.cashflow_bullet.bar_w }}" height="14" rx="7" class="svg-dark-fill"/>{% endif %}
+            <rect x="{{ ty.cashflow_bullet.band_x }}" y="9" width="{{ ty.cashflow_bullet.band_w }}" height="20" rx="4" class="svg-dark-band"/>
+            {% if let Some(fx) = ty.cashflow_bullet.floor_x %}<circle cx="{{ fx }}" cy="19" r="4.5" class="svg-floor-pin"/>{% endif %}
+            <line x1="{{ ty.cashflow_bullet.nat_x }}" y1="5" x2="{{ ty.cashflow_bullet.nat_x }}" y2="33" class="svg-dark-tick"/>
+            <line x1="{{ ty.cashflow_bullet.nw_x }}" y1="5" x2="{{ ty.cashflow_bullet.nw_x }}" y2="33" class="svg-dark-tick-alt"/>
+            <text x="0" y="46" class="svg-dark-lbl">0</text>
+            <text x="{{ ty.cashflow_bullet.nat_text_x }}" y="46" text-anchor="middle" class="svg-dark-lbl">┆전국 {{ ty.cashflow_bullet.nat_man_label }}</text>
+            <text x="{{ ty.cashflow_bullet.nw_text_x }}" y="46" text-anchor="middle" class="svg-dark-lbl-accent">┆초혼 {{ ty.cashflow_bullet.nw_man_label }}</text>
+            <text x="320" y="46" text-anchor="end" class="svg-dark-lbl">{{ ty.cashflow_bullet.max_label }}</text>
+          </svg>
+        </div>
+
+        <div class="metric-list">
+          {% if let Some(var_word) = ty.variation %}
+          <div class="metric-row"><span class="muted-sm">연도별 변동</span><span class="strong-sm" data-variation-word>{{ var_word }}</span></div>
+          {% endif %}
+          {% if let Some(trend_word) = ty.trend_label %}{% if let Some(trend_class) = ty.trend_class %}
+          <div class="divider-flush"></div>
+          <div class="metric-row">
+            <span class="muted-sm">소득 흐름</span>
+            <div class="trend-wrap">
+              <span class="strong-sm" data-trend-word>{{ trend_word }}</span>
+              <div class="trend-bars {{ trend_class }}" aria-hidden="true"><span class="trend-bar bar-1"></span><span class="trend-bar bar-2"></span><span class="trend-bar bar-3"></span></div>
+            </div>
+          </div>
+          {% endif %}{% endif %}
+        </div>
+
+        <div class="hbar-list">
+          {% for row in ty.accum_ladder %}
+          <div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
+            <div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
+            <svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </details>
+    {% endif %}
+    {% else %}
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 1 · 순자산 4단계 분포 및 누적 저축 사다리</span>
+        <span class="ed-appendix-tag">KOSIS {{ view.board.age_table_id }}</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="scale tier-scale-viz" aria-label="전체 가구 분포 대비 순자산 등급 및 금액 기준">
+          {% for step in view.scale %}<div class="scale-step tier-step-{{ step.idx }}{% if step.reached %} is-reached{% endif %}{% if step.current %} is-current{% endif %}"><div class="tier-pop-wrap">{% if step.current %}<span class="tier-pin">우리 위치</span>{% endif %}<div class="tier-pop-col"></div></div><span class="tier-pop-share">{{ step.pop_share }}</span><div class="scale-bar"></div><span class="scale-name">{{ step.name }}</span><span class="scale-range">{{ step.won_range }}</span><span class="scale-sub">{{ step.range }}</span></div>{% endfor %}
+        </div>
+        <div class="kpi-strip-3">
+          <div class="kpi-mini"><span>1년 누적</span><strong class="tnum">+{{ view.accum_1y_eok }}</strong></div>
+          <div class="kpi-mini is-accent"><span>3년 누적</span><strong class="tnum">+{{ view.accum_3y_eok }}</strong></div>
+          <div class="kpi-mini"><span>5년 누적</span><strong class="tnum">+{{ view.accum_5y_eok }}</strong></div>
+        </div>
+        <div class="hbar-list">
+          {% for row in view.accum_ladder %}
+          <div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
+            <div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
+            <svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </details>
+    {% endif %}
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 2 · 초혼·전체 가구 국가통계 레퍼런스</span>
+        <span class="ed-appendix-tag">{{ view.board.edition }}</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="grid2">
+          <div class="bench-tile">
+            <span class="bench-kicker">초혼 평균 연소득</span>
+            <strong class="bench-num tnum">{{ view.board.nw_income_mean }}</strong>
+            <svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_over_1eok_w }}" height="6" rx="3" class="svg-hbar-accent"/></svg>
+            <span class="bench-sub">1억+ {{ view.board.nw_over_1eok_pct }} · 전체 {{ view.board.all_income_mean }}</span>
+          </div>
+          <div class="bench-tile">
+            <span class="bench-kicker">초혼 맞벌이 비중</span>
+            <strong class="bench-num tnum">{{ view.board.nw_dual_earner_pct }}</strong>
+            <svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_dual_earner_w }}" height="6" rx="3" class="svg-hbar-emerald"/></svg>
+            <span class="bench-sub">2인 소득 합산 가구 비율</span>
+          </div>
+          <div class="bench-tile">
+            <span class="bench-kicker">초혼 주택 소유율</span>
+            <strong class="bench-num tnum">{{ view.board.nw_home_owner_pct }}</strong>
+            <svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_home_owner_w }}" height="6" rx="3" class="svg-hbar-emerald"/></svg>
+            <span class="bench-sub">무주택 {{ view.board.nw_home_none_pct }}</span>
+          </div>
+          <div class="bench-tile">
+            <span class="bench-kicker">금융대출 중앙값</span>
+            <strong class="bench-num tnum">{{ view.board.nw_loan_median_eok }}</strong>
+            <svg class="hbar-svg" viewBox="0 0 140 6" aria-hidden="true"><rect x="0" y="0" width="140" height="6" rx="3" class="svg-bar-track"/><rect x="0" y="0" width="{{ view.board.nw_loan_holder_w }}" height="6" rx="3" class="svg-hbar-accent"/></svg>
+            <span class="bench-sub">대출 보유율 {{ view.board.nw_loan_holder_pct }}</span>
+          </div>
+        </div>
+        <div class="kosis-links-strip">
+          <a class="kosis-tag-link" href="{{ view.board.age_table_url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ view.board.age_table_id }} 연령별 자산</a>
+          <a class="kosis-tag-link" href="{{ view.board.nw_table_url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ view.board.nw_table_id }} 신혼 가구 통계</a>
+          <span class="kosis-date-tag">갱신 {{ view.board.compiled_on }}</span>
+        </div>
+      </div>
+    </details>
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 3 · 무저장(Zero-Storage) 증명 및 통계 출처</span>
+        <span class="ed-appendix-tag">원본 0바이트</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="zero-pipe">
+          <div class="zero-step"><span class="zero-num">01</span><strong>개별 조회·입력</strong><span>각자 기기에서 진행</span></div>
+          <div class="zero-step"><span class="zero-num">02</span><strong>2인 구간 합산</strong><span>넓은 통계 구간화</span></div>
+          <div class="zero-step is-wiped"><span class="zero-num">03</span><strong>원본 즉시 파기</strong><span>서류·개인금액 0건</span></div>
+        </div>
+        <div class="source-foot">{% let source = view.source %}{% include "source.html" %}</div>
+      </div>
+    </details>
+
+    {% if !view.verified %}
+    <details class="ed-appendix" data-interest-card>
+      <summary class="ed-appendix-sum">
+        <span id="clean-pass-title">첨부 4 · 공적자료 실측 · 클린 패스 안내</span>
+        <span class="ed-appendix-tag">준비 중</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <p class="sub">간편인증 실측 모드는 국세·지방세·건강보험료 체납 여부와 3개년 현금흐름을 직접 입력 없이 확인해요.</p>
+        <p class="note">카드론·대출 연체와 신용점수는 보지 않아요.</p>
+        <button type="button" class="btn btn-secondary" data-action="interest">나오면 써 보고 싶어요</button>
+        <p class="hint center" data-interest-done hidden aria-live="polite">의견을 남겼어요. 연락처는 받지 않아 별도 알림은 가지 않아요.</p>
+        <p class="field-error center" data-interest-error role="alert" hidden>남기지 못했어요. 잠시 후 다시 눌러 주세요.</p>
+      </div>
+    </details>
+    {% endif %}
+  </section>
 </div>
 {% endmatch %}
 {% endblock %}

@@ -15,8 +15,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use enclave::{PartnerToken, SessionSpec, UnixSeconds};
 use engine::{
-    CheckKind, Citation, CleanPass, Method, MoneyBand, PercentBand, PercentileTable, PrivateResult,
-    SegmentKey, Sex, SharedReport, ThreeYear, Tier, Trend, Variation,
+    AllowanceToParents, CheckKind, Citation, CleanPass, Method, MoneyBand, OtherTransfers,
+    PercentBand, PercentileTable, PrivateResult, RentByTransfer, SegmentKey, Sex, SharedReport,
+    ThreeYear, Tier, Trend, Variation,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -555,9 +556,112 @@ struct PrivatePage {
     kosis_single_table_id: String,
     kosis_single_url: String,
     deciles: Vec<DecileCol>,
+    ed: EditorialPrivateSummary,
     source: SourceView,
     published: bool,
     next: Next,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct EditorialGaugeSvg {
+    fill_w: u16,
+    peer_tick_x: u16,
+    user_x: u16,
+    peer_lbl_x: u16,
+    user_lbl_x: u16,
+    peer_label: String,
+    user_label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+struct EditorialSplitSvg {
+    sav_w: u16,
+    spend_x: u16,
+    spend_w: u16,
+    sav_pct: u8,
+    spend_pct: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct EditorialPrivateSummary {
+    edition_ym: String,
+    has_personal_flow: bool,
+    hero_headline: &'static str,
+    hero_amount: Option<String>,
+    hero_accent: String,
+    gauge: EditorialGaugeSvg,
+    cf_kicker: &'static str,
+    cf_line1: String,
+    cf_line2: &'static str,
+    cf_sub_lead: String,
+    cf_sub_accent: String,
+    cf_top_left: &'static str,
+    cf_top_right: String,
+    split: EditorialSplitSvg,
+    row1_title: &'static str,
+    row1_sub: String,
+    row1_amount: String,
+    row1_pct: String,
+    row2_title: &'static str,
+    row2_sub: String,
+    row2_amount: String,
+    row2_pct: String,
+    cmp_title: &'static str,
+    cmp_user_label: &'static str,
+    cmp_user_badge: &'static str,
+    cmp_user_rate: String,
+    cmp_user_bar_w: u16,
+    cmp_peer_label: &'static str,
+    cmp_peer_rate: String,
+    cmp_peer_bar_w: u16,
+    cmp_insight_prefix: &'static str,
+    cmp_insight_strong: String,
+    cmp_insight_suffix: &'static str,
+    alloc_eyebrow: String,
+    alloc_housing: String,
+    alloc_wedding: String,
+    alloc_reserve: String,
+    action_1_title: &'static str,
+    action_1_body: &'static str,
+    action_2_title: &'static str,
+    action_2_body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EditorialReportSummary {
+    edition_ym: String,
+    hero_headline: &'static str,
+    hero_value: String,
+    hero_lead: String,
+    hero_accent: String,
+    gauge: EditorialGaugeSvg,
+    cf_rate: String,
+    cf_rate_obj: String,
+    cf_vs_peer_lead: String,
+    cf_vs_peer_accent: String,
+    cf_top_left: &'static str,
+    cf_top_right: String,
+    split: EditorialSplitSvg,
+    cf_monthly_savings: String,
+    cf_accum_1y_note: String,
+    cf_spend_sub: &'static str,
+    cf_spend_share: String,
+    cf_badge: &'static str,
+    cf_user_bar_w: u16,
+    cf_peer_label: &'static str,
+    cf_peer_rate: String,
+    cf_peer_bar_w: u16,
+    cf_insight_prefix: &'static str,
+    cf_insight_strong: String,
+    cf_insight_suffix: &'static str,
+    alloc_eyebrow: String,
+    alloc_housing: String,
+    alloc_wedding: String,
+    alloc_reserve: String,
+    action_1_title: &'static str,
+    action_1_body: &'static str,
+    action_2_title: &'static str,
+    action_2_body: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -586,6 +690,7 @@ struct PrivateBenchmarksPayload {
     nat_surplus_rate_label: String,
     kosis_single_table_id: String,
     kosis_single_url: String,
+    ed: EditorialPrivateSummary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -737,6 +842,7 @@ struct ReportView {
     clean_pass: Option<CleanPassView>,
     three_year: Option<ThreeYearView>,
     board: NewlywedBoardView,
+    ed: EditorialReportSummary,
     source: SourceView,
     published: bool,
 }
@@ -911,6 +1017,9 @@ impl ReportView {
             None
         };
 
+        let ed =
+            build_editorial_report(report, verified, p40_man, p50_man, p70_man, p90_man, bench);
+
         Self {
             verified,
             segment: segment_label(&report.segment, report.method),
@@ -951,6 +1060,7 @@ impl ReportView {
             clean_pass,
             three_year,
             board: build_newlywed_board(bench),
+            ed,
             source: SourceView::new(&report.source, report.citation.as_ref()),
             published,
         }
@@ -1382,6 +1492,7 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
             kosis_single_table_id: payload.kosis_single_table_id,
             kosis_single_url: payload.kosis_single_url,
             deciles: Vec::new(),
+            ed: payload.ed,
             source: SourceView::Line(String::new()),
             published: false,
             next,
@@ -1935,7 +2046,14 @@ async fn submit(
                 (_, Partner::B) => Next::Wait,
             };
             render(
-                private_page(&token, &private, &rooms.table, &rooms.benchmarks, next),
+                private_page(
+                    &token,
+                    &private,
+                    Some(input.engine()),
+                    &rooms.table,
+                    &rooms.benchmarks,
+                    next,
+                ),
                 StatusCode::OK,
             )
         }
@@ -2155,12 +2273,17 @@ fn verified_report_json(verified: &VerifiedReport) -> Response {
 fn private_page(
     token: &ParticipantToken,
     private: &PrivateResult,
+    self_input: Option<&engine::PartnerInput>,
     table: &PercentileTable,
     bench: &NationalBenchmarks,
     next: Next,
 ) -> PrivatePage {
-    let payload =
+    let mut payload =
         build_private_benchmarks_payload(table, bench, Some(private.segment), private.percentile);
+    if let Some(eng) = self_input {
+        payload.ed =
+            build_editorial_private_from_input(eng, private.percentile, private.top_percent, bench);
+    }
     PrivatePage {
         token: token.to_hex(),
         verified: false,
@@ -2184,6 +2307,7 @@ fn private_page(
         kosis_single_table_id: payload.kosis_single_table_id,
         kosis_single_url: payload.kosis_single_url,
         deciles: build_deciles(private.percentile),
+        ed: payload.ed,
         source: SourceView::new(&private.source, private.citation.as_ref()),
         published: private.method == Method::PublishedScaled,
         next,
@@ -2966,6 +3090,9 @@ fn build_private_benchmarks_payload(
 
     let fin_svg_w = scale_x(s.financial_asset_share_permille, 1000, W);
     let real_svg_w = W.saturating_sub(fin_svg_w);
+    let ed = build_editorial_private_bracket(
+        percentile, p25_man, p50_man, mean_man, p75_man, p90_man, bench,
+    );
 
     PrivateBenchmarksPayload {
         user_bracket_label,
@@ -2998,6 +3125,687 @@ fn build_private_benchmarks_payload(
         nat_surplus_rate_label: format_permille_pct(bench.cashflow.national_surplus_rate_permille),
         kosis_single_table_id: s.table_id.clone(),
         kosis_single_url: s.url.clone(),
+        ed,
+    }
+}
+
+fn format_edition_ym(compiled_on: &str) -> String {
+    if compiled_on.len() >= 7 {
+        format!("{}.{}", &compiled_on[..4], &compiled_on[5..7])
+    } else {
+        "2026.12".to_owned()
+    }
+}
+
+fn format_editorial_man(manwon: i64) -> String {
+    if manwon == 0 {
+        return "0원".to_owned();
+    }
+    let sign = if manwon < 0 { "-" } else { "" };
+    let abs = manwon.unsigned_abs();
+    let eok = abs / 10_000;
+    let rem = abs % 10_000;
+    if eok > 0 && rem > 0 {
+        format!("{sign}{}억 {}만 원", format_count(eok), format_count(rem))
+    } else if eok > 0 {
+        format!("{sign}{}억 원", format_count(eok))
+    } else {
+        format!("{sign}{}만 원", format_count(rem))
+    }
+}
+
+fn round_ten_man(manwon: i64) -> i64 {
+    if manwon <= 0 {
+        0
+    } else {
+        ((manwon + 5) / 10) * 10
+    }
+}
+
+fn format_alloc_range(lo_man: i64, hi_man: Option<i64>, open_low: bool, pct: i64) -> String {
+    let lo_scaled = round_ten_man((lo_man.max(0) * pct) / 100);
+    let hi_scaled = hi_man.map(|h| round_ten_man((h.max(0) * pct) / 100));
+    match (open_low, hi_scaled) {
+        (true, Some(hi)) => {
+            if hi >= 10_000 {
+                format!("~{} 원", format_eok(hi))
+            } else {
+                format!("~{}만 원", format_count(hi.unsigned_abs()))
+            }
+        }
+        (false, Some(hi)) => {
+            if hi >= 10_000 {
+                format!("{}~{} 원", format_eok_num(lo_scaled), format_eok(hi))
+            } else {
+                format!(
+                    "{}만~{}만 원",
+                    format_count(lo_scaled.unsigned_abs()),
+                    format_count(hi.unsigned_abs())
+                )
+            }
+        }
+        (_, None) => {
+            if lo_scaled >= 10_000 {
+                format!("{} 원 이상", format_eok(lo_scaled))
+            } else {
+                format!("{}만 원 이상", format_count(lo_scaled.unsigned_abs()))
+            }
+        }
+    }
+}
+
+fn build_editorial_gauge(
+    peer_pct: i64,
+    user_pct: i64,
+    peer_label: String,
+    user_label: String,
+) -> EditorialGaugeSvg {
+    let to_x = |p: i64| -> u16 { (8 + (p.clamp(5, 95) * 344) / 100) as u16 };
+    let peer_tick_x = to_x(peer_pct);
+    let user_x = to_x(user_pct);
+    let fill_w = user_x.saturating_sub(8).max(6);
+
+    let mut peer_lbl_x = peer_tick_x.clamp(56, 304);
+    let mut user_lbl_x = user_x.clamp(56, 304);
+    if user_lbl_x.abs_diff(peer_lbl_x) < 114 {
+        let mid = (peer_lbl_x + user_lbl_x) / 2;
+        if user_x >= peer_tick_x {
+            peer_lbl_x = mid.saturating_sub(58).max(52);
+            user_lbl_x = (peer_lbl_x + 116).min(308);
+            peer_lbl_x = user_lbl_x.saturating_sub(116).max(52);
+        } else {
+            user_lbl_x = mid.saturating_sub(58).max(52);
+            peer_lbl_x = (user_lbl_x + 116).min(308);
+            user_lbl_x = peer_lbl_x.saturating_sub(116).max(52);
+        }
+    }
+
+    EditorialGaugeSvg {
+        fill_w,
+        peer_tick_x,
+        user_x,
+        peer_lbl_x,
+        user_lbl_x,
+        peer_label,
+        user_label,
+    }
+}
+
+fn build_editorial_split(sav_pct_raw: i64) -> EditorialSplitSvg {
+    let sav_pct = sav_pct_raw.clamp(0, 100) as u8;
+    let spend_pct = 100_u8.saturating_sub(sav_pct);
+    let (sav_w, spend_x, spend_w) = if sav_pct >= 98 {
+        (360, 360, 0)
+    } else if sav_pct <= 2 {
+        (0, 0, 360)
+    } else {
+        let sw = ((357 * i64::from(sav_pct)) / 100).clamp(16, 341) as u16;
+        (sw, sw + 3, 360 - (sw + 3))
+    };
+    EditorialSplitSvg {
+        sav_w,
+        spend_x,
+        spend_w,
+        sav_pct,
+        spend_pct,
+    }
+}
+
+fn percent_band_midpoint(band: &PercentBand) -> i64 {
+    match (band.from_percent(), band.to_percent()) {
+        (Some(f), Some(t)) => ((f + t) / 2).clamp(0, 80),
+        (Some(f), None) => (f + 8).clamp(0, 72),
+        (None, Some(t)) if t <= 0 => 0,
+        (None, Some(t)) => (t / 2).clamp(0, 50),
+        (None, None) => 0,
+    }
+}
+
+fn build_editorial_report(
+    report: &SharedReport,
+    verified: bool,
+    p40_man: i64,
+    p50_man: i64,
+    p70_man: i64,
+    p90_man: i64,
+    bench: &NationalBenchmarks,
+) -> EditorialReportSummary {
+    let edition_ym = format_edition_ym(&bench.meta.compiled_on);
+    let active_savings_band = report
+        .three_year
+        .as_ref()
+        .map_or(&report.estimated_monthly_savings, |ty| &ty.average_savings);
+    let monthly_savings_str = money_band(active_savings_band);
+    let accum_1y = format_eok_accum_band(active_savings_band, 12);
+    let accum_3y = format_eok_accum_band(active_savings_band, 36);
+    let (sav_lo_m, sav_hi_m, sav_mid_m) = money_band_man_stats(active_savings_band, 250);
+    let mid_3y_man = sav_mid_m.saturating_mul(36);
+
+    let tier_won = match report.tier {
+        Tier::Growth => format!("~{} 원", format_eok(p40_man)),
+        Tier::Stable => format!("{}~{} 원", format_eok_num(p40_man), format_eok(p70_man)),
+        Tier::Prime => format!("{}~{} 원", format_eok_num(p70_man), format_eok(p90_man)),
+        Tier::Premier => format!("{} 원 이상", format_eok(p90_man)),
+    };
+    let tier_short = match report.tier {
+        Tier::Growth => format!("~{}", format_eok(p40_man)),
+        Tier::Stable => format!("{}~{}", format_eok_num(p40_man), format_eok(p70_man)),
+        Tier::Prime => format!("{}~{}", format_eok_num(p70_man), format_eok(p90_man)),
+        Tier::Premier => format!("{}+", format_eok(p90_man)),
+    };
+
+    let use_3y_hero = verified && report.tier == Tier::Growth && mid_3y_man > 0;
+    let (hero_headline, hero_value, user_short, user_pct) = if use_3y_hero {
+        let pct = ((mid_3y_man * 50) / p50_man.max(1)).clamp(22, 86);
+        (
+            "우리 둘의 3년 예상 축적 자산은",
+            format!("+{accum_3y} 원"),
+            format!("우리 +{accum_3y}"),
+            pct,
+        )
+    } else {
+        let pct = match report.tier {
+            Tier::Growth => 26,
+            Tier::Stable => 58,
+            Tier::Prime => 80,
+            Tier::Premier => 92,
+        };
+        (
+            "우리 둘의 합산 순자산 구간은",
+            tier_won,
+            format!("우리 {tier_short}"),
+            pct,
+        )
+    };
+
+    let median_eok = format_eok(p50_man);
+    let (hero_lead, hero_accent) = if use_3y_hero {
+        (
+            format!("3개년 공적자료 실측 기준 · 동일 연령 중앙값({median_eok}) 대비 "),
+            if mid_3y_man >= p50_man {
+                "3년 저축만으로 중앙값에 도달해요".to_owned()
+            } else {
+                format!(
+                    "약 {}%를 순저축만으로 채워요",
+                    ((mid_3y_man * 100) / p50_man.max(1)).clamp(10, 99)
+                )
+            },
+        )
+    } else {
+        let range = tier_range(report.tier);
+        match report.tier {
+            Tier::Premier => (
+                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})보다 "),
+                format!(
+                    "+{} 이상 앞서 있어요",
+                    format_eok((p90_man - p50_man).max(100))
+                ),
+            ),
+            Tier::Prime => (
+                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})보다 "),
+                format!(
+                    "+{} 이상 높은 구간이에요",
+                    format_eok((p70_man - p50_man).max(100))
+                ),
+            ),
+            Tier::Stable => (
+                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})을 "),
+                "안정적으로 감싸는 구간이에요".to_owned(),
+            ),
+            Tier::Growth => (
+                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})을 향해 "),
+                "종잣돈을 빠르게 넓혀가는 단계예요".to_owned(),
+            ),
+        }
+    };
+
+    let gauge = build_editorial_gauge(50, user_pct, format!("연령 중앙 {median_eok}"), user_short);
+
+    let rate_idx = percent_band_index(&report.estimated_savings_rate);
+    let cf_rate = percent_band(&report.estimated_savings_rate);
+    let cf_rate_obj = if cf_rate.ends_with('%') {
+        format!("{cf_rate}를")
+    } else {
+        format!("{cf_rate}을")
+    };
+    let sav_mid_pct = percent_band_midpoint(&report.estimated_savings_rate);
+    let nat_rate_pct = (bench.cashflow.national_surplus_rate_permille + 5) / 10;
+    let nat_rate_str = format_permille_pct(bench.cashflow.national_surplus_rate_permille);
+    let (cf_vs_peer_lead, cf_vs_peer_accent) = if sav_mid_pct >= nat_rate_pct + 4 {
+        (
+            format!("전국 가구 평균({nat_rate_str})보다 "),
+            format!("약 {}%p 더 높아요", sav_mid_pct - nat_rate_pct),
+        )
+    } else if sav_mid_pct + 3 >= nat_rate_pct {
+        (
+            format!("전국 가구 평균({nat_rate_str})과 "),
+            "비슷한 균형 구간이에요".to_owned(),
+        )
+    } else {
+        (
+            format!("전국 가구 평균({nat_rate_str}) 대비 "),
+            "고정 지출 비중을 먼저 점검해 보세요".to_owned(),
+        )
+    };
+
+    let split = build_editorial_split(sav_mid_pct);
+    let cf_top_right = format!("저축 약 {}% · 지출 약 {}%", split.sav_pct, split.spend_pct);
+    let cf_user_bar_w = scale_x(sav_mid_pct, 100, 320).max(8);
+    let cf_peer_bar_w = scale_x(bench.cashflow.national_surplus_rate_permille, 1000, 320).max(8);
+
+    let negative = active_savings_band.to().is_some_and(|to| to.0 <= 0);
+    let (cf_insight_prefix, cf_insight_strong, cf_insight_suffix) = if negative {
+        (
+            "현재는 지출이 실수령액을 웃도는 구간이에요. ",
+            "월 고정 이체와 생활비 구조".to_owned(),
+            "부터 함께 조정하면 저축 체력을 빠르게 회복할 수 있어요.",
+        )
+    } else {
+        (
+            "지금의 저축 흐름을 유지하면 ",
+            format!("3년간 +{accum_3y} 규모의 주거·결혼 자금"),
+            "을 추가로 마련할 수 있어요.",
+        )
+    };
+
+    let (alloc_eyebrow, alloc_lo, alloc_hi, alloc_open_low) = if use_3y_hero {
+        (
+            format!("3년 예상 축적 자금(+{accum_3y}) 기준"),
+            sav_lo_m.saturating_mul(36),
+            Some(sav_hi_m.saturating_mul(36)),
+            sav_lo_m == 0,
+        )
+    } else {
+        match report.tier {
+            Tier::Growth => (
+                format!("합산 순자산 {tier_short} 구간 기준"),
+                0,
+                Some(p40_man),
+                true,
+            ),
+            Tier::Stable => (
+                format!("합산 순자산 {tier_short} 구간 기준"),
+                p40_man,
+                Some(p70_man),
+                false,
+            ),
+            Tier::Prime => (
+                format!("합산 순자산 {tier_short} 구간 기준"),
+                p70_man,
+                Some(p90_man),
+                false,
+            ),
+            Tier::Premier => (
+                format!("합산 순자산 {tier_short} 구간 기준"),
+                p90_man,
+                None,
+                false,
+            ),
+        }
+    };
+
+    let alloc_housing = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 80);
+    let alloc_wedding = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 10);
+    let alloc_reserve = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 10);
+
+    EditorialReportSummary {
+        edition_ym,
+        hero_headline,
+        hero_value,
+        hero_lead,
+        hero_accent,
+        gauge,
+        cf_rate,
+        cf_rate_obj,
+        cf_vs_peer_lead,
+        cf_vs_peer_accent,
+        cf_top_left: "월 합산 현금흐름 비중",
+        cf_top_right,
+        split,
+        cf_monthly_savings: monthly_savings_str.clone(),
+        cf_accum_1y_note: format!("현재 속도면 1년간 +{accum_1y} 추가"),
+        cf_spend_sub: if verified {
+            "연말정산 카드·현금영수증 및 고정 이체 반영"
+        } else {
+            "직접 입력한 월 지출 및 고정 이체 반영"
+        },
+        cf_spend_share: format!("실수령의 약 {}%", split.spend_pct),
+        cf_badge: rate_badge_label(rate_idx),
+        cf_user_bar_w,
+        cf_peer_label: "전국 가구 평균 흑자율",
+        cf_peer_rate: nat_rate_str,
+        cf_peer_bar_w,
+        cf_insight_prefix,
+        cf_insight_strong,
+        cf_insight_suffix,
+        alloc_eyebrow,
+        alloc_housing,
+        alloc_wedding,
+        alloc_reserve,
+        action_1_title: "신혼 가구 버팀목·주택 정책자금 검토",
+        action_1_body: "2인 합산 소득 및 자산 기준에 맞는 우대 금리 대상인지 먼저 확인해 보세요.",
+        action_2_title: "결혼 자금 통장 분리",
+        action_2_body: format!(
+            "월 {monthly_savings_str} 저축 흐름에서 주거용과 예식·비상금 계좌를 나누면 예산 초과를 막을 수 있어요."
+        ),
+    }
+}
+
+fn allowance_mid_man(a: AllowanceToParents) -> i64 {
+    match a {
+        AllowanceToParents::None => 0,
+        AllowanceToParents::Under300k => 15,
+        AllowanceToParents::From300kTo700k => 50,
+        AllowanceToParents::From700kTo1500k => 110,
+        AllowanceToParents::From1500k => 200,
+    }
+}
+
+fn rent_mid_man(r: RentByTransfer) -> i64 {
+    match r {
+        RentByTransfer::None => 0,
+        RentByTransfer::Under500k => 25,
+        RentByTransfer::From500kTo1m => 75,
+        RentByTransfer::From1mTo1500k => 125,
+        RentByTransfer::From1500k => 200,
+    }
+}
+
+fn other_mid_man(o: OtherTransfers) -> i64 {
+    match o {
+        OtherTransfers::None => 0,
+        OtherTransfers::Under300k => 15,
+        OtherTransfers::From300kTo700k => 50,
+        OtherTransfers::From700kTo1500k => 110,
+        OtherTransfers::From1500k => 200,
+    }
+}
+
+fn build_editorial_private_from_input(
+    eng: &engine::PartnerInput,
+    percentile: u8,
+    top_percent: u8,
+    bench: &NationalBenchmarks,
+) -> EditorialPrivateSummary {
+    let edition_ym = format_edition_ym(&bench.meta.compiled_on);
+    let net_man = eng.net_assets.won().0 / 10_000;
+    let take_home_man = eng.take_home_monthly.won().0 / 10_000;
+    let card_man = eng.spending_monthly.won().0 / 10_000;
+    let fixed_man = allowance_mid_man(eng.allowance_to_parents)
+        + rent_mid_man(eng.rent_by_transfer)
+        + other_mid_man(eng.other_transfers);
+    let total_spend_man = card_man.saturating_add(fixed_man);
+    let savings_man = take_home_man.saturating_sub(total_spend_man);
+    let raw_savings_man = take_home_man - total_spend_man;
+    let sav_pct = if take_home_man > 0 {
+        ((savings_man * 100) + take_home_man / 2) / take_home_man
+    } else {
+        0
+    }
+    .clamp(0, 100);
+    let spend_pct = 100 - sav_pct;
+
+    let single_med = bench.single_household.net_assets_median_manwon;
+    let single_mean = bench.single_household.net_assets_mean_manwon;
+    let hero_accent = if net_man >= single_mean + 10 {
+        format!(
+            "+{} 많아요",
+            format_editorial_man(round_ten_man(net_man - single_mean))
+        )
+    } else if net_man >= single_med {
+        "1인 중앙값을 웃돌아요".to_owned()
+    } else {
+        "차근차근 자산을 쌓아가는 구간이에요".to_owned()
+    };
+
+    let user_short = if net_man >= 10_000 {
+        format!("나 {}", format_eok(net_man))
+    } else {
+        format!("나 상위 {top_percent}%")
+    };
+    let gauge = build_editorial_gauge(
+        50,
+        i64::from(percentile),
+        format!("1인 중앙 {}", format_eok(single_med)),
+        user_short,
+    );
+
+    let nat_rate_str = format_permille_pct(bench.cashflow.national_surplus_rate_permille);
+    let nat_rate_pct = (bench.cashflow.national_surplus_rate_permille + 5) / 10;
+    let (cf_sub_lead, cf_sub_accent) = if sav_pct > nat_rate_pct {
+        (
+            format!("전국 평균({nat_rate_str})보다 "),
+            format!("{}%p 더 높아요", sav_pct - nat_rate_pct),
+        )
+    } else if sav_pct + 2 >= nat_rate_pct {
+        (
+            format!("전국 평균({nat_rate_str})과 "),
+            "비슷한 수준이에요".to_owned(),
+        )
+    } else {
+        (
+            format!("전국 평균({nat_rate_str}) 대비 "),
+            "지출 비중이 높은 편이에요".to_owned(),
+        )
+    };
+
+    let split = build_editorial_split(sav_pct);
+    let accum_1y_man = savings_man.saturating_mul(12);
+    let accum_3y_man = savings_man.saturating_mul(36);
+    let rate_badge = if sav_pct >= 45 {
+        "상위 고저축"
+    } else if sav_pct >= 30 {
+        "평균 상회"
+    } else {
+        "형성 구간"
+    };
+
+    let basis_man = if net_man > 0 {
+        net_man
+    } else if accum_3y_man > 0 {
+        accum_3y_man
+    } else {
+        bench.single_household.net_assets_p25_manwon
+    };
+    let alloc_eyebrow = if net_man > 0 {
+        format!("내 순자산 {} 기준", format_editorial_man(net_man))
+    } else {
+        format!("3년 예상 저축 {} 기준", format_editorial_man(basis_man))
+    };
+
+    EditorialPrivateSummary {
+        edition_ym,
+        has_personal_flow: true,
+        hero_headline: "나의 현재 순자산은",
+        hero_amount: Some(format_editorial_man(net_man)),
+        hero_accent,
+        gauge,
+        cf_kicker: "월 현금흐름 · 저축 체력",
+        cf_line1: format!("월 소득의 {sav_pct}%를"),
+        cf_line2: "저축하고 있어요",
+        cf_sub_lead,
+        cf_sub_accent,
+        cf_top_left: "내 월 실수령액",
+        cf_top_right: format_editorial_man(take_home_man),
+        split,
+        row1_title: "월 저축·투자",
+        row1_sub: if raw_savings_man > 0 {
+            format!(
+                "현재 속도면 1년간 +{} 추가",
+                format_editorial_man(accum_1y_man)
+            )
+        } else {
+            "고정비와 생활비 조정이 먼저 필요해요".to_owned()
+        },
+        row1_amount: format_editorial_man(savings_man),
+        row1_pct: format!("{sav_pct}%"),
+        row2_title: "월 소비·지출",
+        row2_sub: format!(
+            "고정이체 {} · 카드·생활비 {}",
+            format_editorial_man(fixed_man),
+            format_editorial_man(card_man)
+        ),
+        row2_amount: format_editorial_man(total_spend_man),
+        row2_pct: format!("{spend_pct}%"),
+        cmp_title: "또래 대비 저축률 비교",
+        cmp_user_label: "내 저축률",
+        cmp_user_badge: rate_badge,
+        cmp_user_rate: format!("{sav_pct}%"),
+        cmp_user_bar_w: scale_x(sav_pct, 100, 320).max(6),
+        cmp_peer_label: "전국 가구 평균 흑자율",
+        cmp_peer_rate: nat_rate_str,
+        cmp_peer_bar_w: scale_x(bench.cashflow.national_surplus_rate_permille, 1000, 320).max(8),
+        cmp_insight_prefix: "지금의 저축률을 유지하면 ",
+        cmp_insight_strong: format!(
+            "3년간 +{} 규모의 결혼·주거 종잣돈",
+            format_editorial_man(accum_3y_man)
+        ),
+        cmp_insight_suffix: "을 혼자서도 더 쌓을 수 있어요.",
+        alloc_eyebrow,
+        alloc_housing: format_editorial_man(round_ten_man((basis_man * 80) / 100)),
+        alloc_wedding: format_editorial_man(round_ten_man((basis_man * 10) / 100)),
+        alloc_reserve: format_editorial_man(round_ten_man((basis_man * 10) / 100)),
+        action_1_title: "청년·신혼 주거 정책자금 조건 확인",
+        action_1_body: "상대와 합산하기 전 내 소득·순자산 구간에서 가능한 우대 한도를 확인해 보세요.",
+        action_2_title: "결혼 준비 전용 통장 분리",
+        action_2_body: format!(
+            "월 {} 저축액 중 주거용과 예식·비상금 계좌를 미리 분리하면 목표 관리가 훨씬 쉬워져요.",
+            format_editorial_man(savings_man)
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_editorial_private_bracket(
+    percentile: u8,
+    p25_man: i64,
+    p50_man: i64,
+    mean_man: i64,
+    p75_man: i64,
+    p90_man: i64,
+    bench: &NationalBenchmarks,
+) -> EditorialPrivateSummary {
+    let edition_ym = format_edition_ym(&bench.meta.compiled_on);
+    let top_pct = 100_u8.saturating_sub(percentile).max(1);
+    let hero_accent = if percentile >= 75 {
+        format!("1인 평균({})을 크게 웃돌아요", format_eok(mean_man))
+    } else if percentile >= 50 {
+        format!("1인 중앙값({}) 이상 구간이에요", format_eok(p50_man))
+    } else {
+        "자산을 본격적으로 넓혀가는 구간이에요".to_owned()
+    };
+    let gauge = build_editorial_gauge(
+        50,
+        i64::from(percentile),
+        format!("1인 중앙 {}", format_eok(p50_man)),
+        format!("내 위치 상위 {top_pct}%"),
+    );
+
+    let disp_man = bench.cashflow.single_monthly_disposable_mean_manwon.max(1);
+    let spend_man = bench.cashflow.single_monthly_spend_mean_manwon.max(0);
+    let sav_man = disp_man.saturating_sub(spend_man);
+    let single_sav_pct = ((sav_man * 100) + disp_man / 2) / disp_man;
+    let split = build_editorial_split(single_sav_pct);
+    let nat_rate_str = format_permille_pct(bench.cashflow.national_surplus_rate_permille);
+
+    let (alloc_eyebrow, alloc_lo, alloc_hi, open_low) = if percentile >= 90 {
+        (
+            format!("1인 상위 10%({}+) 구간 기준", format_eok(p90_man)),
+            p90_man,
+            None,
+            false,
+        )
+    } else if percentile >= 75 {
+        (
+            format!(
+                "1인 {}~{} 구간 기준",
+                format_eok_num(p75_man),
+                format_eok(p90_man)
+            ),
+            p75_man,
+            Some(p90_man),
+            false,
+        )
+    } else if percentile >= 50 {
+        (
+            format!(
+                "1인 {}~{} 구간 기준",
+                format_eok_num(p50_man),
+                format_eok(p75_man)
+            ),
+            p50_man,
+            Some(p75_man),
+            false,
+        )
+    } else if percentile >= 25 {
+        (
+            format!(
+                "1인 {}~{} 구간 기준",
+                format_eok_num(p25_man),
+                format_eok(p50_man)
+            ),
+            p25_man,
+            Some(p50_man),
+            false,
+        )
+    } else {
+        (
+            format!("1인 ~{} 구간 기준", format_eok(p25_man)),
+            0,
+            Some(p25_man),
+            true,
+        )
+    };
+
+    EditorialPrivateSummary {
+        edition_ym,
+        has_personal_flow: false,
+        hero_headline: "나의 현재 순자산 위치는",
+        hero_amount: None,
+        hero_accent,
+        gauge,
+        cf_kicker: "1인 가구 현금흐름 · 저축 기준",
+        cf_line1: format!("1인 평균 저축 여력은 {single_sav_pct}%"),
+        cf_line2: "수준으로 집계돼요",
+        cf_sub_lead: "원본 소득·지출은 즉시 소거되어 ".to_owned(),
+        cf_sub_accent: "KOSIS 1인 가구 평균 기준선으로 보여 드려요".to_owned(),
+        cf_top_left: "1인 월 처분가능 평균",
+        cf_top_right: format_editorial_man(disp_man),
+        split,
+        row1_title: "1인 평균 월 저축 여력",
+        row1_sub: format!(
+            "연간 약 +{} 축적 기준",
+            format_editorial_man(sav_man.saturating_mul(12))
+        ),
+        row1_amount: format_editorial_man(sav_man),
+        row1_pct: format!("{single_sav_pct}%"),
+        row2_title: "1인 평균 월 소비지출",
+        row2_sub: format!(
+            "1인 자산 비중: 금융 {} · 실물 {}",
+            format_permille_pct(bench.single_household.financial_asset_share_permille),
+            format_permille_pct(bench.single_household.real_asset_share_permille)
+        ),
+        row2_amount: format_editorial_man(spend_man),
+        row2_pct: format!("{}%", 100 - single_sav_pct),
+        cmp_title: "국가통계 저축률 기준선",
+        cmp_user_label: "1인 평균 저축률",
+        cmp_user_badge: "KOSIS 기준",
+        cmp_user_rate: format!("{single_sav_pct}%"),
+        cmp_user_bar_w: scale_x(single_sav_pct, 100, 320).max(8),
+        cmp_peer_label: "전국 가구 평균 흑자율",
+        cmp_peer_rate: nat_rate_str,
+        cmp_peer_bar_w: scale_x(bench.cashflow.national_surplus_rate_permille, 1000, 320).max(8),
+        cmp_insight_prefix: "상대와 함께 마친 2인 합산 리포트에서는 ",
+        cmp_insight_strong: "두 사람의 실제 3개년 합산 저축률과 월 순저축 구간".to_owned(),
+        cmp_insight_suffix: "을 바로 확인할 수 있어요.",
+        alloc_eyebrow,
+        alloc_housing: format_alloc_range(alloc_lo, alloc_hi, open_low, 80),
+        alloc_wedding: format_alloc_range(alloc_lo, alloc_hi, open_low, 10),
+        alloc_reserve: format_alloc_range(alloc_lo, alloc_hi, open_low, 10),
+        action_1_title: "2인 합산 리포트에서 주택 예산 확정",
+        action_1_body: "두 사람의 합산 저축 체력과 순자산 구간을 기준으로 전세·매매 한도를 맞춰 보세요.",
+        action_2_title: "결혼 준비 전용 통장 분리",
+        action_2_body: "주거 기여분(80%), 예식·혼수(10%), 비상금(10%) 계좌를 미리 나누면 예산 초과를 막을 수 있어요.".to_owned(),
     }
 }
 

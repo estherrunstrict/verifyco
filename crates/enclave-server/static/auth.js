@@ -1616,68 +1616,71 @@
     return "-";
   }
 
-  function renderHeroSavingsBullet(container, avgBand, floorBand, hasMultiYear) {
+  function renderHeroSavingsBullet(container, avgBand, floorBand, hasMultiYear, pr) {
     if (!container) return;
     container.textContent = "";
     const avg = bandRangeMan(avgBand, 200);
-    const flr = bandRangeMan(floorBand, 200);
-    const scaleMax = Math.max(600, avg.hi + 120);
-    const W = 320;
-    const toX = (man) => Math.max(0, Math.min(W, Math.round((man / scaleMax) * W)));
+    const factOnly = document.body.dataset.factOnly === "true";
+    let peerPct = 50;
+    let userPct = 58;
+    let peerLabel = "초혼 평균 월 195만";
+    let userLabel = "나 " + formatCompactBand(avgBand, "월 ");
+    if (!factOnly && pr && typeof pr.percentile === "number") {
+      userPct = Math.max(6, Math.min(94, pr.percentile));
+      peerLabel = "1인 중앙 1.32억";
+      userLabel = "내 위치 상위 " + pr.top_percent + "%";
+    } else {
+      const scaleMax = Math.max(400, avg.hi + 80);
+      peerPct = Math.max(18, Math.min(82, Math.round((BENCH_2026.newlywedMonthlySurplusMan / scaleMax) * 100)));
+      userPct = Math.max(10, Math.min(92, Math.round((avg.mid / scaleMax) * 100)));
+    }
+    const toX = (p) => Math.round(8 + (Math.max(5, Math.min(95, p)) * 344) / 100);
+    const peerX = toX(peerPct);
+    const userX = toX(userPct);
+    const fillW = Math.max(6, userX - 8);
 
-    const avgW = Math.max(6, toX(avg.mid));
-    const rangeX1 = toX(avg.lo);
-    const rangeX2 = Math.max(rangeX1 + 4, toX(avg.hi));
-    const flrX = toX(flr.mid);
-    const natX = toX(BENCH_2026.nationalMonthlySurplusMan);
-    const nwX = toX(BENCH_2026.newlywedMonthlySurplusMan);
+    let peerLblX = Math.max(56, Math.min(304, peerX));
+    let userLblX = Math.max(56, Math.min(304, userX));
+    if (Math.abs(userLblX - peerLblX) < 114) {
+      const mid = Math.round((peerLblX + userLblX) / 2);
+      if (userX >= peerX) {
+        peerLblX = Math.max(52, mid - 58);
+        userLblX = Math.min(308, peerLblX + 116);
+        peerLblX = Math.max(52, userLblX - 116);
+      } else {
+        userLblX = Math.max(52, mid - 58);
+        peerLblX = Math.min(308, userLblX + 116);
+        userLblX = Math.max(52, peerLblX - 116);
+      }
+    }
 
     const svg = svgEl("svg", {
-      viewBox: "0 0 320 56",
-      class: "bullet-svg",
+      viewBox: "0 0 360 46",
+      class: "ed-gauge-svg",
       role: "img",
-      "aria-label": "월 순저축 제로베이스 비교 막대",
+      "aria-label": "국가통계 기준 내 위치 게이지",
     });
     svg.append(
-      svgEl("rect", { x: 0, y: 14, width: W, height: 14, rx: 7, class: "svg-dark-track" }),
-      svgEl("rect", { x: 0, y: 14, width: avgW, height: 14, rx: 7, class: "svg-dark-fill" }),
-      svgEl("rect", {
-        x: rangeX1,
-        y: 11,
-        width: rangeX2 - rangeX1,
-        height: 20,
-        rx: 4,
-        class: "svg-dark-band",
-      })
+      svgEl("rect", { x: 8, y: 10, width: 344, height: 6, rx: 3, class: "ed-gauge-track" }),
+      svgEl("rect", { x: 8, y: 10, width: fillW, height: 6, rx: 3, class: "ed-gauge-fill" }),
+      svgEl("rect", { x: peerX, y: 5, width: 2, height: 16, rx: 1, class: "ed-gauge-tick" }),
+      svgEl("circle", { cx: userX, cy: 13, r: 7, class: "ed-gauge-dot" })
     );
-    if (hasMultiYear && flr.mid > 0) {
-      svg.append(
-        svgEl("circle", { cx: flrX, cy: 21, r: 4.5, class: "svg-floor-pin" })
-      );
-    }
-    svg.append(
-      svgEl("line", { x1: natX, y1: 6, x2: natX, y2: 34, class: "svg-dark-tick" }),
-      svgEl("line", { x1: nwX, y1: 6, x2: nwX, y2: 34, class: "svg-dark-tick-alt" })
-    );
-    const tZero = svgEl("text", { x: 0, y: 48, class: "svg-dark-lbl" });
-    tZero.textContent = "0";
-    const tNat = svgEl("text", {
-      x: Math.max(40, Math.min(W - 85, natX)),
-      y: 48,
+    const tPeer = svgEl("text", {
+      x: peerLblX,
+      y: 38,
       "text-anchor": "middle",
-      class: "svg-dark-lbl",
+      class: "ed-gauge-peer-lbl",
     });
-    tNat.textContent = "┆전국 140만";
-    const tNw = svgEl("text", {
-      x: Math.min(W - 36, Math.max(natX + 64, nwX)),
-      y: 48,
+    tPeer.textContent = peerLabel;
+    const tUser = svgEl("text", {
+      x: userLblX,
+      y: 38,
       "text-anchor": "middle",
-      class: "svg-dark-lbl-accent",
+      class: "ed-gauge-user-lbl",
     });
-    tNw.textContent = "┆초혼 195만";
-    const tMax = svgEl("text", { x: W, y: 48, "text-anchor": "end", class: "svg-dark-lbl" });
-    tMax.textContent = formatManCompact(scaleMax);
-    svg.append(tZero, tNat, tNw, tMax);
+    tUser.textContent = userLabel;
+    svg.append(tPeer, tUser);
     container.append(svg);
   }
 
@@ -1835,70 +1838,57 @@
 
   function renderFlowSplit(flowContainer, badgeEl, rateIdx) {
     const info = RATE_BAND_LABELS[rateIdx] || RATE_BAND_LABELS[3];
-    const savPct = Math.max(0, Math.min(72, info.mid));
+    const savPct = Math.max(0, Math.min(78, info.mid));
     const spendPct = 100 - savPct;
 
     if (badgeEl) {
-      if (rateIdx >= 4) {
-        badgeEl.className = "chip chip-green";
-        badgeEl.textContent = "▲ 평균(27.3%) 상회";
+      badgeEl.className = "ed-tint-badge";
+      if (rateIdx >= 5) {
+        badgeEl.textContent = "상위 고저축";
+      } else if (rateIdx >= 4) {
+        badgeEl.textContent = "평균 상회";
       } else if (rateIdx === 3) {
-        badgeEl.className = "chip chip-indigo";
-        badgeEl.textContent = "전국 평균권 (27.3%)";
+        badgeEl.textContent = "전국 평균권";
       } else {
-        badgeEl.className = "chip chip-gray";
-        badgeEl.textContent = "소비 비중 높음";
+        badgeEl.textContent = "형성 구간";
       }
     }
 
     if (!flowContainer) return;
     flowContainer.textContent = "";
-    const W = 320;
-    const spendW = Math.round((W * spendPct) / 100);
-    const savW = Math.max(0, W - spendW);
-    const avgBenchmarkX = Math.round(W * (1 - BENCH_2026.nationalSurplusRatePct / 100));
-
     const svg = svgEl("svg", {
-      viewBox: "0 0 320 46",
-      class: "flow-split-svg",
+      viewBox: "0 0 360 12",
+      class: "ed-split-svg",
       role: "img",
-      "aria-label": "세후 실수령 100% 중 소비와 순저축 비율",
+      "aria-label": "세후 실수령 중 저축과 소비 비중",
     });
-    svg.append(
-      svgEl("rect", { x: 0, y: 14, width: W, height: 14, rx: 7, class: "svg-track-bg" })
-    );
-    if (spendW > 0) {
+    if (savPct >= 98) {
+      svg.append(svgEl("rect", { x: 0, y: 0, width: 360, height: 12, rx: 5, class: "ed-split-blue" }));
+    } else if (savPct <= 2) {
+      svg.append(svgEl("rect", { x: 0, y: 0, width: 360, height: 12, rx: 5, class: "ed-split-gray" }));
+    } else {
+      const savW = Math.max(16, Math.min(341, Math.round((357 * savPct) / 100)));
+      const spendX = savW + 3;
+      const spendW = 360 - spendX;
       svg.append(
-        svgEl("rect", { x: 0, y: 14, width: spendW, height: 14, rx: 7, class: "svg-spend-fill" })
+        svgEl("rect", { x: 0, y: 0, width: savW, height: 12, rx: 5, class: "ed-split-blue" }),
+        svgEl("rect", { x: spendX, y: 0, width: spendW, height: 12, rx: 5, class: "ed-split-gray" })
       );
     }
-    if (savW > 0) {
-      svg.append(
-        svgEl("rect", { x: spendW, y: 14, width: savW, height: 14, rx: 7, class: "svg-sav-fill" })
-      );
-    }
-    svg.append(
-      svgEl("line", {
-        x1: avgBenchmarkX,
-        y1: 9,
-        x2: avgBenchmarkX,
-        y2: 32,
-        class: "svg-bench-line",
-      })
-    );
-    const tSpend = svgEl("text", { x: 2, y: 10, class: "svg-lbl-muted" });
-    tSpend.textContent = "실측 소비·이체";
-    const tSav = svgEl("text", { x: 318, y: 10, "text-anchor": "end", class: "svg-lbl-sav" });
-    tSav.textContent = "순저축 (" + info.short + ")";
-    const tBench = svgEl("text", {
-      x: avgBenchmarkX,
-      y: 43,
-      "text-anchor": "middle",
-      class: "svg-lbl-bench",
-    });
-    tBench.textContent = "▲ 전국 평균 저축률 27.3%";
-    svg.append(tSpend, tSav, tBench);
     flowContainer.append(svg);
+
+    const userBarWrap = one("[data-ed-enc-user-bar]");
+    if (userBarWrap) {
+      userBarWrap.textContent = "";
+      const barW = Math.max(8, Math.min(320, Math.round((320 * savPct) / 100)));
+      const bSvg = svgEl("svg", { viewBox: "0 0 320 8", class: "ed-bar8-svg", "aria-hidden": "true" });
+      bSvg.append(
+        svgEl("rect", { x: 0, y: 0, width: 320, height: 8, rx: 4, class: "ed-gauge-track" }),
+        svgEl("rect", { x: 0, y: 0, width: barW, height: 8, rx: 4, class: "ed-gauge-fill" })
+      );
+      userBarWrap.append(bSvg);
+    }
+    return { savPct, spendPct };
   }
 
   function renderHorizontalComparisonBars(container, items, maxMan) {
@@ -2134,6 +2124,8 @@
 
     const rateEl = one("[data-pf-rate]");
     if (rateEl) rateEl.textContent = rateLabel;
+    const rateJosaEl = one("[data-ed-enc-rate-josa]");
+    if (rateJosaEl) rateJosaEl.textContent = rateLabel.endsWith("%") ? "를" : "을";
 
     const weakEl = one("[data-pf-weak]");
     if (weakEl) weakEl.textContent = weakSavLabel;
@@ -2167,10 +2159,74 @@
       one("[data-pf-hero-bullet]"),
       pf.average_savings,
       pf.weak_year_savings,
-      yearsUsed >= 2
+      yearsUsed >= 2,
+      preview.private_result
     );
     renderNationalBullets(one("[data-pf-national-bullets]"), pf);
-    renderFlowSplit(one("[data-pf-flow-split]"), one("[data-pf-rate-badge]"), rIdx);
+    const splitPct = renderFlowSplit(one("[data-pf-flow-split]"), one("[data-pf-rate-badge]"), rIdx) || { savPct: 35, spendPct: 65 };
+
+    const accumHero = one("[data-pf-accum-hero]");
+    if (accumHero) accumHero.textContent = formatPersonalBand(pf.accum_3y, "+");
+    const takeHomeTop = one("[data-ed-enc-takehome]");
+    if (takeHomeTop) takeHomeTop.textContent = formatPersonalBand(pf.average_take_home, "월 ");
+    const savAmtEl = one("[data-ed-enc-sav-amt]");
+    if (savAmtEl) savAmtEl.textContent = avgSavLabel;
+    const savPctEl = one("[data-ed-enc-sav-pct]");
+    if (savPctEl) savPctEl.textContent = rateLabel;
+    const savNoteEl = one("[data-ed-enc-sav-note]");
+    if (savNoteEl) savNoteEl.textContent = "현재 속도면 1년간 " + formatCompactBand(pf.accum_1y, "+") + " 추가";
+    const spendAmtEl = one("[data-ed-enc-spend-amt]");
+    if (spendAmtEl) spendAmtEl.textContent = formatPersonalBand(pf.average_spending, "월 ");
+    const spendPctEl = one("[data-ed-enc-spend-pct]");
+    if (spendPctEl) spendPctEl.textContent = "약 " + splitPct.spendPct + "%";
+    const cmpRateEl = one("[data-ed-enc-cmp-rate]");
+    if (cmpRateEl) cmpRateEl.textContent = rateLabel;
+
+    const rateLeadEl = one("[data-ed-enc-rate-lead]");
+    const rateAccEl = one("[data-ed-enc-rate-accent]");
+    const diffPct = Math.round(splitPct.savPct - BENCH_2026.nationalSurplusRatePct);
+    if (rateLeadEl && rateAccEl) {
+      if (diffPct >= 3) {
+        rateLeadEl.textContent = "전국 가구 평균(27.3%)보다 ";
+        rateAccEl.textContent = "약 " + diffPct + "%p 더 높아요";
+      } else if (diffPct >= -3) {
+        rateLeadEl.textContent = "전국 가구 평균(27.3%)과 ";
+        rateAccEl.textContent = "비슷한 균형 구간이에요";
+      } else {
+        rateLeadEl.textContent = "전국 가구 평균(27.3%) 대비 ";
+        rateAccEl.textContent = "지출 비중을 함께 점검해 보세요";
+      }
+    }
+
+    const insightEl = one("[data-ed-enc-insight]");
+    if (insightEl) {
+      insightEl.textContent =
+        "지금의 실측 저축 속도를 유지하면 3년간 " +
+        formatPersonalBand(pf.accum_3y, "+") +
+        " 규모의 결혼·주거 자금을 추가로 쌓을 수 있어요.";
+    }
+
+    const a3Range = bandRangeMan(pf.accum_3y, 3000);
+    const scaleBandPct = (pct) => {
+      const lo = Math.round((a3Range.lo * pct) / 1000) * 10;
+      const hi = Math.round((a3Range.hi * pct) / 1000) * 10;
+      if (lo <= 0 && hi > 0) return "~" + formatManCompact(hi) + " 원";
+      if (lo === hi) return formatManCompact(hi) + " 원";
+      return formatManCompact(lo) + "~" + formatManCompact(hi) + " 원";
+    };
+    const allocBasisEl = one("[data-ed-enc-alloc-basis]");
+    if (allocBasisEl) allocBasisEl.textContent = "3년 예상 축적 자금(" + formatCompactBand(pf.accum_3y, "+") + ") 기준";
+    const al80 = one("[data-ed-enc-alloc-80]");
+    const al10a = one("[data-ed-enc-alloc-10a]");
+    const al10b = one("[data-ed-enc-alloc-10b]");
+    if (al80) al80.textContent = scaleBandPct(80);
+    if (al10a) al10a.textContent = scaleBandPct(10);
+    if (al10b) al10b.textContent = scaleBandPct(10);
+    const act2 = one("[data-ed-enc-action2]");
+    if (act2) {
+      act2.textContent =
+        avgSavLabel + " 실측 저축 흐름에서 주거용과 예식·비상금 계좌를 나누면 예산 초과를 막을 수 있어요.";
+    }
 
     const a1El = one("[data-pf-accum-1y]");
     const a3El = one("[data-pf-accum-3y]");
@@ -2284,6 +2340,8 @@
       meter.value = pr.percentile;
       meter.textContent = String(pr.percentile);
     }
+    const meterLbl = one("[data-preview-meter-label]");
+    if (meterLbl) meterLbl.textContent = "상위 " + pr.top_percent + "%";
     const pub = one("[data-preview-published]");
     if (pub) pub.hidden = pr.method !== "published_scaled";
     renderSourceBox(one("[data-preview-source]"), pr.source, pr.citation);

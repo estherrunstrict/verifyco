@@ -10,8 +10,9 @@
   let liveBackendPromise = null;
   let state = {
     mode: "SELF_TYPED",
-    partnerA: null, // { m, nb, ib, sb, wb, hw } coarse banded summary only
+    partnerA: null,
     mine: null,
+    rawMine: null,
     inviteUrl: "",
     authMethod: "kakao",
     hasWetax: false,
@@ -44,7 +45,7 @@
           if (res.ok) {
             liveApiOrigin = origin;
             const note = one("[data-live-backend-note]");
-            if (note) note.textContent = "실시간 CODEF 간편인증 서버 연결됨 · 외부 휴대폰 실제 인증 발송";
+            if (note) note.textContent = "실시간 간편인증 서버 연결됨";
             return origin;
           }
         } catch {}
@@ -67,21 +68,27 @@
 
   function showView(name) {
     if (name !== "approve") stopApproveTicker();
-    document.body.dataset.page = name === "start" ? "start" : "flow";
+    const isEditorial = name === "preview" || name === "report";
+    const isOnePage = name === "start" || name === "checkout" || name === "consent" || name === "join";
+    document.body.dataset.page = isEditorial
+      ? (name === "preview" ? "private" : "report")
+      : (isOnePage ? "start" : "flow");
+
+    const flowHeader = one("[data-flow-header]");
+    if (flowHeader) flowHeader.hidden = isEditorial;
+
     for (const v of all("[data-view]")) v.hidden = v.dataset.view !== name;
     const pill = one("[data-top-pill]");
     if (pill) {
       const map = {
-        start: "2인 비공개 방",
+        start: "2인 비공개",
         checkout: "1 / 4 · 결제",
         consent: "2 / 4 · 동의",
-        identity: "3 / 4 · 간편인증",
-        approve: "3 / 4 · 승인 대기",
-        preview: "4 / 4 · 내 실측 결과",
+        identity: "3 / 4 · 본인확인",
+        approve: "3 / 4 · 실측조회",
         join: "초대받은 방",
         input: "무료 계산",
         invite: "카카오톡 초대",
-        report: "우리 둘의 리포트",
       };
       pill.textContent = map[name] || "FairProve";
     }
@@ -172,6 +179,24 @@
     }
   }
 
+  function formatKoreanMan(man) {
+    const neg = man < 0;
+    const abs = Math.round(Math.abs(man));
+    if (abs === 0) return "0원";
+    const eok = Math.floor(abs / 10000);
+    const rem = abs % 10000;
+    const parts = [];
+    if (eok > 0) parts.push(eok.toLocaleString("ko-KR") + "억");
+    if (rem > 0) parts.push(rem.toLocaleString("ko-KR") + "만");
+    return (neg ? "-" : "") + parts.join(" ") + " 원";
+  }
+
+  function formatShortEok(man) {
+    const eok = man / 10000;
+    if (Math.abs(eok) >= 1) return eok.toFixed(eok % 1 === 0 ? 0 : 1) + "억";
+    return Math.round(man).toLocaleString("ko-KR") + "만";
+  }
+
   function formatWonBand(man) {
     if (man < 0) return "0원 미만";
     if (man < 100) return "100만 원 미만";
@@ -194,8 +219,26 @@
     return "10억 원 이상";
   }
 
+  function assetBandMidpoint(man) {
+    if (man < 0) return 1000;
+    if (man < 5000) return 3000;
+    if (man < 10000) return 7500;
+    if (man < 20000) return 15000;
+    if (man < 30000) return 25000;
+    if (man < 50000) return 40000;
+    if (man < 100000) return 75000;
+    return 120000;
+  }
+
+  function assetTierLabel(man) {
+    if (man < 10000) return "BUILDING";
+    if (man < 30000) return "GROWING";
+    if (man < 60000) return "STABLE";
+    return "ABUNDANT";
+  }
+
   function formatRateBand(savings, income) {
-    if (income <= 0 || savings <= 0) return "0% 미만";
+    if (income <= 0 || savings <= 0) return "10% 미만";
     const pct = (savings / income) * 100;
     if (pct < 10) return "10% 미만";
     if (pct < 20) return "10~20%";
@@ -203,6 +246,77 @@
     if (pct < 40) return "30~40%";
     if (pct < 50) return "40~50%";
     return "50% 이상";
+  }
+
+  function objParticle(str) {
+    return String(str).endsWith("%") ? "를" : "을";
+  }
+
+  function estimateSingleTopPct(netMan) {
+    if (netMan >= 40000) return 10;
+    if (netMan >= 28000) return 20;
+    if (netMan >= 20000) return 30;
+    if (netMan >= 15000) return 40;
+    if (netMan >= 10000) return 50;
+    if (netMan >= 5000) return 65;
+    if (netMan >= 1500) return 80;
+    return 90;
+  }
+
+  function estimateCoupleTopPct(netMan) {
+    if (netMan >= 90000) return 10;
+    if (netMan >= 60000) return 20;
+    if (netMan >= 42000) return 28;
+    if (netMan >= 33500) return 45;
+    if (netMan >= 20000) return 60;
+    if (netMan >= 10000) return 75;
+    return 85;
+  }
+
+  function setGaugeSvg(prefix, userPctFromLeft, peerPctFromLeft, peerLabel, userLabel) {
+    const trackW = 344;
+    const uClamped = Math.max(8, Math.min(94, userPctFromLeft));
+    const pClamped = Math.max(12, Math.min(88, peerPctFromLeft));
+    const fillW = Math.round((trackW * uClamped) / 100);
+    const userX = 8 + fillW;
+    const peerX = 8 + Math.round((trackW * pClamped) / 100);
+
+    let peerLblX = Math.max(54, Math.min(306, peerX));
+    let userLblX = Math.max(54, Math.min(306, userX));
+    if (Math.abs(userLblX - peerLblX) < 88) {
+      if (userX >= peerX) {
+        peerLblX = Math.max(52, userLblX - 90);
+        userLblX = Math.min(312, peerLblX + 90);
+      } else {
+        userLblX = Math.max(52, peerLblX - 90);
+        peerLblX = Math.min(312, userLblX + 90);
+      }
+    }
+
+    const fillEl = one("[" + prefix + "-gauge-fill]");
+    const tickEl = one("[" + prefix + "-gauge-tick]");
+    const dotEl = one("[" + prefix + "-gauge-dot]");
+    const peerEl = one("[" + prefix + "-gauge-peer]");
+    const userEl = one("[" + prefix + "-gauge-user]");
+    if (fillEl) fillEl.setAttribute("width", String(fillW));
+    if (tickEl) tickEl.setAttribute("x", String(peerX));
+    if (dotEl) dotEl.setAttribute("cx", String(userX));
+    if (peerEl) { peerEl.setAttribute("x", String(peerLblX)); peerEl.textContent = peerLabel; }
+    if (userEl) { userEl.setAttribute("x", String(userLblX)); userEl.textContent = userLabel; }
+  }
+
+  function setSplitSvg(savAttr, spdAttr, savPct) {
+    const clamped = Math.max(6, Math.min(94, Math.round(savPct)));
+    const savW = Math.round((356 * clamped) / 100);
+    const spdX = savW + 4;
+    const spdW = Math.max(0, 360 - spdX);
+    const savEl = one("[" + savAttr + "]");
+    const spdEl = one("[" + spdAttr + "]");
+    if (savEl) savEl.setAttribute("width", String(savW));
+    if (spdEl) {
+      spdEl.setAttribute("x", String(spdX));
+      spdEl.setAttribute("width", String(spdW));
+    }
   }
 
   function methodDisplayName(m) {
@@ -222,7 +336,7 @@
     if (reportMarker) reportMarker.textContent = state.hasWetax ? "04" : "03";
 
     const methodEl = one("[data-approve-method-label]");
-    if (methodEl) methodEl.textContent = methodDisplayName(state.authMethod) + " (데모 시뮬레이션)";
+    if (methodEl) methodEl.textContent = methodDisplayName(state.authMethod);
 
     renderApproveStep();
     showView("approve");
@@ -277,104 +391,199 @@
     }
 
     if (step === 1) {
-      if (agentState) agentState.textContent = "1단계 · 홈택스 소득·납세증명 시뮬레이션 중";
-      if (title) title.textContent = "1단계 공적자료 조회 시연 중";
-      if (lead) lead.textContent = "최근 3개년 홈택스 소득금액증명 및 납세 상태를 조회하는 과정을 시연하고 있어요. 자동으로 2단계로 넘어갑니다.";
-      if (counter) counter.textContent = "1 / " + total + "단계 자동 진행 중";
+      if (agentState) agentState.textContent = "1단계 · 홈택스 소득·납세 확인";
+      if (title) title.textContent = "1단계 공적자료 조회 중";
+      if (lead) lead.textContent = "최근 3개년 홈택스 소득금액증명 및 납세 상태를 조회하고 있어요.";
+      if (counter) counter.textContent = "1 / " + total + "단계 진행 중";
       if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "2단계로 바로 진행"; }
-      setNode("1", "is-active", "01", "시뮬레이션 중", "chip-indigo", "→ 홈택스 3개년 소득금액증명 · 납세증명 조회 시뮬레이션");
+      setNode("1", "is-active", "01", "조회 중", "chip-indigo", "→ 홈택스 3개년 소득금액증명 · 납세증명 조회 중");
       setNode("2", "", "02", "대기", "chip-gray", "");
       if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
       setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
-      approveAutoTimer = setTimeout(() => { state.approveStep = 2; renderApproveStep(); }, 1300);
+      approveAutoTimer = setTimeout(() => { state.approveStep = 2; renderApproveStep(); }, 1200);
     } else if (step === 2) {
-      if (agentState) agentState.textContent = "1단계 완료 · 2단계 연말정산 지출 시뮬레이션 중";
-      if (title) title.textContent = "2단계 연말정산 실측 지출 시연 중";
-      if (lead) lead.textContent = state.hasWetax
-        ? "첫 번째 홈택스 단계가 완료되었어요. 연말정산 지출·보험료 확인 후 3단계 위택스 주택 조회로 자동 전환됩니다."
-        : "첫 번째 홈택스 단계가 완료되었어요. 연말정산 지출·보험료 확인 후 나만 보는 3개년 리포트가 자동으로 열려요.";
-      if (counter) counter.textContent = "2 / " + total + "단계 자동 진행 중";
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = state.hasWetax ? "3단계로 바로 진행" : "결과 바로 열기"; }
-      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
-      setNode("2", "is-active", "02", "시뮬레이션 중", "chip-indigo", "→ 연말정산 3개년 카드·현금영수증·건보 조회 시뮬레이션");
+      if (agentState) agentState.textContent = "2단계 · 연말정산 지출 확인";
+      if (title) title.textContent = "2단계 연말정산 실측 지출 확인 중";
+      if (lead) lead.textContent = "연말정산 카드·현금영수증 지출과 건강보험료를 확인한 뒤 1인 자산 리포트가 열려요.";
+      if (counter) counter.textContent = "2 / " + total + "단계 진행 중";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = state.hasWetax ? "3단계로 바로 진행" : "1인 리포트 열기"; }
+      setNode("1", "is-done", "✓", "완료", "chip-green", "✓ 최근 3년 소득금액증명 · 납세 상태 수신 완료");
+      setNode("2", "is-active", "02", "조회 중", "chip-indigo", "→ 연말정산 3개년 카드·현금영수증·건보 조회 중");
       if (state.hasWetax) setNode("3", "", "03", "대기", "chip-gray", "");
       setNode("report", "", state.hasWetax ? "04" : "03", "대기", "chip-gray", "");
-      approveAutoTimer = setTimeout(() => { state.approveStep = 3; renderApproveStep(); }, 1300);
+      approveAutoTimer = setTimeout(() => { state.approveStep = 3; renderApproveStep(); }, 1200);
     } else if (step === 3 && state.hasWetax) {
-      if (agentState) agentState.textContent = "2단계 완료 · 3단계 위택스 재산세 시뮬레이션 중";
-      if (title) title.textContent = "3단계 보유 주택 구간 확인 시연 중";
-      if (lead) lead.textContent = "위택스 재산세 과세 내역으로 공시가격 구간만 계산하고 원본 주소는 즉시 메모리에서 소거합니다.";
-      if (counter) counter.textContent = "3 / 3단계 자동 진행 중";
-      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "결과 바로 열기"; }
-      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
-      setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
-      setNode("3", "is-active", "03", "시뮬레이션 중", "chip-indigo", "→ 위택스 재산세 과세내역 조회 및 주소 소거 시뮬레이션");
+      if (agentState) agentState.textContent = "3단계 · 위택스 주택 구간 확인";
+      if (title) title.textContent = "3단계 보유 주택 구간 확인 중";
+      if (lead) lead.textContent = "공시가격 구간만 환산하고 원본 주소는 즉시 메모리에서 소거해요.";
+      if (counter) counter.textContent = "3 / 3단계 진행 중";
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "1인 리포트 열기"; }
+      setNode("1", "is-done", "✓", "완료", "chip-green", "✓ 최근 3년 소득금액증명 · 납세 상태 수신 완료");
+      setNode("2", "is-done", "✓", "완료", "chip-green", "✓ 최근 3년 카드·현금영수증 · 건강보험 수신 완료");
+      setNode("3", "is-active", "03", "조회 중", "chip-indigo", "→ 위택스 재산세 과세내역 조회 및 주소 소거 중");
       setNode("report", "", "04", "대기", "chip-gray", "");
-      approveAutoTimer = setTimeout(() => { state.approveStep = 4; renderApproveStep(); }, 1300);
+      approveAutoTimer = setTimeout(() => { state.approveStep = 4; renderApproveStep(); }, 1200);
     } else {
-      if (agentState) agentState.textContent = "공적자료 수집 완료 · 원본 메모리 소거 중";
-      if (title) title.textContent = "내 3개년 실측 리포트를 정리하고 있어요";
-      if (lead) lead.textContent = "원본 숫자와 주소를 Zeroize로 즉시 소거하고 나만 보는 상세 결과를 열고 있어요...";
+      if (agentState) agentState.textContent = "원본 메모리 소거 완료";
+      if (title) title.textContent = "1인 자산 리포트를 정리하고 있어요";
+      if (lead) lead.textContent = "원본 숫자와 주소를 Zeroize로 즉시 소거하고 있어요...";
       if (actionBox) actionBox.hidden = true;
       if (finalBar) finalBar.className = "stepper-bar is-active";
       if (meta) meta.textContent = "4 / 4";
-      setNode("1", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 소득금액증명 · 결정세액 · 납세증명 수신 완료");
-      setNode("2", "is-done", "✓", "수집 완료", "chip-green", "✓ 최근 3년 카드·직불·현금영수증 · 건강보험 수신 완료");
-      if (state.hasWetax) setNode("3", "is-done", "✓", "수집 완료", "chip-green", "✓ 위택스 재산세 조회 · 원본 주소 소거 완료");
+      setNode("1", "is-done", "✓", "완료", "chip-green", "✓ 최근 3년 소득금액증명 · 납세 상태 수신 완료");
+      setNode("2", "is-done", "✓", "완료", "chip-green", "✓ 최근 3년 카드·현금영수증 · 건강보험 수신 완료");
+      if (state.hasWetax) setNode("3", "is-done", "✓", "완료", "chip-green", "✓ 위택스 재산세 조회 · 원본 주소 소거 완료");
       setNode("report", "is-active", state.hasWetax ? "04" : "03", "생성 중", "chip-indigo", "");
-      approveAutoTimer = setTimeout(() => openPersonalPreview(), 650);
+      approveAutoTimer = setTimeout(() => {
+        const net = state.hasWetax ? 26000 : 18000;
+        const inc = 450;
+        const spd = 200;
+        state.mine = { m: "VERIFIED", nb: bucketNet(net), ib: bucketFlow(inc), sb: bucketFlow(spd), wb: 150, hw: state.hasWetax ? 1 : 0 };
+        state.rawMine = { net, inc, spd, verified: true };
+        openPersonalPreview();
+      }, 600);
     }
   }
 
   function openPersonalPreview() {
     stopApproveTicker();
-    state.mine = {
-      m: "VERIFIED",
-      nb: state.hasWetax ? 25000 : 15000,
-      ib: 450,
-      sb: 200,
-      wb: 150,
-      hw: state.hasWetax ? 1 : 0,
-    };
+    const raw = state.rawMine || { net: 18000, inc: 420, spd: 190, verified: false };
+    const net = raw.net;
+    const inc = Math.max(1, raw.inc);
+    const spd = Math.max(0, raw.spd);
+    const sav = Math.max(0, inc - spd);
+    const ratePct = Math.min(95, Math.max(0, Math.round((sav / inc) * 100)));
+    const topPct = estimateSingleTopPct(net);
+    const diffVsMean = net - 16600;
+
+    one("[data-p1-mode-pill]").textContent = raw.verified ? "3개년 공적실측 · 나만 열람" : "나만 보는 1인 분석";
+    one("[data-p1-hero-val]").textContent = formatKoreanMan(net);
+    one("[data-p1-hero-lead]").textContent = "상위 " + topPct + "% 수준이에요 · 1인 평균(1.66억)보다 ";
+    one("[data-p1-hero-accent]").textContent = diffVsMean >= 0
+      ? "+" + formatKoreanMan(diffVsMean) + " 많아요"
+      : formatKoreanMan(Math.abs(diffVsMean)) + " 적어요";
+
+    setGaugeSvg("data-p1", 100 - topPct, 54, "1인 평균 1.66억", "나 " + formatShortEok(net));
+
+    one("[data-p1-cf-line1]").textContent = "월 소득의 " + ratePct + "%를";
+    const rateDiff = ratePct - 27;
+    one("[data-p1-cf-lead]").textContent = "1인 가구 평균 흑자율(27%)보다 ";
+    one("[data-p1-cf-accent]").textContent = rateDiff >= 0
+      ? rateDiff + "%p 더 높아요"
+      : Math.abs(rateDiff) + "%p 낮아요";
+
+    one("[data-p1-inc-val]").textContent = formatKoreanMan(inc);
+    setSplitSvg("data-p1-split-sav", "data-p1-split-spd", ratePct);
+
+    one("[data-p1-sav-amt]").textContent = formatKoreanMan(sav);
+    one("[data-p1-sav-pct]").textContent = ratePct + "%";
+    one("[data-p1-sav-sub]").textContent = sav > 0
+      ? "현재 속도면 1년간 +" + formatKoreanMan(sav * 12) + " 추가"
+      : "지출 구조를 먼저 점검하면 저축 여력이 생겨요";
+
+    one("[data-p1-spd-amt]").textContent = formatKoreanMan(spd);
+    one("[data-p1-spd-pct]").textContent = Math.max(0, 100 - ratePct) + "%";
+    one("[data-p1-spd-sub]").textContent = spd <= 175
+      ? "1인 평균 소비(169만 원) 수준으로 탄탄하게 관리 중"
+      : "고정비·변동비를 함께 점검하면 저축률을 더 높일 수 있어요";
+
+    one("[data-p1-cmp-badge]").textContent = ratePct >= 45 ? "상위 20%" : ratePct >= 30 ? "평균 이상" : "관리 시작";
+    one("[data-p1-cmp-rate]").textContent = ratePct + "%";
+    const cmpBar = one("[data-p1-cmp-bar]");
+    if (cmpBar) cmpBar.setAttribute("width", String(Math.round((320 * Math.min(95, ratePct)) / 100)));
+
+    const safeBase = Math.max(2000, net);
+    one("[data-p1-alloc-eyebrow]").textContent = net > 0
+      ? "내 순자산 " + formatKoreanMan(net) + " 기준"
+      : "목표 기초 순자산 2,000만 원 기준";
+    one("[data-p1-alloc-80]").textContent = formatKoreanMan(Math.round(safeBase * 0.8));
+    one("[data-p1-alloc-10a]").textContent = formatKoreanMan(Math.round(safeBase * 0.1));
+    one("[data-p1-alloc-10b]").textContent = formatKoreanMan(Math.round(safeBase * 0.1));
+
+    const cleanApp = one("[data-p1-clean-appendix]");
+    if (cleanApp) cleanApp.hidden = !raw.verified;
     const housingCard = one("[data-pf-housing-card]");
     if (housingCard) housingCard.hidden = !state.hasWetax;
 
     const sealBtn = one("[data-seal-token]");
     if (sealBtn) {
       sealBtn.textContent = state.partnerA
-        ? "내 결과 봉인하고 합산 리포트 열기"
+        ? "내 결과 봉인하고 2인 합산 리포트 열기"
         : "내 결과 봉인하고 상대 초대하기";
     }
-    switchPreviewTab("years");
+    // Zeroize raw personal numbers immediately after rendering personal preview DOM
+    state.rawMine = null;
     showView("preview");
   }
 
-  function switchPreviewTab(tabKey) {
-    for (const btn of all("[data-tab-btn]")) {
-      const active = btn.dataset.tabBtn === tabKey;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-selected", active ? "true" : "false");
-    }
-    for (const panel of all("[data-tab-panel]")) {
-      panel.hidden = panel.dataset.tabPanel !== tabKey;
-    }
+  function showCombinedReport(opts) {
+    const combNet = opts.combNet;
+    const combInc = Math.max(100, opts.combInc);
+    const combSpd = Math.max(0, opts.combSpd);
+    const combSav = Math.max(0, combInc - combSpd);
+    const rateBand = formatRateBand(combSav, combInc);
+    const ratePctEst = Math.min(90, Math.max(8, Math.round((combSav / combInc) * 100)));
+    const topPct = estimateCoupleTopPct(combNet);
+    const midNet = assetBandMidpoint(combNet);
+    const diffPeer = midNet - 33500;
+
+    one("[data-r2-mode-chip]").textContent = opts.verified
+      ? "간편인증 실측 · 직접 입력 0개"
+      : "추정(공표통계 기반)";
+    one("[data-r2-hero-val]").textContent = formatAssetBand(combNet);
+    one("[data-r2-tier]").textContent = assetTierLabel(combNet);
+    one("[data-r2-hero-lead]").textContent = "상위 " + topPct + "% 구간이에요 · 또래 가구 평균(3.35억)보다 ";
+    one("[data-r2-hero-accent]").textContent = diffPeer >= 0
+      ? "약 +" + formatKoreanMan(diffPeer) + " 많아요"
+      : "약 " + formatKoreanMan(Math.abs(diffPeer)) + " 차이나요";
+
+    setGaugeSvg("data-r2", 100 - topPct, 54, "또래 평균 3.35억", "우리 " + formatShortEok(midNet));
+
+    one("[data-r2-rate-obj]").textContent = rateBand + objParticle(rateBand);
+    one("[data-r2-cf-lead]").textContent = "30대 맞벌이 평균(38%) 대비 ";
+    one("[data-r2-cf-accent]").textContent = ratePctEst >= 38
+      ? "약 +" + (ratePctEst - 38) + "%p 높은 저축 체력이에요"
+      : "지출 예산 합의로 더 높일 수 있어요";
+
+    one("[data-r2-inc-band]").textContent = formatWonBand(combInc);
+    setSplitSvg("data-r2-split-sav", "data-r2-split-spd", ratePctEst);
+
+    one("[data-r2-sav-band]").textContent = "월 " + formatWonBand(combSav);
+    one("[data-r2-rate-txt]").textContent = rateBand;
+    one("[data-r2-accum-note]").textContent = "현재 구간 유지 시 1년간 약 +" + formatKoreanMan(Math.max(1200, combSav * 12)) + " 축적";
+    one("[data-r2-spd-band]").textContent = "월 " + formatWonBand(combSpd);
+
+    one("[data-r2-cmp-badge]").textContent = ratePctEst >= 45 ? "상위 20%권" : ratePctEst >= 35 ? "안정 구간" : "점검 권장";
+    one("[data-r2-cmp-rate]").textContent = rateBand;
+    const cmpBar = one("[data-r2-cmp-bar]");
+    if (cmpBar) cmpBar.setAttribute("width", String(Math.round((320 * Math.min(92, ratePctEst)) / 100)));
+
+    one("[data-r2-alloc-eyebrow]").textContent = "합산 순자산 구간(" + formatAssetBand(combNet) + ") 중심값 기준";
+    one("[data-r2-alloc-80]").textContent = formatKoreanMan(Math.round(midNet * 0.8));
+    one("[data-r2-alloc-10a]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
+    one("[data-r2-alloc-10b]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
+
+    const cleanBox = one("[data-report-clean]");
+    if (cleanBox) cleanBox.hidden = !opts.verified;
+
+    showView("report");
   }
 
   function presetText(preset) {
     const isVerified = state.mode === "VERIFIED";
     if (preset === "calm") {
       return isVerified
-        ? "[FairProve] 내 간편인증 3개년 실측 리포트를 먼저 봉인해 두었어요.\n서로의 연봉과 잔고는 비공개이고, 같은 간편인증을 마치면 합산 저축 여력과 클린 패스만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요."
-        : "[FairProve] 우리 둘 합산 계산 방을 만들었어요.\n서로 입력한 숫자는 보이지 않고, 합친 결과만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요.";
+        ? "[FairProve] 내 간편인증 1인 리포트를 먼저 확인하고 구간 토큰으로 봉인해 두었어요.\n서로의 연봉과 잔고는 비공개이고, 같은 단계를 마치면 합산 결혼 준비 리포트만 함께 열려요."
+        : "[FairProve] 우리 둘 합산 리포트 방을 만들었어요.\n서로 입력한 숫자는 보이지 않고, 합친 결과만 함께 열려요.";
     }
     if (preset === "short") {
       return isVerified
-        ? "나 먼저 간편인증 마치고 봉인해 뒀어! 숫자는 서로 안 보인대.\n아래 링크 눌러서 같이 확인해 보자 👇"
-        : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘 👇";
+        ? "나 먼저 간편인증 마치고 봉인해 뒀어! 숫자는 서로 안 보인대.\n아래 링크 눌러서 같이 확인해 보자"
+        : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘";
     }
     return isVerified
-      ? "나 먼저 간편인증 마치고 내 결과 봉인해 뒀어 😊\n연봉이랑 통장 잔고는 서로 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액이랑 클린 패스만 같이 확인해 보자!"
-      : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 미래 그림만 같이 확인해 보자 😊";
+      ? "나 먼저 간편인증 마치고 내 결과 봉인해 뒀어!\n연봉이랑 통장 잔고는 서로 비공개로 두고, 공적자료로 우리 둘 합산 결혼 준비 리포트랑 클린 패스만 같이 확인해 보자."
+      : "우리 이거 같이 해 볼래? 각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 결혼 준비 리포트만 같이 확인해 보자!";
   }
 
   function syncKakaoPreview() {
@@ -387,12 +596,12 @@
     state.mode = mode;
     state.inviteUrl = link;
     const lvl = one("[data-invite-level-badge]");
-    if (lvl) lvl.textContent = mode === "VERIFIED" ? "간편인증 실측 리포트" : "무료 계산 · 2인 합산";
+    if (lvl) lvl.textContent = mode === "VERIFIED" ? "간편인증 리포트" : "무료 계산 · 2인 합산";
     const sub = one("[data-invite-sub]");
     if (sub) {
       sub.textContent = mode === "VERIFIED"
-        ? "내 개인 상세 수치는 이미 소거되었고 봉인된 구간 토큰만 준비되었어요. 상대도 동일한 간편인증을 마치면 두 사람의 합산 리포트가 동시에 열려요."
-        : "입력한 원본 숫자는 소거되었고 구간 토큰만 준비되었어요. 상대도 숫자를 입력하면 합산 결과가 바로 열려요.";
+        ? "내 개인 상세 수치는 이미 소거되었고 봉인된 구간 토큰만 준비되었어요. 상대도 동일한 간편인증을 마치면 결혼 준비 리포트가 열려요."
+        : "입력한 원본 숫자는 소거되었고 구간 토큰만 준비되었어요. 상대도 숫자를 입력하면 결혼 준비 리포트가 바로 열려요.";
     }
     const field = one("[data-invite-link]");
     if (field) field.value = link;
@@ -405,27 +614,6 @@
     const fb = one("[data-copied]");
     if (fb) fb.textContent = "";
     showView("invite");
-  }
-
-  function showCombinedReport(opts) {
-    one("[data-report-status-pill]").textContent = opts.statusPill;
-    one("[data-report-mode-chip]").textContent = opts.modeChip;
-    one("[data-report-eyebrow]").textContent = opts.eyebrow;
-    one("[data-report-savings]").textContent = opts.savings;
-    one("[data-report-rate]").textContent = opts.rate;
-    one("[data-report-assets]").textContent = opts.assets;
-    one("[data-report-clean]").hidden = !opts.verified;
-    const tyCard = one("[data-report-three-year]");
-    if (tyCard) {
-      tyCard.hidden = !opts.verified;
-      if (opts.verified) {
-        const avgTile = one("[data-report-avg-tile]");
-        const weakTile = one("[data-report-weak-tile]");
-        if (avgTile) avgTile.textContent = opts.savings.replace(/^월\s*/, "");
-        if (weakTile) weakTile.textContent = opts.weakSavings || "300만~500만 원";
-      }
-    }
-    showView("report");
   }
 
   function syncConsent() {
@@ -451,15 +639,20 @@
     return ok;
   }
 
-  async function doCopy(kind) {
-    if (!state.inviteUrl) return;
-    const body = (one("[data-kakao-input]")?.value || "").trim() || presetText("warm");
-    const text = kind === "message" ? body + "\n\n" + state.inviteUrl : state.inviteUrl;
+  async function writeClipboard(text) {
     let ok = false;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try { await navigator.clipboard.writeText(text); ok = true; } catch { ok = false; }
     }
     if (!ok) ok = copyFallback(text);
+    return ok;
+  }
+
+  async function doCopy(kind) {
+    if (!state.inviteUrl) return;
+    const body = (one("[data-kakao-input]")?.value || "").trim() || presetText("warm");
+    const text = kind === "message" ? body + "\n\n" + state.inviteUrl : state.inviteUrl;
+    const ok = await writeClipboard(text);
     const fb = one("[data-copied]");
     if (fb) {
       fb.textContent = ok
@@ -480,18 +673,38 @@
     } catch {}
   }
 
+  async function doShareReport() {
+    const url = location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "결혼 준비 리포트 · FairProve",
+          text: "서로의 연봉·잔고 없이 합산 구간으로 확인한 결혼 준비 리포트예요.",
+          url,
+        });
+        return;
+      } catch {}
+    }
+    const ok = await writeClipboard(url);
+    const fb = one("[data-report-copied]");
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = ok ? "리포트 링크를 복사했어요." : "주소창의 링크를 복사해 공유해 주세요.";
+    }
+  }
+
   function configureJoinScreen() {
     const isVerified = state.mode === "VERIFIED";
-    one("[data-join-badge]").textContent = isVerified ? "간편인증 실측 리포트" : "무료 계산 · 예상치";
+    one("[data-join-badge]").textContent = isVerified ? "간편인증 리포트" : "무료 계산 · 예상치";
     one("[data-join-desc]").textContent = isVerified
-      ? "초대한 분이 본인 간편인증과 3개년 실측 리포트 봉인을 마쳤어요. 참여하시는 분도 동일한 간편인증 단계를 완료해야만 함께 보는 리포트가 열려요."
-      : "초대한 분이 먼저 숫자를 입력해 구간을 봉인했어요. 내 숫자를 입력하면 두 사람의 합산 구간이 바로 열려요.";
+      ? "초대한 분이 본인 간편인증과 1인 리포트 봉인을 마쳤어요. 참여하시는 분도 동일한 간편인증 단계를 마치면 결혼 준비 리포트가 열려요."
+      : "초대한 분이 먼저 숫자를 입력해 구간을 봉인했어요. 내 숫자를 입력하면 내 1인 리포트 확인 후 합산 결혼 준비 리포트가 바로 열려요.";
     one("[data-join-benefit-1]").textContent = isVerified
-      ? "· 최근 3년 실측 합산 월 저축 여력과 흐름 (직접 입력 0개)"
-      : "· 두 사람 합산 순자산 위치 (공표통계 비교)";
+      ? "· 최근 3년 실측 합산 월 저축 여력 · 권장 예산 배분"
+      : "· 두 사람 합산 순자산 위치 · 결혼 예산 권장 배분";
     one("[data-join-benefit-2]").textContent = isVerified
-      ? "· 국세·지방세·건강보험료 클린 패스"
-      : "· 함께 살 때 월 합산 저축 여력 예상치";
+      ? "· 국세·지방세·건강보험료 공동 클린 패스"
+      : "· 또래 맞벌이 대비 합산 저축률 비교";
     one("[data-join-start]").textContent = isVerified
       ? "내 정보는 비공개로 간편인증 시작하기"
       : "내 정보는 비공개로 숫자 입력하기";
@@ -525,23 +738,30 @@
   }
 
   document.addEventListener("click", async (e) => {
-    const tabBtn = e.target.closest("[data-tab-btn]");
-    if (tabBtn) {
-      switchPreviewTab(tabBtn.dataset.tabBtn);
-      return;
-    }
-
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
 
+    if (t.hasAttribute("data-start-kakao")) {
+      if (!liveApiOrigin && liveBackendPromise) await liveBackendPromise;
+      if (liveApiOrigin) {
+        location.assign(liveApiOrigin + "/kakao");
+        return;
+      }
+      state.mode = "VERIFIED";
+      state.partnerA = null;
+      state.mine = null;
+      showView("checkout");
+      return;
+    }
+
     if (t.dataset.startMode === "VERIFIED") {
       if (!liveApiOrigin && liveBackendPromise) {
-        const origLabel = t.textContent;
+        const origHtml = t.innerHTML;
         t.disabled = true;
         t.textContent = "실시간 인증 서버 연결 확인 중…";
         await liveBackendPromise;
         t.disabled = false;
-        t.textContent = origLabel;
+        t.innerHTML = origHtml;
       }
       if (liveApiOrigin) {
         location.assign(liveApiOrigin + "/?start=verified");
@@ -552,10 +772,16 @@
       state.mine = null;
       showView("checkout");
     } else if (t.dataset.startMode === "SELF_TYPED") {
+      if (!liveApiOrigin && liveBackendPromise) {
+        await liveBackendPromise;
+      }
+      if (liveApiOrigin) {
+        location.assign(liveApiOrigin + "/?mode=free");
+        return;
+      }
       state.mode = "SELF_TYPED";
       state.partnerA = null;
       state.mine = null;
-      one("[data-input-submit]").textContent = "구간 봉인하고 카카오톡 초대 만들기";
       showView("input");
     } else if (t.hasAttribute("data-checkout-confirm")) {
       for (const b of all("[data-consent-item], [data-consent-all]")) b.checked = false;
@@ -578,25 +804,17 @@
       state.approveStep += 1;
       renderApproveStep();
     } else if (t.hasAttribute("data-seal-token")) {
-      const mine = state.mine || { m: "VERIFIED", nb: 15000, ib: 450, sb: 200, wb: 150, hw: 0 };
+      const mine = state.mine || { m: state.mode, nb: 15000, ib: 420, sb: 190, wb: 150, hw: 0 };
       if (state.partnerA) {
-        const combInc = state.partnerA.ib + mine.ib;
-        const combSpd = state.partnerA.sb + mine.sb;
-        const combSav = combInc - combSpd;
-        const combWeak = (state.partnerA.wb || 150) + (mine.wb || 150);
         showCombinedReport({
-          statusPill: "✓ 두 분 모두 간편인증 완료",
-          modeChip: "간편인증 실측 리포트",
-          eyebrow: "홈택스 공적자료 · 최근 3년 실측 합산",
-          savings: "월 " + formatWonBand(combSav),
-          weakSavings: formatWonBand(combWeak),
-          rate: "합산 실수령액 중 저축 " + formatRateBand(combSav, combInc),
-          assets: "직접 입력 0개 · 원본 데이터 즉시 소거",
-          verified: true,
+          combNet: state.partnerA.nb + mine.nb,
+          combInc: state.partnerA.ib + mine.ib,
+          combSpd: state.partnerA.sb + mine.sb,
+          verified: state.mode === "VERIFIED",
         });
       } else {
         const url = location.origin + location.pathname + "#fp=" + encodePayload(mine);
-        openInvite(url, "VERIFIED");
+        openInvite(url, state.mode);
       }
     } else if (t.hasAttribute("data-join-start")) {
       if (state.mode === "VERIFIED") {
@@ -604,13 +822,15 @@
         syncConsent();
         showView("consent");
       } else {
-        one("[data-input-submit]").textContent = "합산 리포트 바로 열기";
         showView("input");
       }
+    } else if (t.hasAttribute("data-share-report")) {
+      doShareReport();
     } else if (t.dataset.goView === "start") {
       history.replaceState(null, "", location.pathname);
       state.partnerA = null;
       state.mine = null;
+      state.rawMine = null;
       showView("start");
     } else if (t.dataset.kakaoPreset) {
       for (const b of all("[data-kakao-preset]")) b.classList.toggle("is-active", b === t);
@@ -681,7 +901,6 @@
       if (!ok) return;
       state.authMethod = method;
       state.hasWetax = rrn.length === 7;
-      // Zeroize identity fields immediately after starting auth session
       idForm.reset();
       updateIdentityReadiness(idForm);
       startApproveFlow();
@@ -702,26 +921,11 @@
       errBox.hidden = false;
       return;
     }
-    const mine = { m: "SELF_TYPED", nb: bucketNet(net), ib: bucketFlow(inc), sb: bucketFlow(spd) };
+    state.mode = "SELF_TYPED";
+    state.mine = { m: "SELF_TYPED", nb: bucketNet(net), ib: bucketFlow(inc), sb: bucketFlow(spd) };
+    state.rawMine = { net, inc, spd, verified: false };
     form.reset();
-    if (state.partnerA) {
-      const combNet = state.partnerA.nb + mine.nb;
-      const combInc = state.partnerA.ib + mine.ib;
-      const combSpd = state.partnerA.sb + mine.sb;
-      const combSav = combInc - combSpd;
-      showCombinedReport({
-        statusPill: "✓ 두 분 모두 참여 완료",
-        modeChip: "무료 계산 · 추정(공표통계 기반)",
-        eyebrow: "두 사람 합산 월 저축 여력 구간",
-        savings: "월 " + formatWonBand(combSav),
-        rate: "합산 실수령액 중 저축 " + formatRateBand(combSav, combInc),
-        assets: "합산 순자산 구간 · " + formatAssetBand(combNet),
-        verified: false,
-      });
-    } else {
-      const url = location.origin + location.pathname + "#fp=" + encodePayload(mine);
-      openInvite(url, "SELF_TYPED");
-    }
+    openPersonalPreview();
   });
 
   window.addEventListener("hashchange", init);

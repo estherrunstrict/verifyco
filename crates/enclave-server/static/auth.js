@@ -3259,7 +3259,7 @@
     const taxable = giftMan - 15000;
     const grossTax = taxable <= 10000 ? taxable * 0.1 : taxable * 0.2 - 1000;
     const finalTax = Math.round(grossTax * 0.97);
-    out.textContent = "비과세 1.5억 초과 · 예상 증여세 약 " + formatManCompact(finalTax) + "만 원";
+    out.textContent = "비과세 1.5억 초과 · 예상 증여세 약 " + formatManCompact(finalTax) + " 원";
   }
 
   async function applyStatementBytes(bytes, labelHint) {
@@ -3322,9 +3322,9 @@
             "✓ 금융기관 부채증명 대출 " + formatEditorialMan(data.debt_manwon) + " 반영 완료 (" + crossNote + ")";
         } else {
           const parts = [];
-          if (data.financial_manwon > 0) parts.push("금융 " + formatManCompact(data.financial_manwon) + "만");
-          if (data.crypto_manwon > 0) parts.push("코인 " + formatManCompact(data.crypto_manwon) + "만");
-          if (data.debt_manwon > 0) parts.push("대출 " + formatManCompact(data.debt_manwon) + "만");
+          if (data.financial_manwon > 0) parts.push("금융 " + formatManCompact(data.financial_manwon));
+          if (data.crypto_manwon > 0) parts.push("코인 " + formatManCompact(data.crypto_manwon));
+          if (data.debt_manwon > 0) parts.push("대출 " + formatManCompact(data.debt_manwon));
           fb.textContent = "✓ " + parts.join(" · ") + " 반영 완료 (" + crossNote + ")";
         }
       }
@@ -3395,19 +3395,19 @@
       const bar = one("[data-prefill-bar]");
       const chips = [];
       if (pf.savings_3y_floor_manwon > 0) {
-        chips.push("3년 실측 순저축 +" + formatManCompact(pf.savings_3y_floor_manwon) + "만");
+        chips.push("3년 실측 순저축 +" + formatManCompact(pf.savings_3y_floor_manwon));
       }
       if (pf.institutional_savings_3y_manwon > 0) {
-        chips.push("청약·연금 3년 +" + formatManCompact(pf.institutional_savings_3y_manwon) + "만");
+        chips.push("청약·연금 3년 +" + formatManCompact(pf.institutional_savings_3y_manwon));
       }
       if (pf.housing_market_ref_manwon > 0) {
-        chips.push("위택스 주택 약 " + formatManCompact(pf.housing_market_ref_manwon) + "만 반영");
+        chips.push("위택스 주택 약 " + formatManCompact(pf.housing_market_ref_manwon) + " 반영");
       }
       if (estMortgageMan > 0) {
-        chips.push("홈택스 주담대 역산 약 " + formatManCompact(estMortgageMan) + "만");
+        chips.push("홈택스 주담대 역산 약 " + formatManCompact(estMortgageMan));
       }
       if (estJeonseMan > 0) {
-        chips.push("홈택스 전세대출 역산 약 " + formatManCompact(estJeonseMan) + "만");
+        chips.push("홈택스 전세대출 역산 약 " + formatManCompact(estJeonseMan));
       }
       if (pf.nhis_gap === "current_higher") {
         chips.push("2026 건보료 기준 올해 소득 상승 반영");

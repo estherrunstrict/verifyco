@@ -42,6 +42,7 @@ use crate::rooms::{
     RoomKey, RoomStatus, RoomStore, Submission, VerificationLevel, VerifiedReport,
     check_kind_label, check_kind_str,
 };
+use crate::table::benchmarks::NationalBenchmarks;
 
 const SUBMIT_BODY_LIMIT: usize = MAX_INPUT_BYTES + 4 * 1024;
 const KEY_BODY_LIMIT: usize = 2 * 1024;
@@ -65,6 +66,7 @@ pub struct RoomsOptions {
 pub struct Rooms {
     store: RoomStore,
     table: Arc<PercentileTable>,
+    benchmarks: Arc<NationalBenchmarks>,
     enclave: Option<Arc<dyn EnclaveClient>>,
     enclave_origin: Option<String>,
     public_origin: Option<String>,
@@ -114,6 +116,7 @@ impl Rooms {
         Self {
             store: RoomStore::new(pool, compute),
             table: Arc::new(table),
+            benchmarks: Arc::new(NationalBenchmarks::load_or_embedded()),
             enclave: options.enclave,
             enclave_origin: options.enclave_origin,
             public_origin: options.public_origin,
@@ -524,11 +527,101 @@ struct PrivatePage {
     percentile: u8,
     top_percent: u8,
     rank_badge: &'static str,
-    rank_verdict: String,
+    user_bracket_label: String,
+    landmarks: Vec<HBarRow>,
+    single_median_eok: String,
+    single_mean_eok: String,
+    single_p90_eok: String,
+    fin_share_label: String,
+    real_share_label: String,
+    fin_svg_w: u16,
+    real_svg_w: u16,
+    single_disp_label: String,
+    single_spend_label: String,
+    nat_surplus_rate_label: String,
+    kosis_single_table_id: String,
+    kosis_single_url: String,
     deciles: Vec<DecileCol>,
     source: SourceView,
     published: bool,
     next: Next,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct HBarRow {
+    label: String,
+    value: String,
+    bar_w: u16,
+    bar_class: &'static str,
+    is_highlight: bool,
+    badge: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct PrivateBenchmarksPayload {
+    user_bracket_label: String,
+    landmarks: Vec<HBarRow>,
+    single_median_eok: String,
+    single_mean_eok: String,
+    single_p90_eok: String,
+    fin_share_label: String,
+    real_share_label: String,
+    fin_svg_w: u16,
+    real_svg_w: u16,
+    single_disp_label: String,
+    single_spend_label: String,
+    nat_surplus_rate_label: String,
+    kosis_single_table_id: String,
+    kosis_single_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CashflowBulletSvg {
+    bar_w: u16,
+    band_x: u16,
+    band_w: u16,
+    floor_x: Option<u16>,
+    nat_x: u16,
+    nat_text_x: u16,
+    nw_x: u16,
+    nw_text_x: u16,
+    nat_man_label: String,
+    nw_man_label: String,
+    max_label: String,
+    delta_badge: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RateBulletSvg {
+    bar_w: u16,
+    band_x: u16,
+    band_w: u16,
+    nat_x: u16,
+    high_x: u16,
+    nat_rate_label: String,
+    high_rate_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NewlywedBoardView {
+    edition: String,
+    compiled_on: String,
+    nw_income_mean: String,
+    all_income_mean: String,
+    nw_over_1eok_pct: String,
+    nw_over_1eok_w: u16,
+    nw_dual_earner_pct: String,
+    nw_dual_earner_w: u16,
+    nw_home_owner_pct: String,
+    nw_home_none_pct: String,
+    nw_home_owner_w: u16,
+    nw_loan_median_eok: String,
+    nw_loan_holder_pct: String,
+    nw_loan_holder_w: u16,
+    age_table_id: String,
+    age_table_url: String,
+    nw_table_id: String,
+    nw_table_url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -576,35 +669,21 @@ struct CleanPassView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SavingsDistCol {
-    idx: u8,
-    label: &'static str,
-    tag: &'static str,
-    is_mean: bool,
-    is_floor: bool,
-    is_span: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RateScaleCol {
-    label: &'static str,
-    is_active: bool,
-    is_avg_bench: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct ThreeYearView {
     partial_years_note: Option<String>,
     has_multi_year: bool,
     average_savings: String,
     weak_year_savings: String,
     savings_rate: String,
-    savings_dist: Vec<SavingsDistCol>,
-    rate_cols: Vec<RateScaleCol>,
+    cashflow_bullet: CashflowBulletSvg,
+    rate_bullet: RateBulletSvg,
+    accum_1y_eok: String,
+    accum_3y_eok: String,
+    accum_5y_eok: String,
+    accum_ladder: Vec<HBarRow>,
     spend_svg_width: u16,
     sav_svg_width: u16,
     rate_badge: &'static str,
-    rate_verdict: &'static str,
     variation: Option<&'static str>,
     trend_label: Option<&'static str>,
     trend_class: Option<&'static str>,
@@ -625,18 +704,26 @@ struct ReportView {
     segment: String,
     tier: &'static str,
     tier_range: &'static str,
+    tier_won_bounds: String,
+    segment_median_eok: String,
+    segment_mean_eok: Option<String>,
+    all_median_eok: String,
     scale: Vec<ScaleStep>,
     savings: String,
     savings_rate: String,
-    savings_dist: Vec<SavingsDistCol>,
-    rate_cols: Vec<RateScaleCol>,
+    cashflow_bullet: CashflowBulletSvg,
+    rate_bullet: RateBulletSvg,
+    accum_1y_eok: String,
+    accum_3y_eok: String,
+    accum_5y_eok: String,
+    accum_ladder: Vec<HBarRow>,
     spend_svg_width: u16,
     sav_svg_width: u16,
     rate_badge: &'static str,
-    rate_verdict: &'static str,
     negative_savings: bool,
     clean_pass: Option<CleanPassView>,
     three_year: Option<ThreeYearView>,
+    board: NewlywedBoardView,
     source: SourceView,
     published: bool,
 }
@@ -678,6 +765,7 @@ struct ScaleStep {
     idx: u8,
     name: &'static str,
     range: &'static str,
+    won_range: String,
     pop_share: &'static str,
     current: bool,
     reached: bool,
@@ -709,7 +797,7 @@ impl CleanPassView {
 }
 
 impl ThreeYearView {
-    fn new(ty: &ThreeYear, savings_rate: &PercentBand) -> Self {
+    fn new(ty: &ThreeYear, savings_rate: &PercentBand, bench: &NationalBenchmarks) -> Self {
         let has_multi_year = ty.years_used >= 2;
         let rate_idx = percent_band_index(savings_rate);
         let (spend_svg_width, sav_svg_width) = cashflow_svg_widths(rate_idx);
@@ -720,15 +808,19 @@ impl ThreeYearView {
             average_savings: money_band(&ty.average_savings),
             weak_year_savings: money_band(&ty.weak_year_savings),
             savings_rate: percent_band(savings_rate),
-            savings_dist: build_savings_dist(
+            cashflow_bullet: build_cashflow_bullet(
                 &ty.average_savings,
                 has_multi_year.then_some(&ty.weak_year_savings),
+                bench,
             ),
-            rate_cols: build_rate_cols(rate_idx),
+            rate_bullet: build_rate_bullet(savings_rate, bench),
+            accum_1y_eok: format_eok_accum_band(&ty.average_savings, 12),
+            accum_3y_eok: format_eok_accum_band(&ty.average_savings, 36),
+            accum_5y_eok: format_eok_accum_band(&ty.average_savings, 60),
+            accum_ladder: build_couple_accum_ladder(&ty.average_savings, bench),
             spend_svg_width,
             sav_svg_width,
             rate_badge: rate_badge_label(rate_idx),
-            rate_verdict: rate_verdict_label(rate_idx),
             variation: ty.variation.map(variation_label),
             trend_label: ty.trend.map(trend_label),
             trend_class: ty.trend.map(trend_class),
@@ -739,11 +831,19 @@ impl ThreeYearView {
 }
 
 impl ReportView {
-    fn self_typed(report: &SharedReport) -> Self {
-        Self::build(report, false, None, None)
+    fn self_typed(
+        report: &SharedReport,
+        table: &PercentileTable,
+        bench: &NationalBenchmarks,
+    ) -> Self {
+        Self::build(report, false, None, None, table, bench)
     }
 
-    fn verified(verified: &VerifiedReport) -> Self {
+    fn verified(
+        verified: &VerifiedReport,
+        table: &PercentileTable,
+        bench: &NationalBenchmarks,
+    ) -> Self {
         let clean_pass = verified
             .report
             .clean_pass
@@ -753,8 +853,8 @@ impl ReportView {
             .report
             .three_year
             .as_ref()
-            .map(|ty| ThreeYearView::new(ty, &verified.report.estimated_savings_rate));
-        Self::build(&verified.report, true, clean_pass, three_year)
+            .map(|ty| ThreeYearView::new(ty, &verified.report.estimated_savings_rate, bench));
+        Self::build(&verified.report, true, clean_pass, three_year, table, bench)
     }
 
     fn build(
@@ -762,16 +862,51 @@ impl ReportView {
         verified: bool,
         clean_pass: Option<CleanPassView>,
         three_year: Option<ThreeYearView>,
+        table: &PercentileTable,
+        bench: &NationalBenchmarks,
     ) -> Self {
         let tiers = [Tier::Growth, Tier::Stable, Tier::Prime, Tier::Premier];
         let current_tier_idx = tiers.iter().position(|t| *t == report.tier).unwrap_or(0);
         let rate_idx = percent_band_index(&report.estimated_savings_rate);
         let (spend_svg_width, sav_svg_width) = cashflow_svg_widths(rate_idx);
+        let published = report.method == Method::PublishedScaled;
+        let seg_cutoffs = find_segment_cutoffs(table, report.segment);
+        let p40_man = seg_cutoffs.map_or(12_384, |c| c[39].0 / 10_000);
+        let p50_man = seg_cutoffs.map_or(15_460, |c| c[49].0 / 10_000);
+        let p70_man = seg_cutoffs.map_or(25_920, |c| c[69].0 / 10_000);
+        let p90_man = seg_cutoffs.map_or(57_595, |c| c[89].0 / 10_000);
+
+        let tier_won_for = |t: Tier| match t {
+            Tier::Growth => format!("~{}", format_eok(p40_man)),
+            Tier::Stable => format!("{}~{}", format_eok_num(p40_man), format_eok(p70_man)),
+            Tier::Prime => format!("{}~{}", format_eok_num(p70_man), format_eok(p90_man)),
+            Tier::Premier => format!("{}+", format_eok(p90_man)),
+        };
+        let segment_mean_eok = if published {
+            if let SegmentKey::Couple {
+                householder_age_from,
+                householder_age_to,
+            } = report.segment
+            {
+                bench
+                    .age_segment_for(householder_age_from, householder_age_to)
+                    .map(|s| format_eok(s.mean_manwon))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         Self {
             verified,
             segment: segment_label(&report.segment, report.method),
             tier: tier_name(report.tier),
             tier_range: tier_range(report.tier),
+            tier_won_bounds: tier_won_for(report.tier),
+            segment_median_eok: format_eok(p50_man),
+            segment_mean_eok,
+            all_median_eok: format_eok(bench.all_households.net_assets_median_manwon),
             scale: tiers
                 .into_iter()
                 .enumerate()
@@ -779,6 +914,7 @@ impl ReportView {
                     idx: idx as u8,
                     name: tier_name(t),
                     range: tier_scale_range(t),
+                    won_range: tier_won_for(t),
                     pop_share: tier_pop_share(t),
                     current: t == report.tier,
                     reached: idx <= current_tier_idx,
@@ -786,20 +922,24 @@ impl ReportView {
                 .collect(),
             savings: money_band(&report.estimated_monthly_savings),
             savings_rate: percent_band(&report.estimated_savings_rate),
-            savings_dist: build_savings_dist(&report.estimated_monthly_savings, None),
-            rate_cols: build_rate_cols(rate_idx),
+            cashflow_bullet: build_cashflow_bullet(&report.estimated_monthly_savings, None, bench),
+            rate_bullet: build_rate_bullet(&report.estimated_savings_rate, bench),
+            accum_1y_eok: format_eok_accum_band(&report.estimated_monthly_savings, 12),
+            accum_3y_eok: format_eok_accum_band(&report.estimated_monthly_savings, 36),
+            accum_5y_eok: format_eok_accum_band(&report.estimated_monthly_savings, 60),
+            accum_ladder: build_couple_accum_ladder(&report.estimated_monthly_savings, bench),
             spend_svg_width,
             sav_svg_width,
             rate_badge: rate_badge_label(rate_idx),
-            rate_verdict: rate_verdict_label(rate_idx),
             negative_savings: report
                 .estimated_monthly_savings
                 .to()
                 .is_some_and(|to| to.0 <= 0),
             clean_pass,
             three_year,
+            board: build_newlywed_board(bench),
             source: SourceView::new(&report.source, report.citation.as_ref()),
-            published: report.method == Method::PublishedScaled,
+            published,
         }
     }
 }
@@ -1204,6 +1344,7 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
         Stage::Expired => return rooms.ended(&token, &seat).await,
         _ => return to_room(&token).into_response(),
     };
+    let payload = build_private_benchmarks_payload(&rooms.table, &rooms.benchmarks, None, 50);
     render(
         PrivatePage {
             token: token.to_hex(),
@@ -1213,7 +1354,20 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
             percentile: 0,
             top_percent: 0,
             rank_badge: "",
-            rank_verdict: String::new(),
+            user_bracket_label: payload.user_bracket_label,
+            landmarks: payload.landmarks,
+            single_median_eok: payload.single_median_eok,
+            single_mean_eok: payload.single_mean_eok,
+            single_p90_eok: payload.single_p90_eok,
+            fin_share_label: payload.fin_share_label,
+            real_share_label: payload.real_share_label,
+            fin_svg_w: payload.fin_svg_w,
+            real_svg_w: payload.real_svg_w,
+            single_disp_label: payload.single_disp_label,
+            single_spend_label: payload.single_spend_label,
+            nat_surplus_rate_label: payload.nat_surplus_rate_label,
+            kosis_single_table_id: payload.kosis_single_table_id,
+            kosis_single_url: payload.kosis_single_url,
             deciles: Vec::new(),
             source: SourceView::Line(String::new()),
             published: false,
@@ -1357,14 +1511,22 @@ async fn report(
         Ok(ReportRead::SelfTyped(shared)) => render(
             ReportPage {
                 token: token.to_hex(),
-                content: ReportContent::Active(Box::new(ReportView::self_typed(&shared))),
+                content: ReportContent::Active(Box::new(ReportView::self_typed(
+                    &shared,
+                    &rooms.table,
+                    &rooms.benchmarks,
+                ))),
             },
             StatusCode::OK,
         ),
         Ok(ReportRead::Verified(verified)) => render(
             ReportPage {
                 token: token.to_hex(),
-                content: ReportContent::Active(Box::new(ReportView::verified(&verified))),
+                content: ReportContent::Active(Box::new(ReportView::verified(
+                    &verified,
+                    &rooms.table,
+                    &rooms.benchmarks,
+                ))),
             },
             StatusCode::OK,
         ),
@@ -1759,7 +1921,10 @@ async fn submit(
                 (_, Partner::A) => Next::Invite,
                 (_, Partner::B) => Next::Wait,
             };
-            render(private_page(&token, &private, next), StatusCode::OK)
+            render(
+                private_page(&token, &private, &rooms.table, &rooms.benchmarks, next),
+                StatusCode::OK,
+            )
         }
         Submission::Verified(_) => Json(json!({
             "from": outcome.from.as_str(),
@@ -1896,11 +2061,18 @@ async fn private_api(
                 .copied()
                 .map(check_kind_label)
                 .collect();
+            let benchmarks = build_private_benchmarks_payload(
+                &rooms.table,
+                &rooms.benchmarks,
+                Some(notice.private.segment),
+                notice.private.percentile,
+            );
             Json(json!({
                 "status": notice.status.as_str(),
                 "flagged": !matches!(notice.partner_hold, PartnerHold::Clear),
                 "disclosed": notice.partner_hold == PartnerHold::Disclosed,
                 "private": notice.private,
+                "benchmarks": benchmarks,
                 "failed_checks": notice.private.failed_checks,
                 "failed_check_labels": failed_labels,
             }))
@@ -1967,7 +2139,15 @@ fn verified_report_json(verified: &VerifiedReport) -> Response {
     .into_response()
 }
 
-fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -> PrivatePage {
+fn private_page(
+    token: &ParticipantToken,
+    private: &PrivateResult,
+    table: &PercentileTable,
+    bench: &NationalBenchmarks,
+    next: Next,
+) -> PrivatePage {
+    let payload =
+        build_private_benchmarks_payload(table, bench, Some(private.segment), private.percentile);
     PrivatePage {
         token: token.to_hex(),
         verified: false,
@@ -1976,7 +2156,20 @@ fn private_page(token: &ParticipantToken, private: &PrivateResult, next: Next) -
         percentile: private.percentile,
         top_percent: private.top_percent,
         rank_badge: percentile_badge(private.top_percent),
-        rank_verdict: percentile_verdict(private.top_percent),
+        user_bracket_label: payload.user_bracket_label,
+        landmarks: payload.landmarks,
+        single_median_eok: payload.single_median_eok,
+        single_mean_eok: payload.single_mean_eok,
+        single_p90_eok: payload.single_p90_eok,
+        fin_share_label: payload.fin_share_label,
+        real_share_label: payload.real_share_label,
+        fin_svg_w: payload.fin_svg_w,
+        real_svg_w: payload.real_svg_w,
+        single_disp_label: payload.single_disp_label,
+        single_spend_label: payload.single_spend_label,
+        nat_surplus_rate_label: payload.nat_surplus_rate_label,
+        kosis_single_table_id: payload.kosis_single_table_id,
+        kosis_single_url: payload.kosis_single_url,
         deciles: build_deciles(private.percentile),
         source: SourceView::new(&private.source, private.citation.as_ref()),
         published: private.method == Method::PublishedScaled,
@@ -2233,73 +2426,463 @@ fn percentile_badge(top_percent: u8) -> &'static str {
     match top_percent {
         ..=10 => "상위 10%권",
         11..=25 => "상위 25%권",
-        26..=50 => "중위 이상 상위권",
+        26..=50 => "▲ 중앙값 상회",
         _ => "자산 형성 구간",
     }
 }
 
-fn percentile_verdict(top_percent: u8) -> String {
-    if top_percent <= 50 {
+fn find_segment_cutoffs(table: &PercentileTable, target: SegmentKey) -> Option<&[engine::Won]> {
+    table
+        .segments()
+        .find_map(|(key, cutoffs)| (key == target).then_some(cutoffs))
+}
+
+fn format_eok_num(manwon: i64) -> String {
+    let sign = if manwon < 0 { "-" } else { "" };
+    let abs = manwon.unsigned_abs();
+    let hundredths = (abs + 50) / 100;
+    format!("{sign}{}.{:02}", hundredths / 100, hundredths % 100)
+}
+
+fn format_eok(manwon: i64) -> String {
+    format!("{}억", format_eok_num(manwon))
+}
+
+fn format_permille_pct(permille: i64) -> String {
+    format!("{}.{}%", permille / 10, (permille.unsigned_abs()) % 10)
+}
+
+fn format_eok_accum_band(monthly: &MoneyBand, months: i64) -> String {
+    match (monthly.from().map(|w| w.0), monthly.to().map(|w| w.0)) {
+        (Some(f), Some(t)) if f >= 0 => {
+            let f_man = f.saturating_mul(months) / 10_000;
+            let t_man = t.saturating_mul(months) / 10_000;
+            if f_man == 0 {
+                format!("~{}", format_eok(t_man))
+            } else {
+                format!("{}~{}", format_eok_num(f_man), format_eok(t_man))
+            }
+        }
+        (Some(f), Some(t)) => {
+            let f_man = f.saturating_mul(months) / 10_000;
+            let t_man = t.saturating_mul(months) / 10_000;
+            format!("{}~{}", format_eok_num(f_man), format_eok(t_man))
+        }
+        (Some(f), None) => format!("{}+", format_eok(f.saturating_mul(months) / 10_000)),
+        (None, Some(t)) if t <= 0 => "0.00억 미만".to_owned(),
+        (None, Some(t)) => format!("~{}", format_eok(t.saturating_mul(months) / 10_000)),
+        (None, None) => "-".to_owned(),
+    }
+}
+
+fn money_band_man_stats(band: &MoneyBand, open_span_man: i64) -> (i64, i64, i64) {
+    match (band.from().map(|w| w.0), band.to().map(|w| w.0)) {
+        (Some(f), Some(t)) => {
+            let lo = (f / 10_000).max(0);
+            let hi = (t / 10_000).max(lo);
+            (lo, hi, (lo + hi) / 2)
+        }
+        (Some(f), None) => {
+            let lo = (f / 10_000).max(0);
+            let hi = lo + open_span_man;
+            (lo, hi, (lo + hi) / 2)
+        }
+        (None, Some(t)) => {
+            let hi = (t / 10_000).max(0);
+            let lo = (hi - open_span_man).max(0);
+            (lo, hi, (lo + hi) / 2)
+        }
+        (None, None) => (0, 0, 0),
+    }
+}
+
+fn scale_x(val: i64, max: i64, width: u16) -> u16 {
+    if val <= 0 || max <= 0 {
+        return 0;
+    }
+    let raw = (i128::from(val) * i128::from(width)) / i128::from(max);
+    raw.clamp(0, i128::from(width)) as u16
+}
+
+fn build_cashflow_bullet(
+    avg: &MoneyBand,
+    floor: Option<&MoneyBand>,
+    bench: &NationalBenchmarks,
+) -> CashflowBulletSvg {
+    const W: u16 = 320;
+    let (lo, hi, mid) = money_band_man_stats(avg, 250);
+    let nat_man = bench.cashflow.national_monthly_surplus_manwon;
+    let nw_man = bench.newlywed.est_monthly_savings_mean_manwon;
+    let scale_max = 700_i64.max(hi + 120);
+
+    let bar_w = scale_x(mid, scale_max, W).max(if mid > 0 { 5 } else { 0 });
+    let band_x = scale_x(lo, scale_max, W);
+    let band_end = scale_x(hi, scale_max, W)
+        .max(band_x.saturating_add(4))
+        .min(W);
+    let band_w = band_end.saturating_sub(band_x);
+
+    let floor_x = floor.and_then(|fl| {
+        let (_, _, f_mid) = money_band_man_stats(fl, 200);
+        (f_mid > 0).then(|| scale_x(f_mid, scale_max, W))
+    });
+
+    let nat_x = scale_x(nat_man, scale_max, W);
+    let nw_x = scale_x(nw_man, scale_max, W);
+    let nat_text_x = nat_x.clamp(42, W - 110);
+    let nw_text_x = nw_x.max(nat_text_x + 76).min(W - 42);
+
+    let delta_badge = if mid >= nw_man {
+        format!("▲ 초혼평균({nw_man}만) 상회")
+    } else if mid >= nat_man {
+        format!("▲ 전국평균({nat_man}만) 상회")
+    } else {
+        format!("전국평균({nat_man}만) 대비 형성")
+    };
+
+    CashflowBulletSvg {
+        bar_w,
+        band_x,
+        band_w,
+        floor_x,
+        nat_x,
+        nat_text_x,
+        nw_x,
+        nw_text_x,
+        nat_man_label: format!("{nat_man}만"),
+        nw_man_label: format!("{nw_man}만"),
+        max_label: format!("{}만", format_count(scale_max.unsigned_abs())),
+        delta_badge,
+    }
+}
+
+fn build_rate_bullet(rate: &PercentBand, bench: &NationalBenchmarks) -> RateBulletSvg {
+    const W: u16 = 320;
+    const MAX_PERMILLE: i64 = 700; // 70.0%
+    let (lo_pm, hi_pm, mid_pm) = match (rate.from_percent(), rate.to_percent()) {
+        (Some(f), Some(t)) => {
+            let lo = (f * 10).max(0);
+            let hi = (t * 10).max(lo);
+            (lo, hi, (lo + hi) / 2)
+        }
+        (Some(f), None) => {
+            let lo = (f * 10).max(0);
+            let hi = lo + 120;
+            (lo, hi, lo + 60)
+        }
+        (None, Some(t)) => {
+            let hi = (t * 10).max(0);
+            (0, hi, hi / 2)
+        }
+        (None, None) => (0, 0, 0),
+    };
+    let bar_w = scale_x(mid_pm, MAX_PERMILLE, W).max(if mid_pm > 0 { 4 } else { 0 });
+    let band_x = scale_x(lo_pm, MAX_PERMILLE, W);
+    let band_end = scale_x(hi_pm, MAX_PERMILLE, W)
+        .max(band_x.saturating_add(4))
+        .min(W);
+    let nat_pm = bench.cashflow.national_surplus_rate_permille;
+    let high_pm = bench.cashflow.high_savings_rate_permille;
+
+    RateBulletSvg {
+        bar_w,
+        band_x,
+        band_w: band_end.saturating_sub(band_x),
+        nat_x: scale_x(nat_pm, MAX_PERMILLE, W),
+        high_x: scale_x(high_pm, MAX_PERMILLE, W),
+        nat_rate_label: format_permille_pct(nat_pm),
+        high_rate_label: format_permille_pct(high_pm),
+    }
+}
+
+fn build_couple_accum_ladder(monthly: &MoneyBand, bench: &NationalBenchmarks) -> Vec<HBarRow> {
+    const W: u16 = 320;
+    let (_, hi_m, mid_m) = money_band_man_stats(monthly, 250);
+    let mid_3y = mid_m.saturating_mul(36);
+    let mid_5y = mid_m.saturating_mul(60);
+    let hi_5y = hi_m.saturating_mul(60);
+
+    let m20 = bench
+        .age_segment_for(20, 29)
+        .map_or(4_600, |s| s.median_manwon);
+    let m30 = bench
+        .age_segment_for(30, 39)
+        .map_or(15_460, |s| s.median_manwon);
+    let avg30 = bench
+        .age_segment_for(30, 39)
+        .map_or(26_785, |s| s.mean_manwon);
+    let m40 = bench
+        .age_segment_for(40, 49)
+        .map_or(29_686, |s| s.median_manwon);
+    let all_med = bench.all_households.net_assets_median_manwon;
+    let all_avg = bench.all_households.net_assets_mean_manwon;
+
+    let max_man = 52_000_i64.max(all_avg).max(hi_5y);
+
+    let mut items: Vec<(i64, HBarRow)> = vec![
+        (
+            mid_3y,
+            HBarRow {
+                label: "우리 3년 누적 저축".to_owned(),
+                value: format!("+{}", format_eok_accum_band(monthly, 36)),
+                bar_w: scale_x(mid_3y, max_man, W).max(4),
+                bar_class: "svg-hbar-emerald",
+                is_highlight: true,
+                badge: Some("3Y".to_owned()),
+            },
+        ),
+        (
+            mid_5y,
+            HBarRow {
+                label: "우리 5년 누적 저축".to_owned(),
+                value: format!("+{}", format_eok_accum_band(monthly, 60)),
+                bar_w: scale_x(mid_5y, max_man, W).max(4),
+                bar_class: "svg-hbar-accent",
+                is_highlight: true,
+                badge: Some("5Y".to_owned()),
+            },
+        ),
+        (
+            m20,
+            HBarRow {
+                label: "20대 이하 가구 중앙값".to_owned(),
+                value: format_eok(m20),
+                bar_w: scale_x(m20, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+        (
+            m30,
+            HBarRow {
+                label: "30대 가구 순자산 중앙값".to_owned(),
+                value: format_eok(m30),
+                bar_w: scale_x(m30, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+        (
+            all_med,
+            HBarRow {
+                label: "전국 전체 가구 중앙값".to_owned(),
+                value: format_eok(all_med),
+                bar_w: scale_x(all_med, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+        (
+            avg30,
+            HBarRow {
+                label: "30대 가구 순자산 평균".to_owned(),
+                value: format_eok(avg30),
+                bar_w: scale_x(avg30, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+        (
+            m40,
+            HBarRow {
+                label: "40대 가구 순자산 중앙값".to_owned(),
+                value: format_eok(m40),
+                bar_w: scale_x(m40, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+        (
+            all_avg,
+            HBarRow {
+                label: "전국 전체 가구 평균".to_owned(),
+                value: format_eok(all_avg),
+                bar_w: scale_x(all_avg, max_man, W).max(3),
+                bar_class: "svg-hbar-bench",
+                is_highlight: false,
+                badge: None,
+            },
+        ),
+    ];
+    items.sort_by_key(|(man, _)| *man);
+    items.into_iter().map(|(_, row)| row).collect()
+}
+
+fn build_newlywed_board(bench: &NationalBenchmarks) -> NewlywedBoardView {
+    const MINI_W: u16 = 140;
+    let nw = &bench.newlywed;
+    let age_ref = bench.age_segments.first();
+    NewlywedBoardView {
+        edition: bench.meta.edition.clone(),
+        compiled_on: bench.meta.compiled_on.clone(),
+        nw_income_mean: format!(
+            "{}만",
+            format_count(nw.annual_income_mean_manwon.unsigned_abs())
+        ),
+        all_income_mean: format!(
+            "{}만",
+            format_count(
+                bench
+                    .all_households
+                    .annual_income_mean_manwon
+                    .unsigned_abs()
+            )
+        ),
+        nw_over_1eok_pct: format_permille_pct(nw.income_over_1eok_share_permille),
+        nw_over_1eok_w: scale_x(nw.income_over_1eok_share_permille, 1000, MINI_W).max(4),
+        nw_dual_earner_pct: format_permille_pct(nw.dual_earner_share_permille),
+        nw_dual_earner_w: scale_x(nw.dual_earner_share_permille, 1000, MINI_W).max(4),
+        nw_home_owner_pct: format_permille_pct(nw.home_ownership_share_permille),
+        nw_home_none_pct: format_permille_pct(1000 - nw.home_ownership_share_permille),
+        nw_home_owner_w: scale_x(nw.home_ownership_share_permille, 1000, MINI_W).max(4),
+        nw_loan_median_eok: format_eok(nw.loan_median_manwon),
+        nw_loan_holder_pct: format_permille_pct(nw.loan_holder_share_permille),
+        nw_loan_holder_w: scale_x(nw.loan_holder_share_permille, 1000, MINI_W).max(4),
+        age_table_id: age_ref.map_or_else(|| "DT_1HDAAA06".to_owned(), |s| s.table_id.clone()),
+        age_table_url: age_ref.map_or_else(
+            || "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06".to_owned(),
+            |s| s.url.clone(),
+        ),
+        nw_table_id: nw.table_id.clone(),
+        nw_table_url: nw.url.clone(),
+    }
+}
+
+fn build_private_benchmarks_payload(
+    table: &PercentileTable,
+    bench: &NationalBenchmarks,
+    segment: Option<SegmentKey>,
+    percentile: u8,
+) -> PrivateBenchmarksPayload {
+    const W: u16 = 320;
+    let s = &bench.single_household;
+    let cutoffs = segment.and_then(|seg| find_segment_cutoffs(table, seg));
+    let use_table_cutoffs = table.method() == Method::PublishedScaled && cutoffs.is_some();
+
+    let p25_man = if use_table_cutoffs {
+        cutoffs.map_or(s.net_assets_p25_manwon, |c| c[24].0 / 10_000)
+    } else {
+        s.net_assets_p25_manwon
+    };
+    let p50_man = if use_table_cutoffs {
+        cutoffs.map_or(s.net_assets_median_manwon, |c| c[49].0 / 10_000)
+    } else {
+        s.net_assets_median_manwon
+    };
+    let mean_man = s.net_assets_mean_manwon;
+    let p75_man = if use_table_cutoffs {
+        cutoffs.map_or(s.net_assets_p75_manwon, |c| c[74].0 / 10_000)
+    } else {
+        s.net_assets_p75_manwon
+    };
+    let p90_man = if use_table_cutoffs {
+        cutoffs.map_or(s.net_assets_p90_manwon, |c| c[89].0 / 10_000)
+    } else {
+        s.net_assets_p90_manwon
+    };
+
+    let active_slot = if percentile >= 90 {
+        4
+    } else if percentile >= 75 {
+        3
+    } else if percentile >= 50 {
+        1
+    } else {
+        0
+    };
+
+    let user_bracket_label = if percentile >= 90 {
+        format!("1인 기준 {} 이상 (상위 10%권)", format_eok(p90_man))
+    } else if percentile >= 75 {
         format!(
-            "비교 집단 100가구 중 앞에서 약 {top_percent}번째예요. 통계 중위선(50%)보다 높은 순자산 구간에 있어요."
+            "1인 기준 {}~{} 구간 (상위 10~25%)",
+            format_eok_num(p75_man),
+            format_eok(p90_man)
+        )
+    } else if percentile >= 50 {
+        format!(
+            "1인 기준 {}~{} 구간 (중앙값 상회)",
+            format_eok_num(p50_man),
+            format_eok(p75_man)
+        )
+    } else if percentile >= 25 {
+        format!(
+            "1인 기준 {}~{} 구간 (중앙값 도달 전)",
+            format_eok_num(p25_man),
+            format_eok(p50_man)
         )
     } else {
-        format!(
-            "비교 집단 100가구 중 앞에서 약 {top_percent}번째예요. 통계 중위선(50%)을 향해 순자산을 형성하는 구간이에요."
-        )
-    }
-}
+        format!("1인 기준 {} 미만 구간 (초기 형성기)", format_eok(p25_man))
+    };
 
-const SAVINGS_DIST_LABELS: [&str; 8] =
-    ["<0", "~100", "~200", "~300", "~500", "~700", "~1천", "1천+"];
-
-fn money_band_index(band: &MoneyBand) -> usize {
-    match (band.from().map(|w| w.0), band.to().map(|w| w.0)) {
-        (None, _) => 0,
-        (Some(f), _) if f < 1_000_000 => 1,
-        (Some(f), _) if f < 2_000_000 => 2,
-        (Some(f), _) if f < 3_000_000 => 3,
-        (Some(f), _) if f < 5_000_000 => 4,
-        (Some(f), _) if f < 7_000_000 => 5,
-        (Some(f), _) if f < 10_000_000 => 6,
-        (Some(_), _) => 7,
-    }
-}
-
-fn build_savings_dist(mean: &MoneyBand, floor: Option<&MoneyBand>) -> Vec<SavingsDistCol> {
-    let mean_idx = money_band_index(mean);
-    let floor_idx = floor.map_or(mean_idx, money_band_index);
-    let lo = mean_idx.min(floor_idx);
-    let hi = mean_idx.max(floor_idx);
-    SAVINGS_DIST_LABELS
+    let max_man = p90_man.max(mean_man).max(1_000);
+    let raw_rows = [
+        ("1인 하위 25% (P25)", p25_man, 0usize),
+        ("1인 중앙값 (P50)", p50_man, 1usize),
+        ("1인 평균 순자산", mean_man, 2usize),
+        ("1인 상위 25% (P75)", p75_man, 3usize),
+        ("1인 상위 10% (P90)", p90_man, 4usize),
+    ];
+    let landmarks = raw_rows
         .into_iter()
-        .enumerate()
-        .map(|(i, label)| {
-            let is_mean = i == mean_idx;
-            let is_floor = floor.is_some() && i == floor_idx && floor_idx != mean_idx;
-            let is_span = i >= lo && i <= hi;
-            let tag = if is_mean && floor.is_some() && floor_idx == mean_idx {
-                "평균·하방"
-            } else if is_mean {
-                "평균"
-            } else if is_floor {
-                "최소"
-            } else {
-                ""
-            };
-            SavingsDistCol {
-                idx: i as u8,
-                label,
-                tag,
-                is_mean,
-                is_floor,
-                is_span,
+        .map(|(lbl, man_val, slot)| {
+            let is_hi = slot == active_slot;
+            HBarRow {
+                label: lbl.to_owned(),
+                value: format_eok(man_val),
+                bar_w: scale_x(man_val.max(0), max_man, W).max(4),
+                bar_class: if is_hi {
+                    "svg-hbar-accent"
+                } else {
+                    "svg-hbar-bench"
+                },
+                is_highlight: is_hi,
+                badge: is_hi.then(|| "내 구간 기준".to_owned()),
             }
         })
-        .collect()
-}
+        .collect();
 
-const RATE_SCALE_LABELS: [&str; 7] = ["<0%", "0~10", "10~20", "20~30", "30~40", "40~50", "50%+"];
+    let fin_svg_w = scale_x(s.financial_asset_share_permille, 1000, W);
+    let real_svg_w = W.saturating_sub(fin_svg_w);
+
+    PrivateBenchmarksPayload {
+        user_bracket_label,
+        landmarks,
+        single_median_eok: format_eok(p50_man),
+        single_mean_eok: format_eok(mean_man),
+        single_p90_eok: format_eok(p90_man),
+        fin_share_label: format_permille_pct(s.financial_asset_share_permille),
+        real_share_label: format_permille_pct(s.real_asset_share_permille),
+        fin_svg_w,
+        real_svg_w,
+        single_disp_label: format!(
+            "{}만",
+            format_count(
+                bench
+                    .cashflow
+                    .single_monthly_disposable_mean_manwon
+                    .unsigned_abs()
+            )
+        ),
+        single_spend_label: format!(
+            "{}만",
+            format_count(
+                bench
+                    .cashflow
+                    .single_monthly_spend_mean_manwon
+                    .unsigned_abs()
+            )
+        ),
+        nat_surplus_rate_label: format_permille_pct(bench.cashflow.national_surplus_rate_permille),
+        kosis_single_table_id: s.table_id.clone(),
+        kosis_single_url: s.url.clone(),
+    }
+}
 
 fn percent_band_index(band: &PercentBand) -> usize {
     match (band.from_percent(), band.to_percent()) {
@@ -2311,18 +2894,6 @@ fn percent_band_index(band: &PercentBand) -> usize {
         (Some(f), _) if f < 50 => 5,
         (Some(_), _) => 6,
     }
-}
-
-fn build_rate_cols(active_idx: usize) -> Vec<RateScaleCol> {
-    RATE_SCALE_LABELS
-        .into_iter()
-        .enumerate()
-        .map(|(i, label)| RateScaleCol {
-            label,
-            is_active: i == active_idx,
-            is_avg_bench: i == 3,
-        })
-        .collect()
 }
 
 fn cashflow_svg_widths(rate_idx: usize) -> (u16, u16) {
@@ -2339,23 +2910,11 @@ fn cashflow_svg_widths(rate_idx: usize) -> (u16, u16) {
 
 fn rate_badge_label(rate_idx: usize) -> &'static str {
     match rate_idx {
-        0 => "지출 점검 구간",
+        0 => "소비 점검 구간",
         1 | 2 => "평균 대비 형성권",
-        3 => "국내 평균권 (~27%)",
-        4 => "평균 상회 안정권",
-        _ => "상위 고저축 구조",
-    }
-}
-
-fn rate_verdict_label(rate_idx: usize) -> &'static str {
-    match rate_idx {
-        0 => "합산 지출이 실수령액을 웃돌아 고정지출 구조 점검이 먼저 필요해요",
-        1 => "국내 가구 평균 저축률(약 27%)보다 낮아 고정비 절감 여지를 함께 살펴보세요",
-        2 => "국내 가구 평균 저축률(약 27%)을 향해 저축 비중을 넓혀 가는 구간이에요",
-        3 => "국내 가구 평균 저축률(약 27%)과 맞닿아 있는 안정적인 합산 저축 구조예요",
-        4 => "국내 가구 평균 저축률(약 27%)을 웃도는 탄탄한 합산 저축 구조예요",
-        5 => "실수령액의 절반 가까이를 모으는 상위권 합산 저축 구조예요",
-        _ => "실수령액의 절반 이상을 저축하는 최상위권 합산 현금흐름 구조예요",
+        3 => "전국 평균권 (27.3%)",
+        4 => "▲ 평균(27.3%) 상회",
+        _ => "▲ 상위 고저축(40%+)",
     }
 }
 
@@ -2520,6 +3079,23 @@ mod tests {
         );
         assert_eq!(parse_level("UNKNOWN"), None);
         assert_eq!(parse_level(""), None);
+    }
+
+    #[test]
+    fn eok_formatters_use_pure_integer_math_and_never_emit_man() {
+        assert_eq!(format_eok(1_087), "0.11억");
+        assert_eq!(format_eok(8_100), "0.81억");
+        assert_eq!(format_eok(19_601), "1.96억");
+        assert_eq!(format_eok(24_256), "2.43억");
+        assert_eq!(format_eok(119_500), "11.95억");
+        let band_300_500 = money(Some(3_000_000), Some(5_000_000));
+        let y1 = format_eok_accum_band(&band_300_500, 12);
+        let y3 = format_eok_accum_band(&band_300_500, 36);
+        let y5 = format_eok_accum_band(&band_300_500, 60);
+        assert_eq!(y1, "0.36~0.60억");
+        assert_eq!(y3, "1.08~1.80억");
+        assert_eq!(y5, "1.80~3.00억");
+        assert!(!y1.contains('만') && !y3.contains('만') && !y5.contains('만'));
     }
 
     #[test]

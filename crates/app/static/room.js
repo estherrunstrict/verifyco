@@ -648,23 +648,59 @@
   function percentileBadgeText(topPercent) {
     if (topPercent <= 10) return "상위 10%권";
     if (topPercent <= 25) return "상위 25%권";
-    if (topPercent <= 50) return "중위 이상 상위권";
+    if (topPercent <= 50) return "▲ 중앙값 상회";
     return "자산 형성 구간";
   }
 
-  function percentileVerdictText(topPercent) {
-    if (topPercent <= 50) {
-      return (
-        "비교 집단 100가구 중 앞에서 약 " +
-        topPercent +
-        "번째예요. 통계 중위선(50%)보다 높은 순자산 구간에 있어요."
-      );
+  function renderPrivateLandmarks(container, rows) {
+    if (!container || !Array.isArray(rows)) return;
+    container.textContent = "";
+    const existingSvg = document.querySelector("svg");
+    const ns = existingSvg ? existingSvg.namespaceURI : "http://www.w3.org/2000/svg";
+    for (const r of rows) {
+      const row = document.createElement("div");
+      row.className = "hbar-row" + (r.is_highlight ? " is-highlight" : "");
+
+      const meta = document.createElement("div");
+      meta.className = "hbar-meta";
+      const lbl = document.createElement("span");
+      lbl.className = "hbar-lbl";
+      lbl.append(document.createTextNode(r.label));
+      if (r.badge) {
+        lbl.append(document.createTextNode(" "));
+        const pin = document.createElement("em");
+        pin.className = "hbar-pin";
+        pin.textContent = r.badge;
+        lbl.append(pin);
+      }
+      const val = document.createElement("strong");
+      val.className = "hbar-val tnum";
+      val.textContent = r.value;
+      meta.append(lbl, val);
+
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("class", "hbar-svg");
+      svg.setAttribute("viewBox", "0 0 320 10");
+      svg.setAttribute("aria-hidden", "true");
+      const bg = document.createElementNS(ns, "rect");
+      bg.setAttribute("x", "0");
+      bg.setAttribute("y", "1");
+      bg.setAttribute("width", "320");
+      bg.setAttribute("height", "8");
+      bg.setAttribute("rx", "4");
+      bg.setAttribute("class", "svg-bar-track");
+      const fg = document.createElementNS(ns, "rect");
+      fg.setAttribute("x", "0");
+      fg.setAttribute("y", "1");
+      fg.setAttribute("width", String(r.bar_w || 4));
+      fg.setAttribute("height", "8");
+      fg.setAttribute("rx", "4");
+      fg.setAttribute("class", r.bar_class || "svg-hbar-bench");
+      svg.append(bg, fg);
+
+      row.append(meta, svg);
+      container.append(row);
     }
-    return (
-      "비교 집단 100가구 중 앞에서 약 " +
-      topPercent +
-      "번째예요. 통계 중위선(50%)을 향해 순자산을 형성하는 구간이에요."
-    );
   }
 
   function renderDecileTrack(el, percentile) {
@@ -715,14 +751,43 @@
         return;
       }
       const pr = data.private;
+      const bm = data.benchmarks;
       const seg = one("[data-private-segment]");
       if (seg) seg.textContent = privateSegmentLabel(pr.segment, pr.method) + " 중 순자산";
       const badge = one("[data-private-badge]");
       if (badge) badge.textContent = percentileBadgeText(pr.top_percent);
       const top = one("[data-private-top]");
       if (top) top.textContent = String(pr.top_percent);
-      const verdict = one("[data-private-verdict]");
-      if (verdict) verdict.textContent = percentileVerdictText(pr.top_percent);
+      if (bm) {
+        const brk = one("[data-private-bracket]");
+        if (brk && bm.user_bracket_label) brk.textContent = bm.user_bracket_label;
+        const med = one("[data-private-med]");
+        if (med && bm.single_median_eok) med.textContent = bm.single_median_eok;
+        const mean = one("[data-private-mean]");
+        if (mean && bm.single_mean_eok) mean.textContent = bm.single_mean_eok;
+        const p90 = one("[data-private-p90]");
+        if (p90 && bm.single_p90_eok) p90.textContent = bm.single_p90_eok;
+        renderPrivateLandmarks(one("[data-private-landmarks]"), bm.landmarks);
+        const fin = one("[data-private-fin]");
+        if (fin && bm.fin_share_label) fin.textContent = bm.fin_share_label;
+        const real = one("[data-private-real]");
+        if (real && bm.real_share_label) real.textContent = bm.real_share_label;
+        const finRect = one("[data-private-fin-rect]");
+        const realRect = one("[data-private-real-rect]");
+        if (finRect && typeof bm.fin_svg_w === "number") {
+          finRect.setAttribute("width", String(bm.fin_svg_w));
+        }
+        if (realRect && typeof bm.fin_svg_w === "number" && typeof bm.real_svg_w === "number") {
+          realRect.setAttribute("x", String(bm.fin_svg_w));
+          realRect.setAttribute("width", String(bm.real_svg_w));
+        }
+        const kLink = one("[data-private-kosis-link]");
+        const safeKosis = bm.kosis_single_url ? safeHttpsUrl(bm.kosis_single_url) : null;
+        if (kLink && safeKosis) {
+          kLink.href = safeKosis;
+          if (bm.kosis_single_table_id) kLink.textContent = "KOSIS " + bm.kosis_single_table_id;
+        }
+      }
       renderDecileTrack(one("[data-private-deciles]"), pr.percentile);
       const meter = one("[data-private-meter]");
       if (meter) {

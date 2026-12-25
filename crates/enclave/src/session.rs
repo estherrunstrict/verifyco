@@ -156,6 +156,12 @@ pub struct PersonalHousingSummary {
     pub market_ref: PersonalBand,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonalGrossSummary {
+    pub annual_gross: PersonalBand,
+    pub deduction_rate: PersonalRateBand,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonalFactSummary {
     pub average_take_home: PersonalBand,
@@ -163,6 +169,12 @@ pub struct PersonalFactSummary {
     pub average_savings: PersonalBand,
     pub weak_year_savings: PersonalBand,
     pub savings_rate: PersonalRateBand,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gross: Option<PersonalGrossSummary>,
+    pub floor_retention_pct: u8,
+    pub accum_1y: PersonalBand,
+    pub accum_3y: PersonalBand,
+    pub accum_5y: PersonalBand,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trend: Option<Trend>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,6 +220,31 @@ const PERSONAL_SAVINGS_EDGES: [i64; 7] = [
     1000 * PERSONAL_MAN,
 ];
 const PERSONAL_RATE_EDGES: [i64; 6] = [0, 10, 20, 30, 40, 50];
+const PERSONAL_DEDUCTION_EDGES: [i64; 7] = [5, 10, 15, 20, 25, 30, 35];
+const PERSONAL_GROSS_ANNUAL_EDGES: [i64; 10] = [
+    2_000 * PERSONAL_MAN,
+    3_000 * PERSONAL_MAN,
+    4_000 * PERSONAL_MAN,
+    5_000 * PERSONAL_MAN,
+    6_000 * PERSONAL_MAN,
+    7_000 * PERSONAL_MAN,
+    8_500 * PERSONAL_MAN,
+    10_000 * PERSONAL_MAN,
+    13_000 * PERSONAL_MAN,
+    17_000 * PERSONAL_MAN,
+];
+const PERSONAL_ACCUM_EDGES: [i64; 10] = [
+    0,
+    1_500 * PERSONAL_MAN,
+    3_000 * PERSONAL_MAN,
+    5_000 * PERSONAL_MAN,
+    8_000 * PERSONAL_MAN,
+    12_000 * PERSONAL_MAN,
+    18_000 * PERSONAL_MAN,
+    25_000 * PERSONAL_MAN,
+    35_000 * PERSONAL_MAN,
+    50_000 * PERSONAL_MAN,
+];
 const PERSONAL_SCALE: i64 = 6;
 
 fn band_from_edges(edges: &[i64], won: i64) -> PersonalBand {
@@ -218,14 +255,18 @@ fn band_from_edges(edges: &[i64], won: i64) -> PersonalBand {
     }
 }
 
-fn rate_from_edges(numerator: i64, denominator: i64) -> PersonalRateBand {
-    let k = PERSONAL_RATE_EDGES.partition_point(|e| {
+fn rate_from_custom_edges(edges: &[i64], numerator: i64, denominator: i64) -> PersonalRateBand {
+    let k = edges.partition_point(|e| {
         i128::from(*e) * i128::from(denominator) <= 100 * i128::from(numerator)
     });
     PersonalRateBand {
-        from_percent: k.checked_sub(1).map(|i| PERSONAL_RATE_EDGES[i]),
-        to_percent: PERSONAL_RATE_EDGES.get(k).copied(),
+        from_percent: k.checked_sub(1).map(|i| edges[i]),
+        to_percent: edges.get(k).copied(),
     }
+}
+
+fn rate_from_edges(numerator: i64, denominator: i64) -> PersonalRateBand {
+    rate_from_custom_edges(&PERSONAL_RATE_EDGES, numerator, denominator)
 }
 
 fn allowance_mid(a: AllowanceToParents) -> i64 {
@@ -294,9 +335,52 @@ fn summarize_personal_housing(
     }
 }
 
+fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
+    let mut sum_gross: i128 = 0;
+    let mut sum_deduction: i128 = 0;
+    let mut count: i128 = 0;
+    for yr in &scrape.years {
+        let (Some(stmt), Some(_card), Some(health_paid)) =
+            (&yr.income, yr.card_and_cash, yr.health_paid)
+        else {
+            continue;
+        };
+        if stmt.income < 0 || stmt.decided_tax < 0 || health_paid < 0 {
+            continue;
+        }
+        let gross = i128::from(stmt.income);
+        let decided = i128::from(stmt.decided_tax);
+        let local = decided / 10;
+        let pension = gross
+            * i128::from(crate::provider::scrape::national_pension_employee_bp(
+                yr.year,
+            ))
+            / 10_000;
+        let deduction = (decided + local + i128::from(health_paid) + pension).min(gross);
+        sum_gross += gross;
+        sum_deduction += deduction;
+        count += 1;
+    }
+    if count == 0 {
+        return None;
+    }
+    let mean_gross = (sum_gross / count).clamp(0, i128::from(engine::MAX_AMOUNT)) as i64;
+    let denom_scaled = (sum_gross / 1_000).max(1).min(i128::from(i64::MAX)) as i64;
+    let numer_scaled = (sum_deduction / 1_000).clamp(0, i128::from(i64::MAX)) as i64;
+    Some(PersonalGrossSummary {
+        annual_gross: band_from_edges(&PERSONAL_GROSS_ANNUAL_EDGES, mean_gross),
+        deduction_rate: rate_from_custom_edges(
+            &PERSONAL_DEDUCTION_EDGES,
+            numer_scaled,
+            denom_scaled,
+        ),
+    })
+}
+
 fn summarize_personal_facts(
     v: &VerifiedInput,
     housing: Option<PersonalHousingSummary>,
+    gross: Option<PersonalGrossSummary>,
 ) -> PersonalFactSummary {
     let slice = v.years.as_slice();
     let n = slice.len() as i64;
@@ -368,15 +452,24 @@ fn summarize_personal_facts(
     };
 
     let denom = (PERSONAL_SCALE * n).max(1);
+    let mean_sav_monthly = sum_sav_scaled.div_euclid(denom);
+    let floor_sav_monthly = min_sav_scaled.div_euclid(PERSONAL_SCALE);
+    let floor_retention_pct = if mean_sav_monthly <= 0 {
+        0
+    } else {
+        ((floor_sav_monthly.max(0).saturating_mul(100)) / mean_sav_monthly).clamp(0, 100) as u8
+    };
     PersonalFactSummary {
         average_take_home: band_from_edges(&PERSONAL_FLOW_EDGES, sum_th_scaled.div_euclid(denom)),
         average_spending: band_from_edges(&PERSONAL_FLOW_EDGES, sum_sp_scaled.div_euclid(denom)),
-        average_savings: band_from_edges(&PERSONAL_SAVINGS_EDGES, sum_sav_scaled.div_euclid(denom)),
-        weak_year_savings: band_from_edges(
-            &PERSONAL_SAVINGS_EDGES,
-            min_sav_scaled.div_euclid(PERSONAL_SCALE),
-        ),
+        average_savings: band_from_edges(&PERSONAL_SAVINGS_EDGES, mean_sav_monthly),
+        weak_year_savings: band_from_edges(&PERSONAL_SAVINGS_EDGES, floor_sav_monthly),
         savings_rate: rate_from_edges(sum_sav_scaled, sum_th_scaled.max(1)),
+        gross,
+        floor_retention_pct,
+        accum_1y: band_from_edges(&PERSONAL_ACCUM_EDGES, mean_sav_monthly.saturating_mul(12)),
+        accum_3y: band_from_edges(&PERSONAL_ACCUM_EDGES, mean_sav_monthly.saturating_mul(36)),
+        accum_5y: band_from_edges(&PERSONAL_ACCUM_EDGES, mean_sav_monthly.saturating_mul(60)),
         trend,
         variation,
         years,
@@ -519,12 +612,14 @@ enum SessionState {
     AwaitingDisclosure {
         input: ZeroizedCoarseInput,
         housing: Option<PersonalHousingSummary>,
+        gross: Option<PersonalGrossSummary>,
     },
     ReadyToMint {
         input: ZeroizedCoarseInput,
         disclosure: DisclosureChoice,
         flagged: bool,
         housing: Option<PersonalHousingSummary>,
+        gross: Option<PersonalGrossSummary>,
     },
 }
 
@@ -970,6 +1065,7 @@ impl SessionStore {
         }
 
         let housing_summary = scrape.housing.as_ref().map(summarize_personal_housing);
+        let gross_summary = summarize_personal_gross(&scrape);
         let verified =
             to_verified_input(scrape, answers, net_assets).map_err(SessionError::Convert)?;
         let coarse = CoarseInput::from_verified(verified, &requested_checks)
@@ -977,7 +1073,7 @@ impl SessionStore {
         let private_result = verified_private_result(coarse.as_verified(), &self.table)
             .map_err(|_| SessionError::MissingSegment)?;
         let personal_facts =
-            summarize_personal_facts(coarse.as_verified(), housing_summary.clone());
+            summarize_personal_facts(coarse.as_verified(), housing_summary.clone(), gross_summary);
         let flagged = !private_result.failed_checks.is_empty();
         let years_used = coarse.years_used();
         let packed = ZeroizedCoarseInput::pack(&coarse).map_err(SessionError::Token)?;
@@ -992,6 +1088,7 @@ impl SessionStore {
                         SessionState::AwaitingDisclosure {
                             input: packed,
                             housing: housing_summary,
+                            gross: gross_summary,
                         }
                     } else {
                         SessionState::ReadyToMint {
@@ -999,6 +1096,7 @@ impl SessionStore {
                             disclosure: DisclosureChoice::Hold,
                             flagged: false,
                             housing: housing_summary,
+                            gross: gross_summary,
                         }
                     };
                     Ok(())
@@ -1024,7 +1122,7 @@ impl SessionStore {
 
     pub fn preview(&self, id: &SessionId) -> Result<FinishPreview, SessionError> {
         let now = self.clock.now();
-        let (packed, expected_checks, partner, flagged, housing) = {
+        let (packed, expected_checks, partner, flagged, housing, gross) = {
             let mut map = self.lock();
             let entry = map.get_live_mut(id, now)?;
             match &entry.state {
@@ -1032,6 +1130,7 @@ impl SessionStore {
                     input,
                     flagged,
                     housing,
+                    gross,
                     ..
                 } => (
                     ZeroizedCoarseInput {
@@ -1042,6 +1141,7 @@ impl SessionStore {
                     entry.spec.partner,
                     *flagged,
                     housing.clone(),
+                    *gross,
                 ),
                 SessionState::AwaitingDisclosure { .. } => {
                     return Err(SessionError::DisclosureRequired);
@@ -1054,7 +1154,7 @@ impl SessionStore {
             .map_err(SessionError::Token)?;
         let private_result = verified_private_result(coarse.as_verified(), &self.table)
             .map_err(|_| SessionError::MissingSegment)?;
-        let personal_facts = summarize_personal_facts(coarse.as_verified(), housing);
+        let personal_facts = summarize_personal_facts(coarse.as_verified(), housing, gross);
         scrub_coarse_input(coarse);
         Ok(FinishPreview {
             private_result,
@@ -1074,34 +1174,43 @@ impl SessionStore {
         let mut map = self.lock();
         let entry = map.get_live_mut(id, now)?;
         let next = match std::mem::replace(&mut entry.state, SessionState::Finishing) {
-            SessionState::AwaitingDisclosure { input, housing } => SessionState::ReadyToMint {
+            SessionState::AwaitingDisclosure {
+                input,
+                housing,
+                gross,
+            } => SessionState::ReadyToMint {
                 input,
                 disclosure: choice,
                 flagged: true,
                 housing,
+                gross,
             },
             SessionState::ReadyToMint {
                 input,
                 flagged: true,
                 housing,
+                gross,
                 ..
             } => SessionState::ReadyToMint {
                 input,
                 disclosure: choice,
                 flagged: true,
                 housing,
+                gross,
             },
             SessionState::ReadyToMint {
                 input,
                 disclosure,
                 flagged: false,
                 housing,
+                gross,
             } => {
                 entry.state = SessionState::ReadyToMint {
                     input,
                     disclosure,
                     flagged: false,
                     housing,
+                    gross,
                 };
                 return Err(SessionError::NotFlagged);
             }

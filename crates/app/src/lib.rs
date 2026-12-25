@@ -7,6 +7,7 @@ pub mod http;
 pub mod payments;
 pub mod rooms;
 pub mod table {
+    pub mod benchmarks;
     pub mod build;
     pub mod published;
 }

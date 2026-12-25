@@ -1,0 +1,109 @@
+# Official Korean national household, single-person, and newlywed benchmark figures (2026 edition).
+# Loaded at startup from `BENCHMARK_PATH` when set, or embedded by default in `crates/app`.
+# Amounts are in 만원 (10,000 KRW); shares/rates are in permille (tenths of a percent, e.g. 273 = 27.3%).
+# Update annually alongside `tables/published/<year>.toml` when 국가데이터처 updates KOSIS.
+
+[meta]
+edition = "2026.12"
+compiled_on = "2026-12-03"
+read_on = "2026-12-11"
+primary_producer = "국가데이터처·금융감독원·한국은행"
+primary_survey = "2026년 가계금융복지조사"
+newlywed_survey = "2025년 신혼 가구 행정통계"
+
+[all_households]
+net_assets_median_manwon = 24256
+net_assets_mean_manwon = 49799
+net_assets_p90_manwon = 119500
+top10_share_permille = 470
+annual_income_mean_manwon = 7587
+annual_disposable_mean_manwon = 6152
+monthly_disposable_mean_manwon = 513
+table_id = "DT_1HDAAA21"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA21"
+compiled_on = "2026-12-03"
+read_on = "2026-12-11"
+
+[cashflow]
+national_surplus_rate_permille = 273
+high_savings_rate_permille = 400
+national_monthly_surplus_manwon = 140
+single_monthly_disposable_mean_manwon = 278
+single_monthly_spend_mean_manwon = 169
+table_id = "DT_1HDAAA04"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA04"
+compiled_on = "2026-12-03"
+read_on = "2026-12-11"
+
+[single_household]
+net_assets_p25_manwon = 1087
+net_assets_median_manwon = 8100
+net_assets_mean_manwon = 19601
+net_assets_p75_manwon = 23421
+net_assets_p90_manwon = 50890
+financial_asset_share_permille = 341
+real_asset_share_permille = 659
+financial_asset_mean_manwon = 8060
+real_asset_mean_manwon = 15606
+table_id = "DT_1HDAAA04"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA04"
+compiled_on = "2026-12-03"
+read_on = "2026-12-11"
+
+[newlywed]
+annual_income_mean_manwon = 8225
+income_over_1eok_share_permille = 268
+dual_earner_share_permille = 622
+home_ownership_share_permille = 452
+loan_holder_share_permille = 866
+loan_median_manwon = 19300
+est_monthly_savings_mean_manwon = 195
+table_id = "DT_1NW1001"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1NW1001"
+compiled_on = "2026-12-10"
+read_on = "2026-12-11"
+
+[[age_segments]]
+label = "20대 이하"
+age_from = 20
+age_to = 29
+median_manwon = 4600
+mean_manwon = 8417
+table_id = "DT_1HDAAA06"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06"
+
+[[age_segments]]
+label = "30대"
+age_from = 30
+age_to = 39
+median_manwon = 15460
+mean_manwon = 26785
+table_id = "DT_1HDAAA06"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06"
+
+[[age_segments]]
+label = "40대"
+age_from = 40
+age_to = 49
+median_manwon = 29686
+mean_manwon = 52020
+table_id = "DT_1HDAAA06"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06"
+
+[[age_segments]]
+label = "50대"
+age_from = 50
+age_to = 59
+median_manwon = 32320
+mean_manwon = 58848
+table_id = "DT_1HDAAA06"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06"
+
+[[age_segments]]
+label = "60세+"
+age_from = 60
+age_to = 120
+median_manwon = 25570
+mean_manwon = 55833
+table_id = "DT_1HDAAA06"
+url = "https://kosis.kr/statHtml/statHtml.do?orgId=101&tblId=DT_1HDAAA06"

@@ -13,6 +13,8 @@
     partnerA: null,
     mine: null,
     rawMine: null,
+    tasisGrossMan: 5800,
+    tasisMode: "full",
     inviteUrl: "",
     authMethod: "kakao",
     hasWetax: false,
@@ -20,6 +22,93 @@
     approveTotal: 2,
     approveStartedAt: 0,
   };
+
+  function estimateGrossAnnualMan(monthlyTakeHomeMan) {
+    if (monthlyTakeHomeMan <= 0) return 0;
+    const factor = monthlyTakeHomeMan >= 700 ? 1.24 : monthlyTakeHomeMan >= 450 ? 1.18 : 1.13;
+    return Math.round(monthlyTakeHomeMan * 12 * factor);
+  }
+
+  function estimateTasisTopPct(grossMan, mode) {
+    const pts = mode === "all"
+      ? [[13200, 5], [9600, 10], [6500, 20], [5000, 30], [3400, 50], [2200, 70], [1000, 90]]
+      : [[15500, 5], [11300, 10], [8000, 20], [6200, 30], [4400, 50], [3100, 70], [2200, 90]];
+    if (grossMan >= pts[0][0]) return pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [hiG, hiP] = pts[i];
+      const [loG, loP] = pts[i + 1];
+      if (grossMan >= loG) {
+        const t = (grossMan - loG) / Math.max(1, hiG - loG);
+        return Math.max(1, Math.round(loP - t * (loP - hiP)));
+      }
+    }
+    return 95;
+  }
+
+  function renderTasisPreview() {
+    const gross = state.tasisGrossMan || 5800;
+    const mode = state.tasisMode || "full";
+    const top = estimateTasisTopPct(gross, mode);
+    const grossEl = one("[data-p1-tasis-gross]");
+    const rankEl = one("[data-p1-tasis-rank]");
+    const cohortEl = one("[data-p1-tasis-cohort]");
+    if (grossEl) grossEl.textContent = formatKoreanMan(gross);
+    if (rankEl) rankEl.textContent = "상위 " + top + "%";
+    if (cohortEl) {
+      cohortEl.textContent = mode === "all"
+        ? "단기·중도입퇴사 포함 전체 근로소득자 2,107만 명 기준 (중앙값 3,400만 · 평균 4,515만)"
+        : "상시 재직 1년 만근 직장인 1,423만 명 기준 (중앙값 4,400만 · 평균 5,302만)";
+    }
+    for (const b of all("[data-p1-tasis-mode]")) {
+      b.classList.toggle("is-active", b.dataset.p1TasisMode === mode);
+    }
+  }
+
+  function estimateCoupleMortgageLimitMan(annualGrossMan, ratePct) {
+    if (annualGrossMan <= 0) return 0;
+    const maxAnnualDebtService = annualGrossMan * 0.4;
+    const r = ratePct / 100 / 12;
+    const n = 360;
+    const monthlyPmtFactor = (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+    return Math.round((maxAnnualDebtService / 12) / monthlyPmtFactor / 100) * 100;
+  }
+
+  function updateStaticMarriageSim() {
+    const box = one("[data-r2-sim-box]");
+    if (!box) return;
+    const tierMid = Number(box.dataset.tierMid || "40000");
+    const giftMan = Number(one("[data-s-sim-gift-input]", box)?.value || "0");
+    const wedMan = Number(one("[data-s-sim-wed-input]", box)?.value || "5900");
+    const giftValEl = one("[data-s-sim-gift-val]", box);
+    const giftNoteEl = one("[data-s-sim-gift-note]", box);
+    const wedValEl = one("[data-s-sim-wed-val]", box);
+    const wedNoteEl = one("[data-s-sim-wed-note]", box);
+
+    if (giftValEl) giftValEl.textContent = giftMan === 0 ? "0원" : formatKoreanMan(giftMan);
+    if (giftNoteEl) {
+      const taxable = Math.max(0, giftMan - 30000);
+      const estTax = taxable <= 0 ? 0 : taxable <= 10000 ? Math.round(taxable * 0.1 * 0.97) : Math.round((1000 + (taxable - 10000) * 0.2) * 0.97);
+      const afterNet = tierMid + giftMan;
+      const capWarn = afterNet > 51100
+        ? " · 증여 반영 시 디딤돌 자산상한(5.11억) 초과 가능(잔금·실행 시점 분산 점검)"
+        : afterNet > 34500
+          ? " · 증여 반영 시 버팀목 자산상한(3.45억) 초과 가능"
+          : " · 정책자금 자산 상한 이내";
+      giftNoteEl.textContent = estTax === 0
+        ? "양가 합산 3.0억 혼인·기본공제 범위 내 예상 증여세 0원" + capWarn
+        : "3.0억 공제 초과분 예상 증여세 약 " + formatKoreanMan(estTax) + " (신고세액공제 3% 반영)" + capWarn;
+    }
+
+    if (wedValEl) wedValEl.textContent = formatKoreanMan(wedMan) + (wedMan === 5900 ? " (평균)" : "");
+    if (wedNoteEl) {
+      const diff = 5900 - wedMan;
+      wedNoteEl.textContent = diff > 0
+        ? "평균 대비 +" + formatKoreanMan(diff) + " 절감 → 신혼집 자기자본 전환 가능"
+        : diff < 0
+          ? "평균 대비 " + formatKoreanMan(Math.abs(diff)) + " 추가 지출 → 주거 자기자본 감소분 점검"
+          : "2026 평균(5,912만 원) 수준 · 주거 예산과 분리 관리 권장";
+    }
+  }
 
   function detectLiveBackend() {
     if (liveBackendPromise) return liveBackendPromise;
@@ -505,6 +594,10 @@
     const housingCard = one("[data-pf-housing-card]");
     if (housingCard) housingCard.hidden = !state.hasWetax;
 
+    state.tasisGrossMan = estimateGrossAnnualMan(inc);
+    state.tasisMode = "full";
+    renderTasisPreview();
+
     const sealBtn = one("[data-seal-token]");
     if (sealBtn) {
       sealBtn.textContent = state.partnerA
@@ -562,6 +655,96 @@
     one("[data-r2-alloc-80]").textContent = formatKoreanMan(Math.round(midNet * 0.8));
     one("[data-r2-alloc-10a]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
     one("[data-r2-alloc-10b]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
+
+    const estGross = estimateGrossAnnualMan(combInc);
+    const grossLo = Math.max(2000, Math.floor((estGross * 0.9) / 500) * 500);
+    const grossHi = Math.ceil((estGross * 1.1) / 500) * 500;
+    const grossBandEl = one("[data-r2-gross-band]");
+    if (grossBandEl) grossBandEl.textContent = formatShortEok(grossLo) + " ~ " + formatShortEok(grossHi);
+
+    const soloBadge = one("[data-r2-solo-badge]");
+    if (soloBadge) soloBadge.hidden = !(estGross > 7500 && estGross <= 13000);
+
+    const beoOk = midNet <= 34500 && estGross <= 10000;
+    const didOk = midNet <= 51100 && estGross <= 10000;
+    const bogOk = estGross <= 10000;
+    const newOk = midNet <= 51100 && estGross <= 20000;
+
+    const loanTitle = one("[data-r2-loan-title]");
+    const loanDesc = one("[data-r2-loan-desc]");
+    if (loanTitle && loanDesc) {
+      if (didOk || beoOk) {
+        loanTitle.textContent = beoOk ? "신혼전용 버팀목 · 디딤돌 적격 구간" : "신혼전용 디딤돌 우선 활용 구간";
+        loanDesc.textContent = "2026.10.19 시행 1인 소득 특례(맞벌이 한쪽 소득 7,500만/8,500만 이하 시 부부합산 최대 1억 허용)까지 함께 대조해 보세요.";
+      } else if (newOk) {
+        loanTitle.textContent = "출산 계획 시 신생아 특례 · 아니면 주기형 주담대";
+        loanDesc.textContent = "일반 신혼 정책모기지 상한을 넘더라도 2년 내 출산 계획 시 합산 2억까지 신생아 특례 대상이 열려요.";
+      } else {
+        loanTitle.textContent = "5년 주기형 시중은행 주담대 중심 설계";
+        loanDesc.textContent = "정책자금 상한 초과 구간이므로 수도권 스트레스 DSR 3단계 가산금리가 낮은 5년 주기형이 유리해요.";
+      }
+    }
+
+    const loanList = one("[data-r2-loan-list]");
+    if (loanList) {
+      const tracks = [
+        {
+          name: "신혼전용 버팀목 (전세)",
+          ok: beoOk,
+          limit: "수도권 최대 3억 · 연 1.9~3.3%",
+          note: "합산 7,500만(1인 소득 특례 시 최대 1억) · 순자산 3.45억 이하",
+        },
+        {
+          name: "신혼전용 디딤돌 (매매)",
+          ok: didOk,
+          limit: "최대 4억 · 연 2.35~3.65%",
+          note: "합산 8,500만(1인 소득 특례 시 최대 1억) · 순자산 5.11억 이하",
+        },
+        {
+          name: "특례·신혼 보금자리론",
+          ok: bogOk,
+          limit: "최대 3.6~4.2억 · 고정금리",
+          note: "신혼 합산 8,500만~1억 이하 · 주택가격 6억 이하(DSR 미적용)",
+        },
+        {
+          name: "신생아 특례 구입·전세",
+          ok: newOk,
+          limit: "매매 최대 5억 / 전세 3억 · 저금리",
+          note: "2년 내 출산 가구 · 맞벌이 합산 2억 이하 · 순자산 5.11억 이하",
+        },
+      ];
+      loanList.innerHTML = tracks.map((tr) => (
+        '<div class="ed-loan-row">' +
+          '<div class="ed-loan-top"><strong class="ed-loan-name">' + tr.name + '</strong>' +
+          '<span class="' + (tr.ok ? "ed-tint-badge ed-badge-green" : "chip chip-gray") + '">' + (tr.ok ? "적격 가능" : "상한 점검") + '</span></div>' +
+          '<div class="ed-loan-mid tnum">' + tr.limit + '</div>' +
+          '<p class="ed-loan-note">' + tr.note + '</p>' +
+        '</div>'
+      )).join("");
+    }
+
+    const perLo = estimateCoupleMortgageLimitMan(grossLo, 4.1 + 1.2);
+    const perHi = estimateCoupleMortgageLimitMan(grossHi, 4.1 + 1.2);
+    const varLo = estimateCoupleMortgageLimitMan(grossLo, 4.1 + 3.0);
+    const varHi = estimateCoupleMortgageLimitMan(grossHi, 4.1 + 3.0);
+    const perEl = one("[data-r2-dsr-periodic]");
+    const varEl = one("[data-r2-dsr-variable]");
+    if (perEl) perEl.textContent = formatShortEok(perLo) + " ~ " + formatShortEok(perHi);
+    if (varEl) varEl.textContent = formatShortEok(varLo) + " ~ " + formatShortEok(varHi);
+
+    const simBox = one("[data-r2-sim-box]");
+    if (simBox) {
+      simBox.dataset.tierMid = String(midNet);
+      const capB = one("[data-r2-cap-beotimmok]", simBox);
+      const capD = one("[data-r2-cap-didimdol]", simBox);
+      if (capB) capB.textContent = midNet <= 34500 ? "3.45억 이내 (여유 약 " + formatShortEok(34500 - midNet) + ")" : "3.45억 상한 초과 구간";
+      if (capD) capD.textContent = midNet <= 51100 ? "5.11억 이내 (여유 약 " + formatShortEok(51100 - midNet) + ")" : "5.11억 상한 초과 구간";
+      const gInp = one("[data-s-sim-gift-input]", simBox);
+      const wInp = one("[data-s-sim-wed-input]", simBox);
+      if (gInp) gInp.value = "0";
+      if (wInp) wInp.value = "5900";
+      updateStaticMarriageSim();
+    }
 
     const cleanBox = one("[data-report-clean]");
     if (cleanBox) cleanBox.hidden = !opts.verified;
@@ -826,6 +1009,16 @@
       }
     } else if (t.hasAttribute("data-share-report")) {
       doShareReport();
+    } else if (t.dataset.p1TasisMode) {
+      state.tasisMode = t.dataset.p1TasisMode;
+      renderTasisPreview();
+    } else if (t.hasAttribute("data-purge-static-report")) {
+      history.replaceState(null, "", location.pathname);
+      state.partnerA = null;
+      state.mine = null;
+      state.rawMine = null;
+      state.inviteUrl = "";
+      showView("start");
     } else if (t.dataset.goView === "start") {
       history.replaceState(null, "", location.pathname);
       state.partnerA = null;
@@ -857,6 +1050,13 @@
 
   document.addEventListener("input", (e) => {
     if (e.target.matches("[data-kakao-input]")) syncKakaoPreview();
+    if (e.target.matches("[data-s-sim-gift-input], [data-s-sim-wed-input]")) updateStaticMarriageSim();
+    if (e.target.matches("[data-static-quick-fin], [data-static-quick-debt]")) {
+      const fin = parseMan(one("[data-static-quick-fin]")?.value) || 0;
+      const debt = parseMan(one("[data-static-quick-debt]")?.value) || 0;
+      const netInp = one("#s-net");
+      if (netInp && (fin > 0 || debt > 0)) netInp.value = String(fin - debt);
+    }
     const idForm = e.target.closest('[data-form="enclave-identity"]');
     if (idForm) {
       updateIdentityReadiness(idForm);

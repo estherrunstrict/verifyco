@@ -158,6 +158,7 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/icon-chart.png", get(icon_chart))
         .route("/static/icon-chat.png", get(icon_chat))
         .route("/static/icon-spark.png", get(icon_spark))
+        .route("/static/push-chime.wav", get(push_chime))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
             "/api/rooms",
@@ -2418,6 +2419,14 @@ async fn icon_spark() -> Response {
     asset(
         include_bytes!("../../static/icon-spark.png"),
         "image/png",
+        "public, max-age=604800",
+    )
+}
+
+async fn push_chime() -> Response {
+    asset(
+        include_bytes!("../../static/push-chime.wav"),
+        "audio/wav",
         "public, max-age=604800",
     )
 }

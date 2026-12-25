@@ -278,6 +278,10 @@
 
     const submitButtons = Array.from(document.querySelectorAll('button[type="submit"]'));
     for (const btn of submitButtons) btn.disabled = true;
+    primePushAlarmFromGesture();
+    const chosenMethod = method.value;
+    const chosenCarrier = needsCarrier && carrier ? carrier.value : "kt";
+    rememberAuthSelection(chosenMethod, chosenCarrier);
     try {
       const res = await fetch("/v1/sessions/" + sessionId() + "/auth", {
         method: "POST",
@@ -290,19 +294,17 @@
             phone: phoneDigits,
             rrn_back: rrnBack,
             include_wetax: includeWetax,
-            carrier: needsCarrier && carrier ? carrier.value : "kt",
+            carrier: chosenCarrier,
           },
-          method: method.value,
+          method: chosenMethod,
         }),
       });
       if (rrnInput) rrnInput.value = "";
       if (res.ok) {
-        try {
-          sessionStorage.setItem("verify:auth_method", method.value);
-        } catch {
-          // Restricted WebView storage.
+        const transitioned = await transitionToApproveInPlace();
+        if (!transitioned) {
+          window.location.assign("/s/" + sessionId() + "/approve");
         }
-        window.location.assign("/s/" + sessionId() + "/approve");
         return;
       }
       const data = await res.json().catch(() => ({}));
@@ -346,8 +348,45 @@
   };
 
   let sharedAudioCtx = null;
+  let sharedBellAudio = null;
+  let bellPrimed = false;
+  let activeAuthMethod = null;
+  let activeAuthCarrier = null;
 
-  function unlockPushAudio() {
+  function ensureBellAudio() {
+    if (!sharedBellAudio && typeof Audio === "function") {
+      try {
+        sharedBellAudio = new Audio("/static/push-chime.wav");
+        sharedBellAudio.preload = "auto";
+        sharedBellAudio.load();
+      } catch {
+        sharedBellAudio = null;
+      }
+    }
+    return sharedBellAudio;
+  }
+
+  function primePushAlarmFromGesture() {
+    const bell = ensureBellAudio();
+    if (bell && !bellPrimed) {
+      try {
+        bell.muted = true;
+        const p = bell.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            bell.pause();
+            bell.currentTime = 0;
+            bell.muted = false;
+            bell.volume = 1.0;
+            bellPrimed = true;
+          }).catch(() => {
+            bell.muted = false;
+          });
+        }
+      } catch {
+        // Ignore media prime error.
+      }
+    }
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     try {
@@ -355,15 +394,189 @@
       if (sharedAudioCtx.state === "suspended") {
         sharedAudioCtx.resume().catch(() => {});
       }
+      const silent = sharedAudioCtx.createBuffer(1, 1, 22050);
+      const src = sharedAudioCtx.createBufferSource();
+      src.buffer = silent;
+      src.connect(sharedAudioCtx.destination);
+      src.start(0);
     } catch {
-      // Audio unavailable.
+      // AudioContext unavailable.
     }
   }
 
-  function firePushArrivalSignal() {
+  function rememberAuthSelection(methodVal, carrierVal) {
+    activeAuthMethod = methodVal || "kakao";
+    activeAuthCarrier = carrierVal || "kt";
+    try {
+      sessionStorage.setItem("verify:auth_method", activeAuthMethod);
+      sessionStorage.setItem("verify:auth_carrier", activeAuthCarrier);
+    } catch {
+      // Restricted WebView storage.
+    }
+  }
+
+  async function transitionToApproveInPlace() {
+    try {
+      const targetPath = "/s/" + sessionId() + "/approve";
+      const res = await fetch(targetPath, { cache: "no-store" });
+      if (!res.ok) return false;
+      const html = await res.text();
+      const parsed = new DOMParser().parseFromString(html, "text/html");
+      const nextApp = parsed.querySelector(".app");
+      const curApp = one(".app");
+      if (!nextApp || !curApp || !parsed.body) return false;
+
+      document.body.dataset.page = parsed.body.dataset.page || "approve";
+      if (parsed.body.dataset.approvals) {
+        document.body.dataset.approvals = parsed.body.dataset.approvals;
+      }
+      if (parsed.body.dataset.factOnly) {
+        document.body.dataset.factOnly = parsed.body.dataset.factOnly;
+      } else {
+        delete document.body.dataset.factOnly;
+      }
+      if (parsed.title) document.title = parsed.title;
+      curApp.replaceChildren(...Array.from(nextApp.childNodes));
+      window.history.replaceState(null, "", targetPath);
+      window.scrollTo(0, 0);
+      syncKakaoInAppSheet();
+      startApprovePoll();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function playSynthBellFallback() {
+    if (!sharedAudioCtx) return;
+    try {
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      if (sharedAudioCtx.state !== "running") return;
+      const now = sharedAudioCtx.currentTime;
+      const notes = [
+        [698.46, 0.0, 0.2],
+        [880.0, 0.13, 0.24],
+        [1046.5, 0.26, 0.36],
+      ];
+      for (const [freq, offset, dur] of notes) {
+        const osc = sharedAudioCtx.createOscillator();
+        const gain = sharedAudioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + offset);
+        gain.gain.setValueAtTime(0.0001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.24, now + offset + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+        osc.connect(gain);
+        gain.connect(sharedAudioCtx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.02);
+      }
+    } catch {
+      // Ignore synth errors.
+    }
+  }
+
+  function playPushChimeSound() {
+    const bell = ensureBellAudio();
+    let playedMedia = false;
+    if (bell) {
+      try {
+        bell.muted = false;
+        bell.volume = 1.0;
+        bell.currentTime = 0;
+        const p = bell.play();
+        playedMedia = true;
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            playSynthBellFallback();
+          });
+        }
+      } catch {
+        playedMedia = false;
+      }
+    }
+    if (!playedMedia) {
+      playSynthBellFallback();
+    }
+  }
+
+  function showPushToastBanner(stepNum, isReminder) {
+    const toast = one("[data-push-toast]");
+    if (!toast) return;
+    const iconEl = one("[data-push-toast-icon]", toast);
+    const titleEl = one("[data-push-toast-title]", toast);
+    const subEl = one("[data-push-toast-sub]", toast);
+    const ctaEl = one("[data-push-toast-cta]", toast);
+
+    const method = readSelectedAuthMethod();
+    const inKakaoWebView = document.documentElement.dataset.inapp === "kakao";
+    const onMobile = isMobileTouchDevice();
+    const stepPrefix = stepNum === 3 ? "3차 주택 " : stepNum === 2 ? "2차 연말정산 " : "1차 ";
+    const appMeta =
+      method === "kakao"
+        ? {
+            icon: FLOW_ICONS.chat,
+            name: "카톡",
+            sub: "카톡 '카카오톡 지갑' 채팅방에서 서명해 주세요",
+            cta: "카톡 열기 →",
+            isKakao: true,
+          }
+        : method === "toss"
+          ? {
+              icon: FLOW_ICONS.card,
+              name: "토스",
+              sub: "토스 앱 알림함에서 서명해 주세요",
+              cta: "토스 열기 →",
+              isKakao: false,
+            }
+          : method === "naver"
+            ? {
+                icon: FLOW_ICONS.shield,
+                name: "네이버",
+                sub: "네이버 앱 알림·인증서에서 서명해 주세요",
+                cta: "네이버 열기 →",
+                isKakao: false,
+              }
+            : {
+                icon: FLOW_ICONS.phone,
+                name: "PASS",
+                sub: "통신사 PASS 앱을 열어 서명해 주세요",
+                cta: "PASS 열기 →",
+                isKakao: false,
+              };
+
+    if (iconEl) iconEl.setAttribute("src", appMeta.icon);
+    if (titleEl) {
+      titleEl.textContent = isReminder
+        ? stepPrefix + appMeta.name + " 서명 대기 중이에요"
+        : stepPrefix + appMeta.name + " 인증 요청이 도착했어요";
+    }
+    if (subEl) subEl.textContent = appMeta.sub;
+    if (ctaEl) {
+      const canLaunch = onMobile && !(method === "kakao" && inKakaoWebView);
+      ctaEl.hidden = !canLaunch;
+      ctaEl.textContent = appMeta.cta;
+      ctaEl.classList.toggle("is-alt", !appMeta.isKakao);
+    }
+
+    toast.hidden = false;
+    toast.classList.remove("is-ringing");
+    void toast.offsetWidth;
+    toast.classList.add("is-ringing");
+  }
+
+  function hidePushToastBanner() {
+    const toast = one("[data-push-toast]");
+    if (toast) toast.hidden = true;
+  }
+
+  function firePushArrivalSignal(stepNum, isReminder) {
+    playPushChimeSound();
     try {
       if (typeof navigator.vibrate === "function") {
-        navigator.vibrate([160, 70, 160]);
+        navigator.vibrate([240, 90, 240, 90, 320]);
       }
     } catch {
       // Vibration unsupported.
@@ -374,35 +587,24 @@
       void orbEl.offsetWidth;
       orbEl.classList.add("is-push-alert");
     }
-    if (sharedAudioCtx && sharedAudioCtx.state === "running") {
-      try {
-        const now = sharedAudioCtx.currentTime;
-        const playNote = (freq, start, dur) => {
-          const osc = sharedAudioCtx.createOscillator();
-          const gain = sharedAudioCtx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(freq, start);
-          gain.gain.setValueAtTime(0.0001, start);
-          gain.gain.exponentialRampToValueAtTime(0.055, start + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-          osc.connect(gain);
-          gain.connect(sharedAudioCtx.destination);
-          osc.start(start);
-          osc.stop(start + dur + 0.01);
-        };
-        playNote(784, now, 0.14);
-        playNote(1046.5, now + 0.13, 0.22);
-      } catch {
-        // Ignore audio errors.
-      }
-    }
+    showPushToastBanner(stepNum || 1, Boolean(isReminder));
   }
 
   function readSelectedAuthMethod() {
+    if (activeAuthMethod) return activeAuthMethod;
     try {
       return sessionStorage.getItem("verify:auth_method") || "kakao";
     } catch {
       return "kakao";
+    }
+  }
+
+  function readSelectedCarrier() {
+    if (activeAuthCarrier) return activeAuthCarrier;
+    try {
+      return sessionStorage.getItem("verify:auth_carrier") || "kt";
+    } catch {
+      return "kt";
     }
   }
 
@@ -416,6 +618,9 @@
     const btnIcon = one("[data-open-app-icon]");
     const btnLabel = one("[data-open-app-label]");
     const tip = one("[data-push-quiet-tip]");
+    if (checking || finalizing) {
+      hidePushToastBanner();
+    }
     if (!btn && !tip) return;
 
     if (checking || finalizing) {
@@ -434,15 +639,15 @@
           btn.hidden = false;
           btn.classList.remove("is-dark-app");
           if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.chat);
-          if (btnLabel) btnLabel.textContent = "카톡 열고 '카카오 인증서' 확인 →";
+          if (btnLabel) btnLabel.textContent = "카톡 열고 '카카오톡 지갑' 확인 →";
         } else {
           btn.hidden = true;
         }
       }
       if (tip) {
         tip.textContent = inKakaoWebView
-          ? "카톡 인앱에선 배너 대신 '카카오 인증서' 채팅에 도착해요"
-          : "카톡 열림·PC카톡 활성 시 배너 없이 지갑 채팅에 도착해요";
+          ? "카톡 인앱에선 배너 대신 '카카오톡 지갑' 채팅에 도착해요"
+          : "PC카톡 활성 시 폰 배너가 생략돼요 · 카톡 지갑 확인";
       }
       return;
     }
@@ -469,20 +674,36 @@
       return;
     }
 
-    if (btn) btn.hidden = true;
+    if (btn) {
+      btn.hidden = !onMobile;
+      btn.classList.add("is-dark-app");
+      if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.phone);
+      if (btnLabel) btnLabel.textContent = "통신사 PASS 앱 바로 열기 →";
+    }
     if (tip) tip.textContent = "배너가 안 뜨면 통신사 PASS 앱을 직접 열어 주세요";
   }
 
   function launchSelectedAuthApp() {
+    if (!isMobileTouchDevice()) return;
     const method = readSelectedAuthMethod();
-    const scheme =
-      method === "kakao"
-        ? ["kakaotalk", ""].join("://")
-        : method === "toss"
-          ? ["supertoss", ""].join("://")
-          : method === "naver"
-            ? ["naversearchapp", "default?version=1"].join("://")
-            : null;
+    const carrier = readSelectedCarrier();
+    let scheme = null;
+    if (method === "kakao") {
+      if (document.documentElement.dataset.inapp === "kakao") return;
+      scheme = ["kakaotalk", ""].join("://");
+    } else if (method === "toss") {
+      scheme = ["supertoss", ""].join("://");
+    } else if (method === "naver") {
+      scheme = ["naversearchapp", "default?version=1"].join("://");
+    } else if (method === "pass") {
+      const passHost =
+        carrier === "skt"
+          ? "tauthlink"
+          : carrier === "lg_uplus"
+            ? "upluscorporation"
+            : "ktauthexternalcall";
+      scheme = [passHost, ""].join("://");
+    }
     if (scheme) {
       window.location.href = scheme;
     }
@@ -903,6 +1124,7 @@
     let morphTimer = null;
     let stepAutoTimer1 = null;
     let stepAutoTimer2 = null;
+    let reminderChimeTimer = null;
     const pageStartedAt = Date.now();
     let stepEnteredAt = Date.now();
     let hiddenSince = null;
@@ -914,17 +1136,29 @@
     let frameCursor = 0;
     let lastAlertedPushStep = 0;
 
+    function armReminderChime(forStep) {
+      if (reminderChimeTimer) window.clearTimeout(reminderChimeTimer);
+      reminderChimeTimer = window.setTimeout(() => {
+        if (!stopped && !finalizing && !document.hidden && !latestChecking && currentStep === forStep) {
+          firePushArrivalSignal(forStep, true);
+        }
+      }, 12000);
+    }
+
     if (isFactOnly) {
       syncPushChannelGuide(false, false);
       lastAlertedPushStep = 1;
-      firePushArrivalSignal();
+      firePushArrivalSignal(1, false);
+      armReminderChime(1);
     }
 
     function clearAutoTimers() {
       if (stepAutoTimer1) window.clearTimeout(stepAutoTimer1);
       if (stepAutoTimer2) window.clearTimeout(stepAutoTimer2);
+      if (reminderChimeTimer) window.clearTimeout(reminderChimeTimer);
       stepAutoTimer1 = null;
       stepAutoTimer2 = null;
+      reminderChimeTimer = null;
     }
 
     function stopAllApproveTimers() {
@@ -1112,7 +1346,8 @@
           }
           if (!latestChecking && currentStep > lastAlertedPushStep) {
             lastAlertedPushStep = currentStep;
-            firePushArrivalSignal();
+            firePushArrivalSignal(currentStep, false);
+            armReminderChime(currentStep);
           }
           syncPushChannelGuide(latestChecking, finalizing);
           syncConfirmControl(data.progress);
@@ -2251,8 +2486,17 @@
     }
   });
 
+  document.addEventListener("pointerdown", () => {
+    primePushAlarmFromGesture();
+  }, { passive: true });
+
   document.addEventListener("click", (event) => {
-    unlockPushAudio();
+    primePushAlarmFromGesture();
+    const toast = event.target.closest("[data-push-toast]");
+    if (toast && !event.target.closest("[data-action]")) {
+      launchSelectedAuthApp();
+      return;
+    }
     const orb = event.target.closest("[data-approve-orb]");
     if (orb) {
       if (typeof triggerInteractivePing === "function") triggerInteractivePing();
@@ -2381,9 +2625,16 @@
 
   function init() {
     syncKakaoInAppSheet();
-    if (page() === "identity") updateIdentityReadiness(one('[data-form="identity"]'));
-    else if (page() === "approve") startApprovePoll();
-    else if (page() === "questions" && document.body.dataset.ready === "true") loadReadyPreview();
+    if (page() === "identity") {
+      ensureBellAudio();
+      preloadApproveIcons();
+      updateIdentityReadiness(one('[data-form="identity"]'));
+    } else if (page() === "approve") {
+      ensureBellAudio();
+      startApprovePoll();
+    } else if (page() === "questions" && document.body.dataset.ready === "true") {
+      loadReadyPreview();
+    }
   }
 
   window.addEventListener("pageshow", (event) => {

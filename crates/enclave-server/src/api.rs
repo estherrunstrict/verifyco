@@ -331,6 +331,13 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         );
     }
 
+    if *method == Method::GET && path == "/static/push-chime.wav" {
+        return static_asset(
+            include_bytes!("../../app/static/push-chime.wav"),
+            "audio/wav",
+        );
+    }
+
     if *method == Method::GET
         && let Some(icon_bytes) = match path {
             "/static/icon-wipe.png" => Some(&include_bytes!("../../app/static/icon-wipe.png")[..]),

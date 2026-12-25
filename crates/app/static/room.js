@@ -1807,8 +1807,8 @@
         }
         if (noteOut) {
           noteOut.textContent = activeMode === "verified"
-            ? "내 숫자를 빼도 상대 금액은 알 수 없어요."
-            : "직접 입력한 숫자는 계산 직후 바로 지워져요.";
+            ? "2인 방 1회 결제 · 7일 미완료 100% 자동 환불"
+            : "가계금융복지조사 공표통계 기준 · 가입 없음";
         }
         if (ctaLink) {
           ctaLink.href = activeMode === "verified" ? "/?mode=verified" : "/?mode=free";
@@ -1824,12 +1824,12 @@
 
     const records = [
       {
-        icon: "/static/icon-lock.png",
+        icon: "/static/icon-doc.png",
         see: "최근 3개년 세후 소득 평균",
         wipe: "연도별 · 개인별 원본 금액",
       },
       {
-        icon: "/static/icon-wipe.png",
+        icon: "/static/icon-chart.png",
         see: "연말정산 지출 · 건보료 기반 저축 여력",
         wipe: "개별 카드 · 현금영수증 내역",
       },
@@ -1839,7 +1839,7 @@
         wipe: "민간 신용점수 · 대출 조회 없음",
       },
       {
-        icon: "/static/icon-pair.png",
+        icon: "/static/icon-home.png",
         see: "보유 주택 여부 · 공시가격 구간",
         wipe: "상세 주소 · 등기 원본 정보",
       },
@@ -1885,6 +1885,13 @@
         if (stepFill) stepFill.dataset.step = String(idx);
         if (stepTitle) stepTitle.textContent = item.title;
         if (stepDesc) stepDesc.textContent = item.desc;
+      });
+    }
+
+    const trustCards = all("[data-trust-card]");
+    for (const card of trustCards) {
+      card.addEventListener("click", () => {
+        for (const c of trustCards) c.classList.toggle("is-active", c === card);
       });
     }
 

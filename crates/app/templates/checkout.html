@@ -3,7 +3,7 @@
 {% block scripts %}{% if widget_client_key.is_some() %}<script src="https://js.tosspayments.com/v2/standard" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="checkout" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 1 / 4</span></header>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 1 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-active"></span><span class="stepper-bar"></span><span class="stepper-bar"></span><span class="stepper-bar"></span></div>
 </div>

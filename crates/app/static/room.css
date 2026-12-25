@@ -132,7 +132,7 @@ main > form, main > .content { flex: 1; }
   height: 26px;
   border-radius: 8px;
   flex: none;
-  background: #ffffff url("/static/fairprove-logo.jpg") center / 22px 22px no-repeat;
+  background: #ffffff url("/static/fairprove-logo.jpg?v=2") center / 22px 22px no-repeat;
 }
 .brand-link, .brand-link:hover { color: var(--ink); text-decoration: none; }
 .brand-co { color: var(--accent); font-weight: 700; }
@@ -2439,7 +2439,7 @@ body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #ffffff url("/static/fairprove-logo.jpg") center / 24px 24px no-repeat;
+  background: #ffffff url("/static/fairprove-logo.jpg?v=2") center / 24px 24px no-repeat;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
   color: transparent;
   font-size: 0;

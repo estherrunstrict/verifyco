@@ -6,14 +6,14 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>추가 질문 · FairProve</title>
-<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
+<link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-top-title>{% if ready %}내 실측 결과{% else %}거의 다 됐어요{% endif %}</span></header>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill" data-top-title>{% if ready %}내 실측 결과{% else %}거의 다 됐어요{% endif %}</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="4" data-stepper>
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span></div>
 <span class="stepper-meta">4 / 4</span>

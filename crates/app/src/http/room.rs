@@ -2689,7 +2689,7 @@ async fn fairprove_logo() -> Response {
     asset(
         include_bytes!("../../static/fairprove-logo.jpg"),
         "image/jpeg",
-        "public, max-age=604800",
+        "no-cache",
     )
 }
 

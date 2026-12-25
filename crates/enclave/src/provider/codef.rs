@@ -510,6 +510,18 @@ impl CodefProvider {
         self.config.one_shot_hometax
     }
 
+    /// Hometax `납세증명서(국세완납증명)` (`KR_PB_NT_083`) is officially closed every night
+    /// from 22:00 to 06:00 KST (`CF-12041`), whereas `소득금액증명` and `연말정산간소화` stay open.
+    /// Scoped to real HTTPS CODEF endpoints so local HTTP test harnesses run deterministically.
+    fn is_hometax_tax_cert_night_window(&self) -> bool {
+        if !self.config.api_base.starts_with("https://") {
+            return false;
+        }
+        let kst_secs = UnixSeconds::now().0.saturating_add(9 * 3_600);
+        let kst_hour = kst_secs.rem_euclid(86_400) / 3_600;
+        !(6..22).contains(&kst_hour)
+    }
+
     /// Zero-PII step progress `(step, total, korean_label)` for a specific provider handle.
     pub fn progress_for(&self, handle_raw: &str) -> Option<(u8, u8, &'static str)> {
         self.step_progress_for(handle_raw)
@@ -894,7 +906,8 @@ impl CodefProvider {
             } else {
                 2
             };
-            let label = if self.config.skip_tax_cert {
+            let skip_tax = self.config.skip_tax_cert || self.is_hometax_tax_cert_night_window();
+            let label = if skip_tax {
                 "1단계 · 홈택스 소득금액증명 (최근 3년)"
             } else {
                 "1단계 · 홈택스 소득 3개년 · 납세증명"
@@ -965,7 +978,8 @@ impl CodefProvider {
         if self.config.one_shot_hometax {
             let run_wetax = Self::should_run_wetax(identity);
             let total_steps = if run_wetax { 3 } else { 2 };
-            let skip_tax_cert = self.config.skip_tax_cert;
+            let skip_tax_cert =
+                self.config.skip_tax_cert || self.is_hometax_tax_cert_night_window();
             let label = if skip_tax_cert {
                 "1단계 · 홈택스 소득금액증명 (최근 3년)"
             } else {
@@ -1070,39 +1084,18 @@ impl CodefProvider {
                             .await
                     }
                 };
-                let nat_res = match first_nat_res {
-                    Err(ProviderError::Unavailable) => {
-                        tokio::time::sleep(self.queued_settle_delay()).await;
-                        match self
-                            .post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
-                            .await
-                        {
-                            Err(ProviderError::Unavailable) => {
-                                let fresh_id = format!("vc-nt-{}", Self::random_hex_16());
-                                let fresh_body =
-                                    build_national_tax_body(identity, method, &fresh_id);
-                                self.post_product(
-                                    NATIONAL_TAX_CERT_PATH,
-                                    &fresh_body,
-                                    "national_tax",
-                                )
-                                .await
-                            }
-                            ok_or_other => ok_or_other,
-                        }
-                    }
-                    other => other,
-                };
-                let nat_data = match nat_res? {
-                    CodefOutcome::Ok(data) => data,
-                    CodefOutcome::TwoWay(mut two_way) => {
+                match first_nat_res {
+                    Ok(CodefOutcome::Ok(data)) => Some(parse_national_tax_arrears(data)?),
+                    Ok(CodefOutcome::TwoWay(mut two_way)) => {
                         let mut attempt = 0usize;
-                        loop {
-                            if attempt == 0 {
-                                tokio::time::sleep(self.queued_settle_delay()).await;
-                            } else {
-                                self.wait_two_way_slot(handle, 1, attempt).await;
-                            }
+                        let nat_data_opt = loop {
+                            self.set_pending_cancel(
+                                handle,
+                                NATIONAL_TAX_CERT_PATH,
+                                nat_body.clone(),
+                                &two_way,
+                            );
+                            self.wait_two_way_slot(handle, 1, attempt).await;
                             let mut cont =
                                 build_two_way_continue_body(nat_body.clone(), &two_way, true);
                             let res = self
@@ -1110,17 +1103,27 @@ impl CodefProvider {
                                 .await;
                             scrub_json_value(&mut cont);
                             drop(cont);
-                            match res? {
-                                CodefOutcome::Ok(data) => break data,
-                                CodefOutcome::TwoWay(next) => {
+                            match res {
+                                Ok(CodefOutcome::Ok(data)) => break Some(data),
+                                Ok(CodefOutcome::TwoWay(next)) => {
                                     two_way = next;
                                     attempt += 1;
                                 }
+                                Err(ProviderError::Unavailable) => break None,
+                                Err(err) => return Err(err),
                             }
+                        };
+                        match nat_data_opt {
+                            Some(data) => Some(parse_national_tax_arrears(data)?),
+                            None => None,
                         }
                     }
-                };
-                Some(parse_national_tax_arrears(nat_data)?)
+                    // When Hometax `납세증명서` is in maintenance / outside 06:00~22:00 KST
+                    // (`CF-12041`), degrade `national_tax` gracefully to `None` instead of
+                    // firing a second unauthenticated 2-way push or aborting 3-year income fetch.
+                    Err(ProviderError::Unavailable) => None,
+                    Err(err) => return Err(err),
+                }
             };
 
             // Push 2 (연말정산간소화 0004 다건 요청): stagger all 3 귀속 years 600ms apart under

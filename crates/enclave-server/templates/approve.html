@@ -6,14 +6,14 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>서명 자동 감지 · FairProve</title>
-<link rel="icon" href="/static/fairprove-logo.jpg" type="image/jpeg">
+<link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="approve" data-session="{{ session_id }}" data-approvals="{{ approvals_per_person }}"{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-stepper-meta><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span data-stepper-text>3 / 4</span></span></header>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill" data-stepper-meta><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span data-stepper-text>3 / 4</span></span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar" data-stepper-final></span></div>
 </div>

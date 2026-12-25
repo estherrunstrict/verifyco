@@ -5,7 +5,7 @@
 {% block scripts %}{% if kakao_js_key.is_some() %}<script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="invite" data-token="{{ token }}" data-verified="{% if verified %}true{% else %}false{% endif %}"{% if let Some(kkey) = kakao_js_key %} data-kakao-js-key="{{ kkey }}"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">{% if me_done %}<img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 내 차례 완료{% else %}<img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대{% endif %}</span></header>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill">{% if me_done %}<img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 내 차례 완료{% else %}<img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대{% endif %}</span></header>
 <div class="content flow-screen">
 <div class="flow-head">
 <span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> {{ level_label }} · 숫자 비공개</span>

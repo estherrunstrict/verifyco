@@ -2,7 +2,7 @@
 {% block title %}결과 반영 · FairProve{% endblock %}
 {% block body %}data-page="return" data-token="{{ token }}"{% if is_error %} data-return-error-mode="true"{% endif %}{% if is_reverify %} data-return-reverify="true"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 간편인증</span></header>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 간편인증</span></header>
 <div class="content flow-screen flow-center">
 {% if is_error %}
 <div class="orb-stage">

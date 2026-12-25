@@ -165,6 +165,7 @@ struct MockCodefState {
     use_two_year: AtomicBool,
     truncate_nhis: AtomicBool,
     fail_local_tax: AtomicBool,
+    fail_national_tax_cf12041: AtomicBool,
     percent_encode_responses: AtomicBool,
     // Maps jti -> PhoneState, plus FIFO queue of active jtis for approve/cancel from Harness.
     phones: Mutex<HashMap<String, PhoneState>>,
@@ -389,7 +390,16 @@ async fn spawn_mock_codef(state: Arc<MockCodefState>) -> String {
                         }
                     }
                     "/v1/kr/public/nt/proof-issue/tax-cert-all" => {
-                        write_http_response(&mut stream, 200, &enc(FIX_NATIONAL_TAX)).await;
+                        if state.fail_national_tax_cf12041.load(Ordering::Relaxed) {
+                            let night_closed = json!({
+                                "result": { "code": "CF-12041", "message": "서비스 이용시간이 아닙니다" },
+                                "data": {}
+                            })
+                            .to_string();
+                            write_http_response(&mut stream, 200, &enc(&night_closed)).await;
+                        } else {
+                            write_http_response(&mut stream, 200, &enc(FIX_NATIONAL_TAX)).await;
+                        }
                     }
                     "/v1/kr/public/mw/localtax-payment-certificate/inquiry" => {
                         if state.fail_local_tax.load(Ordering::Relaxed) {
@@ -617,6 +627,50 @@ async fn codef_one_shot_hometax_waits_for_explicit_confirm_without_burning_retri
         .unwrap();
     assert_eq!(scrape.years.len(), 3);
     assert_eq!(scrape.arrears.national_tax, Some(false));
+}
+
+#[tokio::test]
+async fn codef_one_shot_hometax_degrades_gracefully_when_national_tax_returns_cf12041() {
+    let h = CodefHarness::new(false).await;
+    h.state
+        .fail_national_tax_cf12041
+        .store(true, Ordering::Relaxed);
+    let cfg = CodefConfig::new(
+        CodefEnv::Sandbox,
+        CodefCredentials {
+            client_id: "sandbox-cid".into(),
+            client_secret: "sandbox-csec".into(),
+            public_key: test_spki_b64(),
+        },
+        Some(h.base_url.clone()),
+        Some(h.base_url.clone()),
+        false,
+    )
+    .unwrap()
+    .with_one_shot_hometax(true)
+    .with_allow_masked_sandbox(false);
+    let provider = Arc::new(CodefProvider::new(cfg).unwrap());
+
+    let known = Secret::new(h.known());
+    let pending = provider.start(&known, AuthMethod::Kakao).await.unwrap();
+    let handle = pending.handle().clone();
+    let handle_str = handle.to_string();
+
+    let p_clone = Arc::clone(&provider);
+    let fetch_task = tokio::spawn(async move { p_clone.fetch(pending, years()).await });
+
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    h.approve(&handle);
+    provider.confirm_for(Some(&handle_str));
+    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+        .await
+        .expect("completed within timeout")
+        .unwrap()
+        .unwrap();
+    assert_eq!(scrape.years.len(), 3);
+    assert_eq!(scrape.arrears.national_tax, None);
+    // 1 initial proof_income + 1 continuation proof_income + 1 national_tax (no extra retry spam) + 3 yeartax = 6 calls
+    assert_eq!(provider.call_count(), 6);
 }
 
 #[tokio::test]

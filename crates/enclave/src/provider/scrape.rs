@@ -36,6 +36,10 @@ pub struct ScrapeSignals {
     pub financial_income_annual_max_won: i64,
     /// Whether housing rent/mortgage repayment tax deduction appeared in year-end tax records.
     pub has_housing_loan_deduction: bool,
+    /// Back-calculated latest-year Jeonse loan principal (`주택임차차입금`) in Won.
+    pub estimated_jeonse_debt_won: i64,
+    /// Back-calculated latest-year Mortgage loan principal (`장기주택저당차입금`) in Won.
+    pub estimated_mortgage_debt_won: i64,
     /// Number of non-self family dependents detected in year-end tax records.
     pub detected_dependents: u8,
 }

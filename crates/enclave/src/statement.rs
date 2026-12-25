@@ -38,6 +38,10 @@ pub struct StatementSummary {
     /// `true` for an unmodified single-revision PDF certificate; `false` if incremental edits or
     /// mismatched dates were detected, or when input is plain screen text.
     pub pdf_integrity_ok: bool,
+    /// Optional static document profile (`"credit4u"`, `"bank_debt_cert"`, `"exchange"`,
+    /// `"certificate"`) without naming any specific financial institution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_profile: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +200,7 @@ fn parse_pdf_bytes(bytes: &[u8]) -> Result<StatementSummary, StatementError> {
 }
 
 fn collect_pdf_strings_from_slice(slice: &[u8], out: &mut String) {
+    let before_len = out.len();
     let mut i = 0usize;
     while i < slice.len() && out.len() < MAX_TOTAL_TEXT_BYTES {
         match slice[i] {
@@ -265,8 +270,10 @@ fn collect_pdf_strings_from_slice(slice: &[u8], out: &mut String) {
             _ => i += 1,
         }
     }
-    // Also append UTF-8 text runs directly when stream contains plain UTF-8 text or XML metadata.
-    if let Ok(utf8) = std::str::from_utf8(slice)
+    // Append UTF-8 text runs directly only when no PDF `(...)` / `<hex>` string literals were extracted
+    // (e.g. plain XMP/XML metadata streams), avoiding duplicate raw `(...) Tj` operator text.
+    if out.len() == before_len
+        && let Ok(utf8) = std::str::from_utf8(slice)
         && out.len() + utf8.len() <= MAX_TOTAL_TEXT_BYTES
     {
         out.push('\n');
@@ -299,6 +306,13 @@ fn append_decoded_pdf_bytes(bytes: &[u8], out: &mut String) {
         out.push(' ');
         return;
     }
+    if !bytes.contains(&0x00)
+        && let Ok(s) = std::str::from_utf8(bytes)
+    {
+        out.push_str(s);
+        out.push(' ');
+        return;
+    }
     if bytes.len() >= 4
         && bytes.len().is_multiple_of(2)
         && bytes.iter().step_by(2).any(|&b| (0xAC..=0xD7).contains(&b))
@@ -311,11 +325,6 @@ fn append_decoded_pdf_bytes(bytes: &[u8], out: &mut String) {
         }
         let decoded = String::from_utf16_lossy(&u16s);
         out.push_str(&decoded);
-        out.push(' ');
-        return;
-    }
-    if let Ok(s) = std::str::from_utf8(bytes) {
-        out.push_str(s);
         out.push(' ');
     }
 }
@@ -767,6 +776,294 @@ fn classify_context(ctx: &str) -> Option<Bucket> {
     None
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitScale {
+    One,
+    Thousand,
+    TenThousand,
+    Million,
+}
+
+impl UnitScale {
+    fn to_manwon(self, raw: i64) -> i64 {
+        match self {
+            UnitScale::One => (raw + 5_000) / 10_000,
+            UnitScale::Thousand => (raw + 5) / 10,
+            UnitScale::TenThousand => raw,
+            UnitScale::Million => raw.saturating_mul(100),
+        }
+    }
+
+    fn min_standalone_raw(self) -> i64 {
+        match self {
+            // At least 100,000 won (10만 원) so row numbers / days / percentages are ignored.
+            UnitScale::One => 100_000,
+            // At least 100 천원 (10만 원) so row indices `1`, `2`, `3` or `3건` are ignored.
+            UnitScale::Thousand => 100,
+            UnitScale::TenThousand => 10,
+            UnitScale::Million => 1,
+        }
+    }
+}
+
+fn detect_doc_unit_scale(text: &str, is_credit4u: bool) -> UnitScale {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact.contains("단위:천원") || compact.contains("(천원)") {
+        UnitScale::Thousand
+    } else if compact.contains("단위:백만원") || compact.contains("(백만원)") {
+        UnitScale::Million
+    } else if compact.contains("단위:만원") || compact.contains("(만원)") {
+        UnitScale::TenThousand
+    } else if compact.contains("단위:원") || compact.contains("(원)") {
+        UnitScale::One
+    } else if is_credit4u {
+        UnitScale::Thousand
+    } else {
+        UnitScale::One
+    }
+}
+
+fn is_date_or_code_token(tok: &str) -> bool {
+    let t = tok.trim_matches(|c: char| matches!(c, '|' | '(' | ')' | '[' | ']' | ',' | ';'));
+    if t.is_empty() {
+        return true;
+    }
+    if t.contains('%')
+        || t.ends_with('건')
+        || t.ends_with('년')
+        || t.ends_with('월')
+        || t.ends_with('일')
+    {
+        return true;
+    }
+    // Dates like 2024.05.10, 2024-05-10, 2024/05/10 or account numbers with '-'
+    if t.contains('-') || t.contains('/') || t.contains(':') {
+        return true;
+    }
+    if t.contains('.') {
+        return true;
+    }
+    // Unformatted 8-digit YYYYMMDD date (e.g. 20240510)
+    if t.len() == 8
+        && t.bytes().all(|b| b.is_ascii_digit())
+        && (t.starts_with("19") || t.starts_with("20"))
+    {
+        return true;
+    }
+    false
+}
+
+/// Parses a single whitespace-delimited token inside a structured Credit4U / bank-debt table into
+/// `Some(manwon)` (supporting both explicit Korean units and table-level `UnitScale`, plus `"0"`).
+fn parse_table_money_token(tok: &str, scale: UnitScale, allow_zero: bool) -> Option<i64> {
+    if is_date_or_code_token(tok) {
+        return None;
+    }
+    let trimmed = tok.trim_matches(|c: char| matches!(c, '|' | '(' | ')' | '[' | ']' | ';'));
+    if trimmed.is_empty() {
+        return None;
+    }
+    if allow_zero && (trimmed == "0" || trimmed == "0원" || trimmed == "0천원") {
+        return Some(0);
+    }
+    if let Some(rest) = trimmed.strip_suffix("천원") {
+        let cleaned: String = rest.chars().filter(|&c| c != ',').collect();
+        if let Ok(n) = cleaned.parse::<i64>()
+            && (0..=500_000_000).contains(&n)
+        {
+            return Some((n + 5) / 10);
+        }
+    }
+    if trimmed.contains('억') || trimmed.contains('만') || trimmed.ends_with('원') {
+        return parse_line_amount_manwon(trimmed);
+    }
+    let has_comma = trimmed.contains(',');
+    let cleaned: String = trimmed.chars().filter(|&c| c != ',').collect();
+    if cleaned.is_empty() || cleaned.len() > 13 || !cleaned.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let raw = cleaned.parse::<i64>().ok()?;
+    // Require comma formatting or >= min_standalone_raw so serial codes / row indices aren't read as money.
+    if raw < scale.min_standalone_raw() {
+        return None;
+    }
+    if !has_comma && matches!(scale, UnitScale::One) && raw < 1_000_000 {
+        return None;
+    }
+    let man = scale.to_manwon(raw);
+    (0..=50_000_000).contains(&man).then_some(man)
+}
+
+/// Extracts total remaining loan principal (in 만원) from a Korean Credit Information Services
+/// (`한국신용정보원 크레딧포유 본인신용정보 열람서`) PDF/text or a commercial bank debt certificate
+/// (`부채증명서` / `금융거래확인서`), handling both newline-per-row and PDF `Tj` space-separated
+/// streams, `(단위: 천원)` / `(단위: 원)` scaling, and `[약정금액, 대출잔액]` column pairs.
+fn extract_structured_loan_doc(text: &str) -> Option<(i64, &'static str)> {
+    let is_credit4u = text.contains("한국신용정보원")
+        || text.contains("크레딧포유")
+        || text.contains("Credit4U")
+        || text.contains("본인신용정보");
+    let is_bank_debt_cert = !is_credit4u
+        && (text.contains("부채증명")
+            || text.contains("금융거래확인서")
+            || text.contains("대출잔액증명")
+            || text.contains("채무잔액증명"));
+    if !is_credit4u && !is_bank_debt_cert {
+        return None;
+    }
+    let profile = if is_credit4u {
+        "credit4u"
+    } else {
+        "bank_debt_cert"
+    };
+    let scale = detect_doc_unit_scale(text, is_credit4u);
+
+    // Isolate the active loan table slice (`대출정보` / `대출내역` / `여신거래`) and stop before
+    // guarantee, credit-card, or inquiry sections so non-loan limits are never summed.
+    let start_idx = [
+        "[대출정보]",
+        "대출정보",
+        "대출내역",
+        "여신거래내역",
+        "대출현황",
+    ]
+    .iter()
+    .filter_map(|kw| text.find(kw))
+    .min()
+    .unwrap_or(0);
+    let after_start = &text[start_idx..];
+    let end_rel = [
+        "채무보증",
+        "보증정보",
+        "카드정보",
+        "신용카드",
+        "조회정보",
+        "신용조회",
+        "공공정보",
+    ]
+    .iter()
+    .filter_map(|kw| after_start.find(kw).filter(|&pos| pos > 12))
+    .min()
+    .unwrap_or(after_start.len());
+    let loan_slice = &after_start[..end_rel];
+
+    let saw_no_loans = [
+        "내역이 없습니다",
+        "내역이없습니다",
+        "해당사항 없음",
+        "해당사항없음",
+        "조회된 내역이 없",
+        "정보가 없습니다",
+    ]
+    .iter()
+    .any(|kw| loan_slice.contains(kw));
+
+    let raw_tokens: Vec<&str> = loan_slice
+        .split(|c: char| c.is_whitespace() || c == '|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut explicit_total_man: Option<i64> = None;
+    let mut row_balances_sum: i64 = 0;
+    let mut saw_any_loan_figure = false;
+
+    let resolve_run_balance = |run: &[i64]| -> Option<i64> {
+        match run {
+            [] => None,
+            [only] => Some(*only),
+            [.., prev, last] => {
+                // Standard Credit4U & bank certificate column order: `[약정금액(한도), 대출잔액]`.
+                if *prev > 0 && *last <= prev.saturating_mul(12) / 10 {
+                    Some(*last)
+                } else {
+                    Some(prev.saturating_add(*last))
+                }
+            }
+        }
+    };
+
+    let mut i = 0usize;
+    while i < raw_tokens.len() {
+        let tok = raw_tokens[i];
+        let is_total_kw = matches!(
+            tok,
+            "합계" | "총계" | "소계" | "잔액합계" | "대출총액" | "총대출잔액" | "채무합계"
+        ) || (i + 1 < raw_tokens.len()
+            && ((tok == "총" && raw_tokens[i + 1].contains("대출잔액"))
+                || (tok.contains("대출잔액") && raw_tokens[i + 1].contains("합계"))
+                || (tok.contains("채무잔액") && raw_tokens[i + 1].contains("합계"))));
+
+        if is_total_kw {
+            let mut look = i + 1;
+            if look < raw_tokens.len()
+                && (raw_tokens[look].contains("대출잔액") || raw_tokens[look].contains("합계"))
+            {
+                look += 1;
+            }
+            // Skip an optional count token like `3건` right after `합계`
+            if look < raw_tokens.len() && raw_tokens[look].ends_with('건') {
+                look += 1;
+            }
+            let mut total_run: Vec<i64> = Vec::new();
+            while look < raw_tokens.len() && total_run.len() < 3 {
+                if let Some(val) =
+                    parse_table_money_token(raw_tokens[look], scale, !total_run.is_empty())
+                {
+                    total_run.push(val);
+                    look += 1;
+                } else if raw_tokens[look] == ":" || raw_tokens[look] == "-" {
+                    look += 1;
+                } else {
+                    break;
+                }
+            }
+            if let Some(bal) = resolve_run_balance(&total_run) {
+                explicit_total_man = Some(explicit_total_man.map_or(bal, |prev| prev.max(bal)));
+                saw_any_loan_figure = true;
+                i = look;
+                continue;
+            }
+        }
+
+        if let Some(first_val) = parse_table_money_token(tok, scale, false) {
+            let mut run = vec![first_val];
+            let mut j = i + 1;
+            while j < raw_tokens.len() && run.len() < 3 {
+                // Allow `"0"` or `"-"` (`0` remaining balance on minus-account / repaid loan) right after contracted amount
+                if raw_tokens[j] == "-" {
+                    run.push(0);
+                    j += 1;
+                    break;
+                } else if let Some(next_val) = parse_table_money_token(raw_tokens[j], scale, true) {
+                    run.push(next_val);
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if let Some(bal) = resolve_run_balance(&run) {
+                row_balances_sum = row_balances_sum.saturating_add(bal);
+                saw_any_loan_figure = true;
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+
+    if let Some(total) = explicit_total_man {
+        return Some((total, profile));
+    }
+    if saw_any_loan_figure {
+        return Some((row_balances_sum, profile));
+    }
+    if saw_no_loans {
+        return Some((0, profile));
+    }
+    None
+}
+
 fn extract_summary_from_text(
     text: &str,
     kind: StatementKind,
@@ -774,6 +1071,18 @@ fn extract_summary_from_text(
     meta_date: Option<String>,
 ) -> Result<StatementSummary, StatementError> {
     let as_of_date = meta_date.or_else(|| detect_date_in_text(text));
+    if let Some((structured_debt_manwon, profile)) = extract_structured_loan_doc(text) {
+        return Ok(StatementSummary {
+            kind,
+            financial_manwon: 0,
+            crypto_manwon: 0,
+            debt_manwon: structured_debt_manwon,
+            net_manwon_hint: None,
+            as_of_date,
+            pdf_integrity_ok,
+            doc_profile: Some(profile),
+        });
+    }
     let is_crypto_doc = text.contains("업비트") || text.contains("두나무") || text.contains("빗썸");
 
     let lines: Vec<&str> = text
@@ -876,6 +1185,14 @@ fn extract_summary_from_text(
         return Err(StatementError::NoAmountsFound);
     }
 
+    let doc_profile = if is_crypto_doc {
+        Some("exchange")
+    } else if kind == StatementKind::PdfCertificate {
+        Some("certificate")
+    } else {
+        None
+    };
+
     Ok(StatementSummary {
         kind,
         financial_manwon,
@@ -884,6 +1201,7 @@ fn extract_summary_from_text(
         net_manwon_hint: net_hint,
         as_of_date,
         pdf_integrity_ok,
+        doc_profile,
     })
 }
 
@@ -915,5 +1233,43 @@ mod tests {
         let tampered_pdf = "%PDF-1.7\n1 0 obj << /CreationDate (D:20261220120000) /ModDate (D:20261224120000) >> endobj\n(잔고증명 900,000,000원)\n%%EOF".as_bytes();
         let err = parse_statement_in_memory(Zeroizing::new(tampered_pdf.to_vec())).unwrap_err();
         assert_eq!(err, StatementError::TamperedPdf);
+    }
+
+    #[test]
+    fn parses_credit4u_all_bank_loan_pdf_stream_and_bank_debt_certificate() {
+        // 1. Single-line PDF `Tj` stream from Credit4U (`단위: 천원`):
+        //    - KB mortgage: contracted 300,000천원, remaining balance 268,000천원 (26,800만)
+        //    - Kakao credit loan: contracted 50,000천원, remaining balance 32,000천원 (3,200만)
+        //    - Shinhan minus account: limit 30,000천원, remaining balance 0천원 (0만)
+        //    - Followed by credit-card / guarantee section that must NOT be summed into debt!
+        let credit4u_pdf = "%PDF-1.7\n1 0 obj << /CreationDate (D:20261226080000) /ModDate (D:20261226080000) >> endobj\n2 0 obj <<>> stream\n(한국신용정보원 본인신용정보 열람서) Tj (대출정보) Tj ((단위: 천원)) Tj (국민은행) Tj (주택담보대출) Tj (2023.08.14) Tj (2053.08.14) Tj (300,000) Tj (268,000) Tj (카카오뱅크) Tj (일반신용대출) Tj (2025.02.01) Tj (2027.02.01) Tj (50,000) Tj (32,000) Tj (신한은행) Tj (한도대출) Tj (2024.06.10) Tj (2027.06.10) Tj (30,000) Tj (0) Tj (신용카드) Tj (한도) Tj (20,000) Tj\nendstream\n%%EOF".as_bytes();
+        let c4u = parse_statement_in_memory(Zeroizing::new(credit4u_pdf.to_vec())).unwrap();
+        assert_eq!(c4u.kind, StatementKind::PdfCertificate);
+        assert!(c4u.pdf_integrity_ok);
+        assert_eq!(c4u.doc_profile, Some("credit4u"));
+        assert_eq!(c4u.debt_manwon, 30_000);
+        assert_eq!(c4u.financial_manwon, 0);
+
+        // 2. Credit4U with bottom `합계` row (`380,000 | 300,000`) must not double-count rows + total
+        let credit4u_with_total = "한국신용정보원 크레딧포유 본인신용정보 열람서\n2026-12-26\n[대출정보] (단위: 천원)\n우리은행 | 전세자금대출 | 2024.05.01 | 2026.05.01 | 200,000 | 180,000\n하나은행 | 신용대출 | 2025.01.15 | 2027.01.15 | 80,000 | 54,000\n합계 | 280,000 | 234,000";
+        let c4u_tot =
+            parse_statement_in_memory(Zeroizing::new(credit4u_with_total.as_bytes().to_vec()))
+                .unwrap();
+        assert_eq!(c4u_tot.doc_profile, Some("credit4u"));
+        assert_eq!(c4u_tot.debt_manwon, 23_400);
+
+        // 3. Zero-loan Credit4U report (`조회된 내역이 없습니다`) confirms debt_manwon == 0
+        let credit4u_zero =
+            "한국신용정보원 본인신용정보 열람서\n[대출정보] (단위: 천원)\n조회된 내역이 없습니다.";
+        let c4u_zero =
+            parse_statement_in_memory(Zeroizing::new(credit4u_zero.as_bytes().to_vec())).unwrap();
+        assert_eq!(c4u_zero.doc_profile, Some("credit4u"));
+        assert_eq!(c4u_zero.debt_manwon, 0);
+
+        // 4. Commercial bank `금융거래확인서 (단위: 원)` with `[대출금액, 대출잔액]`
+        let bank_cert = "%PDF-1.7\n1 0 obj << /CreationDate (D:20261226080000) >> endobj\n2 0 obj <<>> stream\n(금융거래확인서) Tj ((단위: 원)) Tj (대출내역) Tj (주택담보대출) Tj (2022-04-15) Tj (250,000,000) Tj (215,400,000) Tj (신용대출) Tj (2025-01-10) Tj (40,000,000) Tj (28,000,000) Tj\nendstream\n%%EOF".as_bytes();
+        let bcert = parse_statement_in_memory(Zeroizing::new(bank_cert.to_vec())).unwrap();
+        assert_eq!(bcert.doc_profile, Some("bank_debt_cert"));
+        assert_eq!(bcert.debt_manwon, 24_340);
     }
 }

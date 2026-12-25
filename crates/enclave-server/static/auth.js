@@ -2430,7 +2430,10 @@
       const grossMidMan = pf.gross && pf.gross.annual_gross
         ? bandRangeMan(pf.gross.annual_gross, 4800).mid
         : Math.round(bandRangeMan(pf.average_take_home, 350).mid * 12 * 1.18);
-      const debtMan = sessionDraft.hasExact ? sessionDraft.debtMan : 0;
+      const fallbackHousingDebtMan = pf.gross && pf.gross.estimated_housing_debt
+        ? bandRangeMan(pf.gross.estimated_housing_debt, 0).mid
+        : 0;
+      const debtMan = sessionDraft.hasExact ? sessionDraft.debtMan : fallbackHousingDebtMan;
       const dsrPeriodicMan = estimateMortgageLimitMan(grossMidMan, 4.1 + 1.2, debtMan);
       const dsrVariableMan = estimateMortgageLimitMan(grossMidMan, 4.1 + 3.0, debtMan);
       const policyBuyMan = grossMidMan <= 8500 && baseNetMan <= 51100 ? 40000 : 0;
@@ -3280,17 +3283,23 @@
       }
       const finEl = one("[data-fin-input]");
       const debtEl = one("[data-debt-input]");
+      const isCredit4u = data.doc_profile === "credit4u";
+      const isBankDebtCert = data.doc_profile === "bank_debt_cert";
       const totalFin = Number(data.financial_manwon || 0) + Number(data.crypto_manwon || 0);
       const curFin = readNumber((finEl && finEl.value.trim()) || "0") || 0;
       const nextFin = totalFin > 0 ? totalFin : curFin;
       if (finEl && nextFin > 0) finEl.value = String(nextFin);
-      if (debtEl && Number(data.debt_manwon || 0) > 0) {
-        debtEl.value = String(data.debt_manwon);
+      if (debtEl && (isCredit4u || isBankDebtCert || Number(data.debt_manwon || 0) > 0)) {
+        debtEl.value = String(Math.max(0, Number(data.debt_manwon || 0)));
       }
-      const badgeLabel =
-        data.kind === "pdf_certificate" && data.pdf_integrity_ok
-          ? "전자증명서 대조" + (data.as_of_date ? " (" + data.as_of_date + ")" : "")
-          : (labelHint || "화면·내역 대조");
+      const dateSuffix = data.as_of_date ? " (" + data.as_of_date + ")" : "";
+      const badgeLabel = isCredit4u
+        ? "크레딧포유 전 금융권 대조" + dateSuffix
+        : isBankDebtCert
+          ? "금융기관 부채증명 대조" + dateSuffix
+          : data.kind === "pdf_certificate" && data.pdf_integrity_ok
+            ? "전자증명서 대조" + dateSuffix
+            : (labelHint || "화면·내역 대조");
       if (srcBadge) srcBadge.textContent = badgeLabel;
       syncNetAssetsFromQuickInputs(badgeLabel);
 
@@ -3299,11 +3308,21 @@
         crossNote = "홈택스 3년 저축 흐름 대조 일치 · 원본 즉시 소거됨";
       }
       if (fb) {
-        const parts = [];
-        if (data.financial_manwon > 0) parts.push("금융 " + formatManCompact(data.financial_manwon) + "만");
-        if (data.crypto_manwon > 0) parts.push("코인 " + formatManCompact(data.crypto_manwon) + "만");
-        if (data.debt_manwon > 0) parts.push("대출 " + formatManCompact(data.debt_manwon) + "만");
-        fb.textContent = "✓ " + parts.join(" · ") + " 반영 완료 (" + crossNote + ")";
+        if (isCredit4u && Number(data.debt_manwon || 0) === 0) {
+          fb.textContent = "✓ 크레딧포유 전 금융권 대출 0원(무차입) 확인 완료 (" + crossNote + ")";
+        } else if (isCredit4u) {
+          fb.textContent =
+            "✓ 크레딧포유 전 금융권 대출 " + formatEditorialMan(data.debt_manwon) + " 반영 완료 (" + crossNote + ")";
+        } else if (isBankDebtCert) {
+          fb.textContent =
+            "✓ 금융기관 부채증명 대출 " + formatEditorialMan(data.debt_manwon) + " 반영 완료 (" + crossNote + ")";
+        } else {
+          const parts = [];
+          if (data.financial_manwon > 0) parts.push("금융 " + formatManCompact(data.financial_manwon) + "만");
+          if (data.crypto_manwon > 0) parts.push("코인 " + formatManCompact(data.crypto_manwon) + "만");
+          if (data.debt_manwon > 0) parts.push("대출 " + formatManCompact(data.debt_manwon) + "만");
+          fb.textContent = "✓ " + parts.join(" · ") + " 반영 완료 (" + crossNote + ")";
+        }
       }
     } catch {
       if (fb) fb.textContent = "일시적 통신 오류가 있었어요. 금액 버튼으로 바로 입력하셔도 됩니다.";
@@ -3365,6 +3384,10 @@
       prefillSavings3yMan = Number(pf.savings_3y_floor_manwon || 0);
       prefillInst3yMan = Number(pf.institutional_savings_3y_manwon || 0);
 
+      const estJeonseMan = Number(pf.estimated_jeonse_debt_manwon || 0);
+      const estMortgageMan = Number(pf.estimated_mortgage_debt_manwon || 0);
+      const recDebtMan = Number(pf.recommended_debt_manwon || 0);
+
       const bar = one("[data-prefill-bar]");
       const chips = [];
       if (pf.savings_3y_floor_manwon > 0) {
@@ -3375,6 +3398,12 @@
       }
       if (pf.housing_market_ref_manwon > 0) {
         chips.push("위택스 주택 약 " + formatManCompact(pf.housing_market_ref_manwon) + "만 반영");
+      }
+      if (estMortgageMan > 0) {
+        chips.push("홈택스 주담대 역산 약 " + formatManCompact(estMortgageMan) + "만");
+      }
+      if (estJeonseMan > 0) {
+        chips.push("홈택스 전세대출 역산 약 " + formatManCompact(estJeonseMan) + "만");
       }
       if (pf.nhis_gap === "current_higher") {
         chips.push("2026 건보료 기준 올해 소득 상승 반영");
@@ -3399,21 +3428,50 @@
           depHint.hidden = false;
         }
       }
-      if (pf.has_housing_loan_deduction) {
-        const fb = one("[data-statement-feedback]");
-        if (fb) {
-          fb.hidden = false;
-          fb.textContent = "홈택스 주거 대출 상환 공제가 확인되었어요. 남은 대출 원금을 입력하면 정책자금·DSR 한도가 정확해져요.";
-        }
-      }
 
       const finEl = one("[data-fin-input]");
+      const debtEl = one("[data-debt-input]");
       const netEl = one("#q-net-assets");
-      if (finEl && netEl && netEl.value.trim() === "" && pf.recommended_financial_manwon > 0) {
+      let prefilledAny = false;
+      if (finEl && finEl.value.trim() === "" && pf.recommended_financial_manwon > 0) {
         finEl.value = String(pf.recommended_financial_manwon);
-        syncNetAssetsFromQuickInputs("홈택스 실측 프리필");
-      } else if (netEl && netEl.value.trim() === "" && prefillHousingRefMan > 0) {
-        syncNetAssetsFromQuickInputs("위택스 시세 반영");
+        prefilledAny = true;
+      }
+      if (debtEl && debtEl.value.trim() === "" && recDebtMan > 0) {
+        debtEl.value = String(recDebtMan);
+        prefilledAny = true;
+      }
+      if (netEl && netEl.value.trim() === "" && (prefilledAny || prefillHousingRefMan > 0)) {
+        syncNetAssetsFromQuickInputs(
+          recDebtMan > 0 ? "홈택스 금융·대출 역산 프리필" : prefilledAny ? "홈택스 실측 프리필" : "위택스 시세 반영"
+        );
+      }
+
+      const fb = one("[data-statement-feedback]");
+      if (fb) {
+        if (recDebtMan > 0 && estJeonseMan > 0) {
+          fb.hidden = false;
+          fb.textContent =
+            "✓ 홈택스 상환공제 기준 전세대출 약 " +
+            formatEditorialMan(estJeonseMan) +
+            "(보증금 자산·대출 동시)을 자동 채웠어요. 일반 신용대출까지 한 번에 넣으려면 크레딧포유 전 은행 대출 PDF를 올려 주세요.";
+        } else if (recDebtMan > 0 && estMortgageMan > 0) {
+          fb.hidden = false;
+          fb.textContent =
+            "✓ 홈택스 이자공제 기준 주담대 원금 약 " +
+            formatEditorialMan(estMortgageMan) +
+            "을 자동 채웠어요. 신용대출 등 전체 은행 대출은 크레딧포유 PDF 1장으로 한 번에 반영돼요.";
+        } else if (estMortgageMan > 0) {
+          fb.hidden = false;
+          fb.textContent =
+            "홈택스 이자공제 기준 주담대 약 " +
+            formatEditorialMan(estMortgageMan) +
+            "이 감지되었어요. 보유 주택 시세와 대출 원금을 함께 반영하거나 크레딧포유 PDF를 올려 주세요.";
+        } else if (pf.has_housing_loan_deduction) {
+          fb.hidden = false;
+          fb.textContent =
+            "홈택스 주거 대출 상환 공제가 확인되었어요. 남은 대출 원금을 입력하거나 크레딧포유 전 은행 대출 PDF 1장을 올리면 자동 반영돼요.";
+        }
       }
     } catch {
       // Non-blocking enhancement.

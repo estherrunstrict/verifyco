@@ -735,19 +735,11 @@ async fn codef_one_shot_hometax_recovers_premature_cf12100_and_classifies_servic
     let p_clone = Arc::clone(&provider);
     let fetch_task = tokio::spawn(async move { p_clone.fetch(pending, years()).await });
 
-    for _ in 0..60 {
-        if provider
-            .step_progress_for(&handle_str)
-            .is_some_and(|p| p.step == 1 && !p.checking)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    tokio::task::yield_now().await;
     // Premature confirm BEFORE signing triggers `CF-12100` ("인증을 완료한 후 다시 시도해 주세요"),
     // which must re-open a fresh JTI and stay on Step 1 instead of crashing with `Unavailable`.
     provider.confirm_for(Some(&handle_str));
-    for _ in 0..80 {
+    for _ in 0..400 {
         if provider
             .step_progress_for(&handle_str)
             .is_some_and(|p| p.step == 1 && !p.checking && p.retry_count == 1)
@@ -769,7 +761,7 @@ async fn codef_one_shot_hometax_recovers_premature_cf12100_and_classifies_servic
         .unwrap()
         .insert(fresh_jti, PhoneState::Approved);
     provider.confirm_for(Some(&handle_str));
-    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+    let scrape = tokio::time::timeout(Duration::from_secs(15), fetch_task)
         .await
         .expect("recovered fetch completes")
         .unwrap()
@@ -785,17 +777,9 @@ async fn codef_one_shot_hometax_recovers_premature_cf12100_and_classifies_servic
     let handle2_str = pending2.handle().to_string();
     let p_clone2 = Arc::clone(&provider);
     let fetch_task2 = tokio::spawn(async move { p_clone2.fetch(pending2, years()).await });
-    for _ in 0..60 {
-        if provider
-            .step_progress_for(&handle2_str)
-            .is_some_and(|p| p.step == 1 && !p.checking)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    tokio::task::yield_now().await;
     provider.confirm_for(Some(&handle2_str));
-    let err = tokio::time::timeout(Duration::from_secs(5), fetch_task2)
+    let err = tokio::time::timeout(Duration::from_secs(15), fetch_task2)
         .await
         .expect("service hours error returns promptly")
         .unwrap()

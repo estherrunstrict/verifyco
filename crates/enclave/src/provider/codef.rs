@@ -1322,6 +1322,8 @@ impl CodefProvider {
 
             let mut inst_sav_3y: i64 = 0;
             let mut has_loan_ded = false;
+            let mut latest_jeonse_est: i64 = 0;
+            let mut latest_mortgage_est: i64 = 0;
             let mut max_deps: u8 = 0;
             let mut latest_yt_health: Option<i64> = None;
             for &y in &ys {
@@ -1330,6 +1332,8 @@ impl CodefProvider {
                     if yt.housing_loan_repay > 0 {
                         has_loan_ded = true;
                     }
+                    latest_jeonse_est = yt.jeonse_loan_principal_est;
+                    latest_mortgage_est = yt.mortgage_loan_principal_est;
                     max_deps = max_deps.max(yt.dependent_count);
                     if yt.health_paid.is_some_and(|h| h > 0) {
                         latest_yt_health = yt.health_paid;
@@ -1467,6 +1471,8 @@ impl CodefProvider {
                     institutional_savings_3y_won: inst_sav_3y,
                     financial_income_annual_max_won: income_parsed.financial_income_max,
                     has_housing_loan_deduction: has_loan_ded,
+                    estimated_jeonse_debt_won: latest_jeonse_est,
+                    estimated_mortgage_debt_won: latest_mortgage_est,
                     detected_dependents: max_deps,
                 },
             });
@@ -1570,6 +1576,8 @@ impl CodefProvider {
         let mut card_by_year: HashMap<u16, Option<i64>> = HashMap::new();
         let mut full_inst_sav_3y: i64 = 0;
         let mut full_has_loan_ded = false;
+        let mut full_latest_jeonse_est: i64 = 0;
+        let mut full_latest_mortgage_est: i64 = 0;
         let mut full_max_deps: u8 = 0;
         for (idx, year) in years.years().into_iter().enumerate() {
             let label = match idx {
@@ -1587,6 +1595,8 @@ impl CodefProvider {
             if yt.housing_loan_repay > 0 {
                 full_has_loan_ded = true;
             }
+            full_latest_jeonse_est = yt.jeonse_loan_principal_est;
+            full_latest_mortgage_est = yt.mortgage_loan_principal_est;
             full_max_deps = full_max_deps.max(yt.dependent_count);
             card_by_year.insert(year, yt.card_and_cash);
         }
@@ -1662,6 +1672,8 @@ impl CodefProvider {
                 institutional_savings_3y_won: full_inst_sav_3y,
                 financial_income_annual_max_won: income_parsed.financial_income_max,
                 has_housing_loan_deduction: full_has_loan_ded,
+                estimated_jeonse_debt_won: full_latest_jeonse_est,
+                estimated_mortgage_debt_won: full_latest_mortgage_est,
                 detected_dependents: full_max_deps,
             },
         })

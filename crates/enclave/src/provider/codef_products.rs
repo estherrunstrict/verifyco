@@ -84,6 +84,8 @@ pub struct ParsedYearEndTax {
     pub health_paid: Option<i64>,
     pub institutional_savings: i64,
     pub housing_loan_repay: i64,
+    pub jeonse_loan_principal_est: i64,
+    pub mortgage_loan_principal_est: i64,
     pub dependent_count: u8,
 }
 
@@ -851,6 +853,8 @@ pub fn parse_year_end_tax(
     let mut saw_health = false;
     let mut institutional_savings: i64 = 0;
     let mut housing_loan_repay: i64 = 0;
+    let mut jeonse_loan_principal_est: i64 = 0;
+    let mut mortgage_loan_principal_est: i64 = 0;
     let mut dependent_relations: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::new();
 
@@ -934,7 +938,7 @@ pub fn parse_year_end_tax(
                     institutional_savings = institutional_savings.saturating_add(v);
                 }
             }
-            "8" | "9" => {
+            "8" => {
                 for row in basics {
                     let v = parse_won_str(
                         row.get("resAmountPayment"),
@@ -943,6 +947,50 @@ pub fn parse_year_end_tax(
                     )?
                     .unwrap_or(0);
                     housing_loan_repay = housing_loan_repay.saturating_add(v);
+                    let explicit_bal = parse_won_str(
+                        row.get("resLoanBalance")
+                            .or_else(|| row.get("resBalance"))
+                            .or_else(|| row.get("resLoanRemAmt"))
+                            .or_else(|| row.get("resDebtAmt")),
+                        "resLoanBalance",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    if explicit_bal > 0 {
+                        jeonse_loan_principal_est =
+                            jeonse_loan_principal_est.saturating_add(explicit_bal);
+                    } else if v > 0 {
+                        let est = ((i128::from(v) * 10_000) / 450).clamp(0, 2_000_000_000) as i64;
+                        jeonse_loan_principal_est = jeonse_loan_principal_est.saturating_add(est);
+                    }
+                }
+            }
+            "9" => {
+                for row in basics {
+                    let v = parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    housing_loan_repay = housing_loan_repay.saturating_add(v);
+                    let explicit_bal = parse_won_str(
+                        row.get("resLoanBalance")
+                            .or_else(|| row.get("resBalance"))
+                            .or_else(|| row.get("resLoanRemAmt"))
+                            .or_else(|| row.get("resDebtAmt")),
+                        "resLoanBalance",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    if explicit_bal > 0 {
+                        mortgage_loan_principal_est =
+                            mortgage_loan_principal_est.saturating_add(explicit_bal);
+                    } else if v > 0 {
+                        let est = (i128::from(v) * 25).clamp(0, 3_000_000_000) as i64;
+                        mortgage_loan_principal_est =
+                            mortgage_loan_principal_est.saturating_add(est);
+                    }
                 }
             }
             _ => {
@@ -962,11 +1010,18 @@ pub fn parse_year_end_tax(
                         .any(|kw| item_nm.contains(kw) || row_ty.contains(kw))
                     {
                         institutional_savings = institutional_savings.saturating_add(v);
-                    } else if ["주택임차", "주택저당", "차입금"]
+                    } else if item_nm.contains("주택저당") || row_ty.contains("주택저당") {
+                        housing_loan_repay = housing_loan_repay.saturating_add(v);
+                        let est = (i128::from(v) * 25).clamp(0, 3_000_000_000) as i64;
+                        mortgage_loan_principal_est =
+                            mortgage_loan_principal_est.saturating_add(est);
+                    } else if ["주택임차", "차입금"]
                         .iter()
                         .any(|kw| item_nm.contains(kw) || row_ty.contains(kw))
                     {
                         housing_loan_repay = housing_loan_repay.saturating_add(v);
+                        let est = ((i128::from(v) * 10_000) / 450).clamp(0, 2_000_000_000) as i64;
+                        jeonse_loan_principal_est = jeonse_loan_principal_est.saturating_add(est);
                     }
                 }
             }
@@ -993,6 +1048,8 @@ pub fn parse_year_end_tax(
         health_paid,
         institutional_savings,
         housing_loan_repay,
+        jeonse_loan_principal_est,
+        mortgage_loan_principal_est,
         dependent_count,
     })
 }
@@ -2217,5 +2274,42 @@ mod tests {
         let yt = build_income_tax_credit_body(&id, AuthMethod::Kakao, "vc-yt", 2025);
         assert_eq!(yt["identity"], "19930417");
         assert!(yt.get("loginIdentity").is_none());
+    }
+
+    #[test]
+    fn yeartax_back_calculates_jeonse_and_mortgage_principal_or_uses_explicit_balance() {
+        let payload = json!([
+            {
+                "resDeductibleItem": "8",
+                "resDeductibleItemNm": "주택임차차입금 원리금상환액",
+                "resBasicList": [
+                    { "resAmountPayment": "7,200,000" }
+                ]
+            },
+            {
+                "resDeductibleItem": "9",
+                "resDeductibleItemNm": "장기주택저당차입금 이자상환액",
+                "resBasicList": [
+                    { "resAmountPayment": "9,600,000" }
+                ]
+            }
+        ]);
+        let parsed = parse_year_end_tax(payload, false).unwrap();
+        assert_eq!(parsed.housing_loan_repay, 16_800_000);
+        // 7,200,000 / 0.045 = 160,000,000
+        assert_eq!(parsed.jeonse_loan_principal_est, 160_000_000);
+        // 9,600,000 / 0.040 = 240,000,000
+        assert_eq!(parsed.mortgage_loan_principal_est, 240_000_000);
+
+        let explicit = json!([
+            {
+                "resDeductibleItem": "9",
+                "resBasicList": [
+                    { "resAmountPayment": "9,600,000", "resLoanBalance": "215,000,000" }
+                ]
+            }
+        ]);
+        let parsed_exp = parse_year_end_tax(explicit, false).unwrap();
+        assert_eq!(parsed_exp.mortgage_loan_principal_est, 215_000_000);
     }
 }

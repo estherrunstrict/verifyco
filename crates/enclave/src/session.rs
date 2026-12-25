@@ -178,6 +178,8 @@ pub struct PersonalGrossSummary {
     pub financial_asset_floor: Option<PersonalBand>,
     #[serde(default)]
     pub has_housing_loan_deduction: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_housing_debt: Option<PersonalBand>,
     #[serde(default)]
     pub detected_dependents: u8,
 }
@@ -191,6 +193,12 @@ pub struct SessionPrefill {
     pub housing_market_ref_manwon: i64,
     pub housing_property_count: u8,
     pub has_housing_loan_deduction: bool,
+    #[serde(default)]
+    pub estimated_jeonse_debt_manwon: i64,
+    #[serde(default)]
+    pub estimated_mortgage_debt_manwon: i64,
+    #[serde(default)]
+    pub recommended_debt_manwon: i64,
     pub detected_dependents: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nhis_current_annual: Option<PersonalBand>,
@@ -480,6 +488,13 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
             band_from_edges(&PERSONAL_ACCUM_EDGES, floor_won)
         });
 
+    let total_housing_debt_est = scrape
+        .signals
+        .estimated_jeonse_debt_won
+        .saturating_add(scrape.signals.estimated_mortgage_debt_won);
+    let estimated_housing_debt = (total_housing_debt_est > 0)
+        .then(|| band_from_edges(&PERSONAL_ACCUM_EDGES, total_housing_debt_est));
+
     Some(PersonalGrossSummary {
         annual_gross: band_from_edges(&PERSONAL_GROSS_ANNUAL_EDGES, mean_gross),
         deduction_rate: rate_from_custom_edges(
@@ -492,6 +507,7 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
         institutional_savings_3y,
         financial_asset_floor,
         has_housing_loan_deduction: scrape.signals.has_housing_loan_deduction,
+        estimated_housing_debt,
         detected_dependents: scrape.signals.detected_dependents,
     })
 }
@@ -524,9 +540,6 @@ fn build_session_prefill(scrape: &Scrape) -> SessionPrefill {
         } else {
             0
         };
-    let recommended_financial_manwon = savings_3y_floor_manwon
-        .max(institutional_savings_3y_manwon)
-        .max(financial_asset_floor_manwon);
     let (housing_market_ref_manwon, housing_property_count) = scrape
         .housing
         .as_ref()
@@ -534,6 +547,22 @@ fn build_session_prefill(scrape: &Scrape) -> SessionPrefill {
         .map_or((0, 0), |h| {
             (round_100man(h.market_ref_won), h.property_count)
         });
+    let estimated_jeonse_debt_manwon = round_100man(scrape.signals.estimated_jeonse_debt_won);
+    let estimated_mortgage_debt_manwon = round_100man(scrape.signals.estimated_mortgage_debt_won);
+    // Pair Jeonse loan principal with its returning Jeonse security deposit floor (>= 100% of loan
+    // principal) in `#q-fin-total` ("예적금·주식·채권·코인·보증금") so renters never get a negative
+    // net-asset distortion; auto-subtract mortgage principal whenever WeTax home value is present.
+    let base_financial_floor = savings_3y_floor_manwon
+        .max(institutional_savings_3y_manwon)
+        .max(financial_asset_floor_manwon);
+    let recommended_financial_manwon =
+        base_financial_floor.saturating_add(estimated_jeonse_debt_manwon);
+    let auto_mortgage_manwon = if housing_property_count > 0 {
+        estimated_mortgage_debt_manwon
+    } else {
+        0
+    };
+    let recommended_debt_manwon = estimated_jeonse_debt_manwon.saturating_add(auto_mortgage_manwon);
 
     let gross = summarize_personal_gross(scrape);
     SessionPrefill {
@@ -544,6 +573,9 @@ fn build_session_prefill(scrape: &Scrape) -> SessionPrefill {
         housing_market_ref_manwon,
         housing_property_count,
         has_housing_loan_deduction: scrape.signals.has_housing_loan_deduction,
+        estimated_jeonse_debt_manwon,
+        estimated_mortgage_debt_manwon,
+        recommended_debt_manwon,
         detected_dependents: scrape.signals.detected_dependents,
         nhis_current_annual: gross.and_then(|g| g.nhis_current_annual),
         nhis_gap: gross.and_then(|g| g.nhis_gap),

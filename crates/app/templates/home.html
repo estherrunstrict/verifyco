@@ -1,5 +1,136 @@
 {% extends "base.html" %}
-{% block meta_robots %}<meta name="description" content="서로의 연봉과 잔고는 비공개로, 공적자료로 합산 저축 여력과 클린 패스만 함께 확인하는 FairProve.">{% endblock %}
+{% block meta_robots %}
+<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+<meta name="google-site-verification" content="lVB1H6n-lPCwjz9oo1DDY4zRsg2RuBPtOng9y3EY7tk" />
+<meta name="naver-site-verification" content="4810d899164ee0bc271673fca729e956d0f6bf01" />
+<meta name="description" content="결혼을 약속하기 전 경제적인 부분을 부담 없이 오픈하는 방법. 서로의 연봉과 통장 잔고는 비공개로 두고, 국세청·건보·위택스 공적자료로 합산 저축 여력과 클린 패스만 동시에 확인하세요.">
+{% endblock %}
+{% block canonical %}
+<link rel="canonical" href="https://fairprove.com/home">
+<meta property="og:url" content="https://fairprove.com/home">
+<link rel="alternate" type="text/plain" title="FairProve LLM Guide" href="/llms.txt">
+{% endblock %}
+{% block json_ld %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://fairprove.com/#organization",
+      "name": "FairProve",
+      "url": "https://fairprove.com/home",
+      "logo": "https://fairprove.com/static/fairprove-logo.jpg",
+      "description": "결혼 전 서로의 연봉과 잔고를 비공개로 두고, 공적자료로 합산 저축 여력과 클린 패스만 동시에 확인하는 무저장 커플 재무 리포트 서비스."
+    },
+    {
+      "@type": "WebApplication",
+      "@id": "https://fairprove.com/#app",
+      "name": "FairProve",
+      "url": "https://fairprove.com/home",
+      "applicationCategory": "FinanceApplication",
+      "operatingSystem": "Web",
+      "inLanguage": "ko",
+      "provider": { "@id": "https://fairprove.com/#organization" },
+      "description": "결혼 준비 커플이 급여명세서나 통장 잔고를 직접 공개하지 않고, 국세청·건보·위택스 공적자료 기반으로 합산 저축 여력과 국세·지방세·건강보험료 클린 패스만 동시에 확인하는 서비스.",
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "무료 계산 리포트",
+          "price": "0",
+          "priceCurrency": "KRW",
+          "url": "https://fairprove.com/?mode=free"
+        },
+        {
+          "@type": "Offer",
+          "name": "간편인증 리포트 (2인 방)",
+          "price": "{{ verified_price_won }}",
+          "priceCurrency": "KRW",
+          "url": "https://fairprove.com/?mode=verified"
+        }
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "name": "결혼 전 연봉·잔고 비공개로 재무 상태 맞추는 4단계",
+      "inLanguage": "ko",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "방 열기 · 동의",
+          "text": "1회 결제로 두 자리를 열고 조회 항목과 무저장 원칙에 동의해요."
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "휴대폰 승인",
+          "text": "카카오·토스·PASS 앱에서 본인 공적자료 서명을 직접 승인해요."
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "내 결과 봉인",
+          "text": "나만 보는 화면에서 결과를 먼저 확인하고 구간 토큰으로 봉인해요."
+        },
+        {
+          "@type": "HowToStep",
+          "position": 4,
+          "name": "카톡 초대 · 동시 공개",
+          "text": "파트너도 같은 단계를 마치면 합산 저축 여력과 클린 패스가 동시에 열려요."
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "inLanguage": "ko",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "결혼 전 연봉과 잔고를 직접 말하지 않고 경제 상황을 맞추는 방법이 있나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "FairProve를 사용하면 급여명세서나 통장 잔고를 서로 보여주지 않고도, 국세청·건보·위택스 공적자료 기반으로 두 사람의 합산 저축 여력 구간과 클린 패스만 동시에 확인할 수 있어요."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "상대방이 내 숫자를 빼서 연봉이나 잔고를 역산할 수 있나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "역산할 수 없어요. 1인 백분위, 개인별 금액, 연도별 개별 수치는 합산 리포트에 포함되지 않으며 넓은 합산 구간만 공개해요."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "간편인증으로 조회한 공적자료 원본은 저장되나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "저장하지 않아요. 조회 응답과 주소 원본은 독립 보안 메모리에서 구간으로 변환된 직후 즉시 삭제돼요."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "민간 신용점수도 조회하나요? 어떤 항목을 확인하나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "민간 신용정보는 조회하지 않아요. 최근 3개년 소득금액증명, 연말정산 지출, 국세·지방세·건강보험료 체납 여부(클린 패스), 위택스 보유 주택 구간(선택)만 확인해요."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "비용과 환불 조건은 어떻게 되나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "무료 계산은 0원이며, 간편인증 리포트는 2인 방 기준 1회 {{ verified_price_display }}이에요. 7일 안에 두 사람이 완료하지 않으면 전액 자동 환불돼요."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+{% endblock %}
 {% block title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
 {% block og_title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
 {% block og_description %}연봉·잔고 없이 공적자료로 두 사람의 합산 저축 여력과 클린 패스만 함께 열어요.{% endblock %}
@@ -244,6 +375,35 @@
       <div class="fp-step-caption" aria-live="polite">
         <strong data-step-title>01 · 방 열기 · 동의</strong>
         <p data-step-desc>1회 결제로 두 자리를 열고 조회 항목에 동의해요.</p>
+      </div>
+    </section>
+
+    <section class="fp-faq" id="faq" aria-label="자주 묻는 질문">
+      <div class="fp-faq-head">
+        <p class="wp-eyebrow">FAQ</p>
+        <h2 class="fp-faq-title">자주 묻는 질문</h2>
+      </div>
+      <div class="fp-faq-list">
+        <details class="fp-faq-item">
+          <summary>결혼 전 연봉·잔고를 직접 말하지 않고 맞출 수 있나요?</summary>
+          <p>네. 서로의 급여명세서나 통장 잔고 없이, 공적자료로 합산 저축 여력 구간과 클린 패스만 동시에 열어요.</p>
+        </details>
+        <details class="fp-faq-item">
+          <summary>내 숫자를 빼서 상대 연봉을 역산할 수 있나요?</summary>
+          <p>할 수 없어요. 1인 금액·백분위·연도별 수치는 제외하고 넓은 합산 구간만 공유해요.</p>
+        </details>
+        <details class="fp-faq-item">
+          <summary>조회한 공적자료 원본은 저장되나요?</summary>
+          <p>아니요. 독립 보안 메모리에서 구간으로 바꾼 직후 즉시 삭제돼요.</p>
+        </details>
+        <details class="fp-faq-item">
+          <summary>민간 신용점수도 조회하나요?</summary>
+          <p>아니요. 최근 3개년 소득, 연말정산 지출, 국세·지방세·건강보험료 클린 패스, 위택스 주택 구간(선택)만 확인해요.</p>
+        </details>
+        <details class="fp-faq-item">
+          <summary>비용과 환불 조건은 어떻게 되나요?</summary>
+          <p>무료 계산은 0원, 간편인증은 2인 방 1회 {{ verified_price_display }}이에요. 7일 안에 끝나지 않으면 자동 환불돼요.</p>
+        </details>
       </div>
     </section>
 

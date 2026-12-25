@@ -124,6 +124,61 @@ fn now_rfc3339() -> String {
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
 }
 
+fn extract_agent_id(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get("x-agent-id")?.to_str().ok()?.trim();
+    if raw.is_empty() || raw.len() > 40 {
+        return None;
+    }
+    raw.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        .then(|| raw.to_ascii_lowercase())
+}
+
+fn conversation_guide(level: BaseLevel) -> Value {
+    match level {
+        BaseLevel::Verified => json!({
+            "handoff_note": "모바일·카카오톡 인앱 브라우저에서 열 때 링크 뒤 # 조각이 빠지지 않도록 전체 링크를 그대로 전달해 주세요.",
+            "privacy_summary": [
+                "서로의 연봉·잔고·연도별 개별 금액은 공개되지 않고 넓은 합산 구간만 함께 열려요.",
+                "국세청·건보·위택스 공적자료 원본은 계산 직후 메모리에서 즉시 삭제돼요.",
+                "두 사람이 똑같은 간편인증 단계를 마쳐야만 리포트가 동시에 열려요."
+            ],
+            "suggestions": [
+                {
+                    "tone": "담백형",
+                    "text": "결혼 준비하면서 서로 통장 까는 건 부담스러우니까, 각자 숫자는 가리고 공적자료로 합산 저축 여력만 같이 보는 리포트가 있더라. 나 먼저 해둘게, 괜찮으면 편할 때 같이 봐볼래?"
+                },
+                {
+                    "tone": "가벼운형",
+                    "text": "신혼집 예산 감 잡으려고 FairProve 열어봤어. 연봉이나 잔고는 안 보이고 둘이 합쳐서 얼마나 모을 수 있는지 구간이랑 세금 클린 패스만 같이 나온대. 7일 안에 안 끝내면 자동 환불된대!"
+                },
+                {
+                    "tone": "계획형",
+                    "text": "결혼 전 가장 조심스러운 돈 이야기를 편하게 맞추고 싶어서 준비해 봤어. 민간 신용조회 없이 최근 3개년 소득·지출 기준 합산 구간만 동시에 열리는 방식이야. 내가 먼저 봉인해 두고 링크 보낼게."
+                }
+            ]
+        }),
+        BaseLevel::SelfTyped => json!({
+            "handoff_note": "모바일·카카오톡 인앱 브라우저에서 열 때 링크 뒤 # 조각이 빠지지 않도록 전체 링크를 그대로 전달해 주세요.",
+            "privacy_summary": [
+                "직접 입력한 숫자는 상대방에게 보이지 않고 계산 직후 삭제돼요.",
+                "가계금융복지조사 공표통계 기준 합산 순자산 4단계와 월 저축 예상치만 보여요.",
+                "별도 회원가입이나 결제 없이 무료로 가볍게 맞춰볼 수 있어요."
+            ],
+            "suggestions": [
+                {
+                    "tone": "가벼운형",
+                    "text": "결혼 준비 첫 대화로 가볍게 합산 구간만 맞춰보는 무료 계산기 찾았어. 서로 입력한 숫자는 안 보이고 둘이 합친 출발선만 나온대. 재미 삼아 같이 해볼래?"
+                },
+                {
+                    "tone": "담백형",
+                    "text": "구체적인 금액을 말하기 전에 우리 두 사람 합산 순자산이 어느 구간쯤인지 먼저 보자. 입력값은 저장되지 않고 동시에 열려."
+                }
+            ]
+        }),
+    }
+}
+
 async fn agent_card(State(state): State<A2aState>, headers: HeaderMap) -> Response {
     let origin = resolved_origin(&state, &headers);
     let checks: Vec<&'static str> = state
@@ -134,16 +189,16 @@ async fn agent_card(State(state): State<A2aState>, headers: HeaderMap) -> Respon
         .collect();
     let card = json!({
         "protocolVersion": A2A_PROTOCOL_VERSION,
-        "name": "Verify.co Couple Report Agent",
-        "description": "Zero-storage couple financial compatibility and public-record Clean Pass report. Agents may propose a symmetric room and read banded shared results; humans always authenticate directly on the enclave origin.",
+        "name": "FairProve (Verify.co) Couple Report Agent",
+        "description": "결혼 전 서로의 연봉과 잔고는 비공개로 두고, 공적자료로 합산 저축 여력과 클린 패스만 동시에 확인하는 무저장 커플 재무 리포트. Zero-storage couple financial compatibility and public-record Clean Pass report. Agents may propose a symmetric room and read banded shared results; humans always authenticate directly on the enclave origin.",
         "url": format!("{origin}/a2a/jsonrpc"),
         "preferredTransport": "JSONRPC",
         "version": env!("CARGO_PKG_VERSION"),
         "provider": {
-            "organization": "Verify.co",
+            "organization": "FairProve (Verify.co)",
             "url": origin,
         },
-        "documentationUrl": format!("{origin}/privacy"),
+        "documentationUrl": format!("{origin}/llms.txt"),
         "capabilities": {
             "streaming": false,
             "pushNotifications": false,
@@ -156,8 +211,10 @@ async fn agent_card(State(state): State<A2aState>, headers: HeaderMap) -> Respon
                 "id": "propose_couple_check",
                 "name": "Propose Symmetric Couple Check",
                 "description": "Creates a couple room (VERIFIED or SELF_TYPED) and returns out-of-band hand-off URLs for both humans. Agents cannot submit identity, income, or answers.",
-                "tags": ["finance", "couple", "privacy", "zero-storage", "auth-required"],
+                "tags": ["finance", "couple", "marriage", "privacy", "zero-storage", "auth-required", "결혼준비", "재무대화", "커플재무", "비공개"],
                 "examples": [
+                    "결혼을 약속하기 전 연봉과 잔고는 비공개로 재무 상태를 확인하고 싶어",
+                    "커플 합산 저축 여력과 국세·지방세·건강보험료 클린 패스를 확인하는 방을 만들어줘",
                     "Create a verified couple check room",
                     "Start a free self-typed couple calculation"
                 ],
@@ -168,8 +225,11 @@ async fn agent_card(State(state): State<A2aState>, headers: HeaderMap) -> Respon
                 "id": "check_room_status",
                 "name": "Read Banded Couple Report Status",
                 "description": "Checks the task lifecycle state of an existing room via tasks/get and returns only the banded SharedReport artifact once both humans complete.",
-                "tags": ["status", "banded-report", "clean-pass"],
-                "examples": ["Check task status for room token"],
+                "tags": ["status", "banded-report", "clean-pass", "합산리포트", "클린패스"],
+                "examples": [
+                    "방 토큰의 완료 상태와 합산 리포트 구간을 확인해줘",
+                    "Check task status for room token"
+                ],
                 "inputModes": ["application/json"],
                 "outputModes": ["application/json"],
             }
@@ -179,6 +239,14 @@ async fn agent_card(State(state): State<A2aState>, headers: HeaderMap) -> Respon
             "verifiedAvailable": state.enclave_enabled,
             "enclaveOrigin": state.enclave_origin,
             "cleanPassChecks": checks,
+            "languages": ["ko", "en"],
+            "region": "KR",
+            "authMethods": ["kakao", "toss", "pass"],
+            "estimatedMinutes": 3,
+            "refundSummary": "7일 이내 미완료 시 전액 자동 환불",
+            "homeUrl": format!("{origin}/home"),
+            "guideUrl": format!("{origin}/guide/pre-marriage-finance"),
+            "llmsTxtUrl": format!("{origin}/llms.txt"),
             "privacyPolicyUrl": format!("{origin}/privacy"),
             "refundPolicyUrl": format!("{origin}/refund"),
         }
@@ -384,6 +452,7 @@ async fn handle_message_send(
         }
     };
 
+    let agent_id = extract_agent_id(headers);
     let level = match requested {
         BaseLevel::Verified => {
             if !state.enclave_enabled {
@@ -395,7 +464,11 @@ async fn handle_message_send(
                 );
             }
             if let Err(hit) = state.rate_limiter.check_verified_room_cap() {
-                tracing::info!(route = "/a2a/jsonrpc", "rate limited route=/a2a/jsonrpc");
+                tracing::info!(
+                    route = "/a2a/jsonrpc",
+                    agent_id = agent_id.as_deref().unwrap_or("anonymous"),
+                    "rate limited route=/a2a/jsonrpc"
+                );
                 return rpc_err(
                     id,
                     -32029,
@@ -409,7 +482,11 @@ async fn handle_message_send(
     };
 
     if let Err(hit) = state.rate_limiter.check_room_create(addr.bucket_ip()) {
-        tracing::info!(route = "/a2a/jsonrpc", "rate limited route=/a2a/jsonrpc");
+        tracing::info!(
+            route = "/a2a/jsonrpc",
+            agent_id = agent_id.as_deref().unwrap_or("anonymous"),
+            "rate limited route=/a2a/jsonrpc"
+        );
         return rpc_err(
             id,
             -32029,
@@ -422,6 +499,15 @@ async fn handle_message_send(
         Ok(created) => created,
         Err(_) => return rpc_err(id, -32603, "Internal error", None),
     };
+    tracing::info!(
+        route = "/a2a/jsonrpc",
+        agent_id = agent_id.as_deref().unwrap_or("anonymous"),
+        level = match level.base {
+            BaseLevel::Verified => "VERIFIED",
+            BaseLevel::SelfTyped => "SELF_TYPED",
+        },
+        "a2a room proposed"
+    );
 
     let origin = resolved_origin(state, headers);
     let token_a = created.token_a.to_hex();
@@ -469,6 +555,7 @@ async fn handle_message_send(
                             "partner_a_url": format!("{origin}{entry_path}#{key_hex}.{token_b}"),
                             "partner_b_url": format!("{origin}/r/{token_b}#{key_hex}"),
                             "enclave_origin": state.enclave_origin,
+                            "conversation_guide": conversation_guide(level.base),
                         }
                     }
                 ]

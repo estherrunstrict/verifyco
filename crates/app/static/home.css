@@ -1041,6 +1041,174 @@ button { font: inherit; }
 .fp-step-caption strong { font-size: 14.5px; font-weight: 750; color: var(--ap-blue); }
 .fp-step-caption p { margin: 0; font-size: 15.5px; font-weight: 650; color: var(--ap-ink); }
 
+/* Pre-Marriage Finance Guide (/guide/pre-marriage-finance) */
+.fp-guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+.fp-guide-hero,
+.fp-guide-card,
+.fp-guide-cta {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fp-guide-h1 {
+  margin: 0;
+  font-size: clamp(32px, 4.4vw, 48px);
+  line-height: 1.12;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.fp-guide-h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.8vw, 30px);
+  line-height: 1.18;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.fp-guide-lead {
+  margin: 0;
+  max-width: 680px;
+  font-size: 16px;
+  line-height: 1.62;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+.fp-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.fp-guide-item {
+  border-radius: 20px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fp-guide-item strong { font-size: 16px; font-weight: 750; color: var(--ap-ink); }
+.fp-guide-item p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ap-muted); word-break: keep-all; }
+.fp-table-wrap { overflow-x: auto; }
+.fp-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  min-width: 480px;
+}
+.fp-compare-table th,
+.fp-compare-table td {
+  padding: 14px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--glass-hairline);
+  color: var(--ap-ink-2);
+}
+.fp-compare-table thead th {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--ap-muted);
+}
+.fp-compare-table tr.is-highlight th,
+.fp-compare-table tr.is-highlight td {
+  background: var(--ap-blue-soft);
+  color: var(--ap-ink);
+  font-weight: 700;
+}
+.fp-guide-scripts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.fp-script-box {
+  margin: 0;
+  border-radius: 20px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fp-script-tag {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ap-blue-soft);
+  color: var(--ap-blue);
+  font-size: 12px;
+  font-weight: 750;
+}
+.fp-script-box p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--ap-ink-2); word-break: keep-all; }
+
+/* Compact Frosted Glass FAQ */
+.fp-faq {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.fp-faq-head { display: flex; flex-direction: column; gap: 6px; }
+.fp-faq-title {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 34px);
+  line-height: 1.15;
+  font-weight: 850;
+  letter-spacing: -0.035em;
+}
+.fp-faq-list { display: flex; flex-direction: column; gap: 8px; }
+.fp-faq-item {
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 16px 20px;
+}
+.fp-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ap-ink);
+}
+.fp-faq-item summary::-webkit-details-marker { display: none; }
+.fp-faq-item summary::after {
+  content: "+";
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ap-blue);
+  flex: none;
+  transition: transform 160ms var(--ease-apple);
+}
+.fp-faq-item[open] summary::after { transform: rotate(45deg); }
+.fp-faq-item p {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+
 /* Frosted Glass Cookie Banner */
 .wp-cookie {
   padding: 14px 18px;

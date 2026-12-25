@@ -21,11 +21,49 @@
 <form method="post" class="content flow-screen" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
 <div class="flow-head">
 <span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 카드와 현금영수증 지출은 이미 불러왔어요</span>
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-card.png" alt="" width="36" height="36"> <span>월 고정 이체 &amp; 순자산</span></h1>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-card.png" alt="" width="36" height="36"> <span>금융·대출 2칸 &amp; 고정 이체</span></h1>
+<div class="prefill-badges" data-prefill-bar hidden></div>
 </div>
 <div class="card glass-card gap-8">
+<div class="quick-asset-panel" data-quick-asset-panel>
+  <div class="row-between nowrap-row">
+    <span class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span>금융·주식·코인 &amp; 대출 간편 합산</span></span>
+    <span class="chip chip-indigo" data-asset-source-badge>홈택스 실측 프리필</span>
+  </div>
+
+  <div class="quick-grid-2">
+    <div class="quick-box">
+      <label class="quick-lbl" for="q-fin-total">예적금·주식·채권·코인·보증금</label>
+      <span class="input-wrap input-sm"><input id="q-fin-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-fin-input><span class="unit">만</span></span>
+      <div class="quick-chips" role="group" aria-label="금융 금액 빠른 추가">
+        <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="1000">+1천만</button>
+        <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="5000">+5천만</button>
+        <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="10000">+1억</button>
+        <button type="button" class="quick-chip is-reset" data-quick-target="fin" data-quick-reset>0</button>
+      </div>
+    </div>
+    <div class="quick-box">
+      <label class="quick-lbl" for="q-debt-total">남은 대출 원금 합계</label>
+      <span class="input-wrap input-sm"><input id="q-debt-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-debt-input><span class="unit">만</span></span>
+      <div class="quick-chips" role="group" aria-label="대출 금액 빠른 추가">
+        <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="1000">+1천만</button>
+        <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="5000">+5천만</button>
+        <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="10000">+1억</button>
+        <button type="button" class="quick-chip is-reset" data-quick-target="debt" data-quick-reset>0</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stmt-upload-bar">
+    <input type="file" id="q-stmt-file" accept="application/pdf,image/*" multiple hidden data-statement-file>
+    <button type="button" class="stmt-btn" data-action="pick-statement">토스·거래소 요약 캡처 / 잔고증명 PDF 1장 자동채움</button>
+    <button type="button" class="stmt-btn stmt-btn-sub" data-action="paste-statement">복사 텍스트 붙여넣기</button>
+  </div>
+  <p class="stmt-feedback" data-statement-feedback hidden aria-live="polite"></p>
+</div>
+
 <fieldset class="choice" data-field="allowance_to_parents">
-<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> <span>가족 지원 (월)</span></legend>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> <span>가족 지원 (월)</span> <span class="chip chip-gray" data-dep-hint hidden></span></legend>
 <div class="pills pills-compact">
 <label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="none" checked>없음</label>
 <label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="under_300k">~30만</label>
@@ -59,12 +97,25 @@
 </fieldset>
 <div class="field" data-field="net_assets">
 <div class="row-between nowrap-row">
-<label class="field-label" for="q-net-assets"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> <span>순자산 (자산 - 빚)</span></label>
-<span class="chip chip-gray">직접 입력</span>
+<label class="field-label" for="q-net-assets"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> <span>최종 순자산 (주택 + 금융 − 대출)</span></label>
+<span class="chip chip-gray" data-net-mode-chip>직접 입력</span>
 </div>
 <span class="input-wrap input-sm"><input id="q-net-assets" name="net_assets" inputmode="text" autocomplete="off" placeholder="0" data-won-input><span class="unit">만 원</span></span>
 <p class="won-preview" data-won-preview="net_assets" hidden></p>
 <p class="field-error" id="err-net_assets" data-error-for="net_assets" role="alert" aria-live="polite" hidden></p>
+</div>
+<div class="gift-preview-strip">
+  <div class="row-between nowrap-row">
+    <span class="quick-lbl">본인 측 결혼 지원 예정 (선택 · 증여세 비과세 시뮬레이션)</span>
+    <span class="quick-lbl tnum" data-gift-tax-out>1.5억까지 비과세</span>
+  </div>
+  <div class="quick-chips" role="group" aria-label="결혼 지원 예정액 선택">
+    <button type="button" class="quick-chip is-on" data-gift-man="0">없음·미정</button>
+    <button type="button" class="quick-chip" data-gift-man="5000">5천만</button>
+    <button type="button" class="quick-chip" data-gift-man="10000">1억</button>
+    <button type="button" class="quick-chip" data-gift-man="15000">1.5억(비과세)</button>
+    <button type="button" class="quick-chip" data-gift-man="25000">2.5억+</button>
+  </div>
 </div>
 </div>
 <div class="alert alert-compact" role="alert" data-questions-error hidden>
@@ -164,6 +215,18 @@
         </div>
       </div>
       <p class="ed-compare-insight" data-ed-enc-insight>지금의 저축 속도를 유지하면 3년간 결혼·주거 종잣돈을 안정적으로 모을 수 있어요.</p>
+    </div>
+
+    <div class="ed-compare-box ed-mt12" data-tasis-box hidden>
+      <div class="row-between nowrap-row">
+        <p class="ed-compare-title ed-m0">공식 근로소득 통계(TASIS) 분위 위치</p>
+        <div class="quick-chips" role="group" aria-label="근로소득 비교 모수 전환">
+          <button type="button" class="quick-chip is-on" data-tasis-mode="full">1년 만근(1,423만명)</button>
+          <button type="button" class="quick-chip" data-tasis-mode="all">전체(2,107만명)</button>
+        </div>
+      </div>
+      <p class="ed-sec-sub ed-mt8" data-tasis-summary>-</p>
+      <p class="ed-pub-note ed-mt4" data-nhis-sync-note hidden></p>
     </div>
   </section>
 

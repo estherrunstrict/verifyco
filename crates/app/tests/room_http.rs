@@ -2566,3 +2566,31 @@ async fn legal_pages_footer_retention_days_cookie_notice_and_copy_discipline(poo
         }
     }
 }
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn report_includes_2026_policy_loan_plan_and_kill_switch_purges_both_sides(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
+    let room = s.create().await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
+
+    let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!((rep_a.status, rep_a.page()), (200, "report"));
+    assert!(rep_a.body.contains("스트레스 DSR 3단계"));
+    assert!(rep_a.body.contains("신혼전용 디딤돌"));
+    assert!(rep_a.body.contains("data-action=\"purge-report\""));
+
+    let purge = s
+        .send("POST", &format!("/api/r/{}/purge", room.b), None)
+        .await;
+    assert_eq!(purge.status, 200);
+    assert_eq!(purge.json()["purged"], json!(true));
+
+    // After Kill Switch, neither Partner A nor Partner B can read the report anymore.
+    let api_a = s.get(&format!("/api/r/{}/report", room.a)).await;
+    let api_b = s.get(&format!("/api/r/{}/report", room.b)).await;
+    assert_eq!(api_a.status, 410);
+    assert_eq!(api_b.status, 410);
+    let page_after = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!(page_after.page(), "expired");
+}

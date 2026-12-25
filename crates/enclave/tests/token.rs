@@ -556,9 +556,11 @@ fn combine_enforces_symmetry_holds_flagged_and_refresh_rejects_held() {
         ReportOutcome::Open {
             ref report,
             ref disclosed_checks,
+            ref plan,
         } => {
             assert_eq!(disclosed_checks, &[CheckKind::LocalTax]);
             assert!(!report.clean_pass.as_ref().unwrap().all_clear);
+            assert!(plan.is_some());
         }
         ReportOutcome::Held => panic!("expected open report"),
     }

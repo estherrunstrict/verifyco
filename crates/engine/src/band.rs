@@ -104,7 +104,7 @@ fn coarse_flow(x: Won) -> i64 {
 }
 
 /// Answers count at the middle of their range. The open top range "150만 or more" counts at 200만.
-fn allowance_value(a: AllowanceToParents) -> i64 {
+pub(crate) fn allowance_value(a: AllowanceToParents) -> i64 {
     MAN * match a {
         AllowanceToParents::None => 0,
         AllowanceToParents::Under300k => 15,
@@ -124,7 +124,7 @@ fn rent_value(r: RentByTransfer) -> i64 {
     }
 }
 
-fn other_value(o: OtherTransfers) -> i64 {
+pub(crate) fn other_value(o: OtherTransfers) -> i64 {
     MAN * match o {
         OtherTransfers::None => 0,
         OtherTransfers::Under300k => 15,
@@ -225,6 +225,10 @@ pub struct MoneyBand {
 }
 
 impl MoneyBand {
+    pub(crate) fn new(from: Option<Won>, to: Option<Won>) -> Self {
+        Self { from, to }
+    }
+
     pub fn from(&self) -> Option<Won> {
         self.from
     }

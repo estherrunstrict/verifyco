@@ -157,9 +157,45 @@ pub struct PersonalHousingSummary {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NhisGapSignal {
+    Aligned,
+    CurrentHigher,
+    CurrentLower,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonalGrossSummary {
     pub annual_gross: PersonalBand,
     pub deduction_rate: PersonalRateBand,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nhis_current_annual: Option<PersonalBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nhis_gap: Option<NhisGapSignal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub institutional_savings_3y: Option<PersonalBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub financial_asset_floor: Option<PersonalBand>,
+    #[serde(default)]
+    pub has_housing_loan_deduction: bool,
+    #[serde(default)]
+    pub detected_dependents: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPrefill {
+    pub savings_3y_floor_manwon: i64,
+    pub institutional_savings_3y_manwon: i64,
+    pub financial_asset_floor_manwon: i64,
+    pub recommended_financial_manwon: i64,
+    pub housing_market_ref_manwon: i64,
+    pub housing_property_count: u8,
+    pub has_housing_loan_deduction: bool,
+    pub detected_dependents: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nhis_current_annual: Option<PersonalBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nhis_gap: Option<NhisGapSignal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,6 +375,7 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
     let mut sum_gross: i128 = 0;
     let mut sum_deduction: i128 = 0;
     let mut count: i128 = 0;
+    let mut latest_gross: Option<i64> = None;
     for yr in &scrape.years {
         let (Some(stmt), Some(_card), Some(health_paid)) =
             (&yr.income, yr.card_and_cash, yr.health_paid)
@@ -348,6 +385,7 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
         if stmt.income < 0 || stmt.decided_tax < 0 || health_paid < 0 {
             continue;
         }
+        latest_gross = Some(stmt.income);
         let gross = i128::from(stmt.income);
         let decided = i128::from(stmt.decided_tax);
         let local = decided / 10;
@@ -367,6 +405,39 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
     let mean_gross = (sum_gross / count).clamp(0, i128::from(engine::MAX_AMOUNT)) as i64;
     let denom_scaled = (sum_gross / 1_000).max(1).min(i128::from(i64::MAX)) as i64;
     let numer_scaled = (sum_deduction / 1_000).clamp(0, i128::from(i64::MAX)) as i64;
+
+    let nhis_current_annual = scrape
+        .signals
+        .nhis_current_annual_wage_est
+        .filter(|&w| w > 0)
+        .map(|w| band_from_edges(&PERSONAL_GROSS_ANNUAL_EDGES, w));
+    let nhis_gap = match (scrape.signals.nhis_current_annual_wage_est, latest_gross) {
+        (Some(cur), Some(prev)) if cur > 0 && prev > 0 => {
+            if i128::from(cur) * 100 >= i128::from(prev) * 110 {
+                Some(NhisGapSignal::CurrentHigher)
+            } else if i128::from(cur) * 100 <= i128::from(prev) * 90 {
+                Some(NhisGapSignal::CurrentLower)
+            } else {
+                Some(NhisGapSignal::Aligned)
+            }
+        }
+        _ => None,
+    };
+    let institutional_savings_3y = (scrape.signals.institutional_savings_3y_won > 0).then(|| {
+        band_from_edges(
+            &PERSONAL_ACCUM_EDGES,
+            scrape.signals.institutional_savings_3y_won,
+        )
+    });
+    let financial_asset_floor = (scrape.signals.financial_income_annual_max_won >= 20_000_000)
+        .then(|| {
+            let floor_won = scrape
+                .signals
+                .financial_income_annual_max_won
+                .saturating_mul(20); // conservative 5.0% yield floor
+            band_from_edges(&PERSONAL_ACCUM_EDGES, floor_won)
+        });
+
     Some(PersonalGrossSummary {
         annual_gross: band_from_edges(&PERSONAL_GROSS_ANNUAL_EDGES, mean_gross),
         deduction_rate: rate_from_custom_edges(
@@ -374,7 +445,67 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
             numer_scaled,
             denom_scaled,
         ),
+        nhis_current_annual,
+        nhis_gap,
+        institutional_savings_3y,
+        financial_asset_floor,
+        has_housing_loan_deduction: scrape.signals.has_housing_loan_deduction,
+        detected_dependents: scrape.signals.detected_dependents,
     })
+}
+
+fn build_session_prefill(scrape: &Scrape) -> SessionPrefill {
+    let mut net_sav_3y_won: i64 = 0;
+    for yr in &scrape.years {
+        let (Some(stmt), Some(card), Some(health)) = (&yr.income, yr.card_and_cash, yr.health_paid)
+        else {
+            continue;
+        };
+        let local = stmt.decided_tax / 10;
+        let pension =
+            stmt.income * crate::provider::scrape::national_pension_employee_bp(yr.year) / 10_000;
+        let take_home = (stmt.income - stmt.decided_tax - local - health - pension).max(0);
+        net_sav_3y_won = net_sav_3y_won.saturating_add((take_home - card).max(0));
+    }
+    let round_100man = |won: i64| ((won.max(0) / PERSONAL_MAN) / 100) * 100;
+    let savings_3y_floor_manwon = round_100man(net_sav_3y_won);
+    let institutional_savings_3y_manwon =
+        (scrape.signals.institutional_savings_3y_won.max(0)) / PERSONAL_MAN;
+    let financial_asset_floor_manwon =
+        if scrape.signals.financial_income_annual_max_won >= 20_000_000 {
+            round_100man(
+                scrape
+                    .signals
+                    .financial_income_annual_max_won
+                    .saturating_mul(20),
+            )
+        } else {
+            0
+        };
+    let recommended_financial_manwon = savings_3y_floor_manwon
+        .max(institutional_savings_3y_manwon)
+        .max(financial_asset_floor_manwon);
+    let (housing_market_ref_manwon, housing_property_count) = scrape
+        .housing
+        .as_ref()
+        .filter(|h| h.property_count > 0 && h.market_ref_won > 0)
+        .map_or((0, 0), |h| {
+            (round_100man(h.market_ref_won), h.property_count)
+        });
+
+    let gross = summarize_personal_gross(scrape);
+    SessionPrefill {
+        savings_3y_floor_manwon,
+        institutional_savings_3y_manwon,
+        financial_asset_floor_manwon,
+        recommended_financial_manwon,
+        housing_market_ref_manwon,
+        housing_property_count,
+        has_housing_loan_deduction: scrape.signals.has_housing_loan_deduction,
+        detected_dependents: scrape.signals.detected_dependents,
+        nhis_current_annual: gross.and_then(|g| g.nhis_current_annual),
+        nhis_gap: gross.and_then(|g| g.nhis_gap),
+    }
 }
 
 fn summarize_personal_facts(
@@ -935,6 +1066,19 @@ impl SessionStore {
         };
         map.entries.remove(id);
         outcome
+    }
+
+    pub fn prefill(&self, id: &SessionId) -> Result<Option<SessionPrefill>, SessionError> {
+        let _ = self.poll_auth(id)?;
+        let now = self.clock.now();
+        let mut map = self.lock();
+        let entry = map.get_live_mut(id, now)?;
+        match &entry.state {
+            SessionState::Collecting {
+                fetch: FetchSlot::Ready(scrape),
+            } => Ok(Some(build_session_prefill(scrape))),
+            _ => Ok(None),
+        }
     }
 
     pub fn set_answers(

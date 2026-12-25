@@ -2143,6 +2143,7 @@
     if (pf.gross && pf.gross.annual_gross) {
       if (grossEl) grossEl.textContent = formatCompactBand(pf.gross.annual_gross, "연 ");
       if (dedEl) dedEl.textContent = "세금·4대보험 " + formatPersonalRate(pf.gross.deduction_rate);
+      renderTasisWageCard(pf.gross);
     } else {
       if (grossEl) grossEl.textContent = formatCompactBand(pf.average_take_home, "세후 월 ");
       if (dedEl) dedEl.textContent = "결정세액·보험 차감 후";
@@ -2510,6 +2511,11 @@
   }
 
   document.addEventListener("change", (event) => {
+    if (event.target.matches("[data-statement-file]")) {
+      handleStatementFiles(event.target.files);
+      event.target.value = "";
+      return;
+    }
     const methodRadio = event.target.closest('input[name="method"]');
     if (methodRadio) {
       const needsCarrier = methodRadio.value === "pass" || methodRadio.value === "naver";
@@ -2565,9 +2571,69 @@
       switchPreviewTab(tabBtn.dataset.tabBtn);
       return;
     }
+    const tasisBtn = event.target.closest("[data-tasis-mode]");
+    if (tasisBtn) {
+      activeTasisMode = tasisBtn.dataset.tasisMode || "full";
+      for (const b of document.querySelectorAll("[data-tasis-mode]")) {
+        b.classList.toggle("is-on", b === tasisBtn);
+      }
+      if (latestGrossSummary) renderTasisWageCard(latestGrossSummary);
+      return;
+    }
+    const giftBtn = event.target.closest("[data-gift-man]");
+    if (giftBtn) {
+      for (const b of document.querySelectorAll("[data-gift-man]")) {
+        b.classList.toggle("is-on", b === giftBtn);
+      }
+      updateSingleGiftTaxPreview(Number(giftBtn.dataset.giftMan || 0));
+      return;
+    }
+    const quickBtn = event.target.closest("[data-quick-target]");
+    if (quickBtn) {
+      const isFin = quickBtn.dataset.quickTarget === "fin";
+      const inp = one(isFin ? "[data-fin-input]" : "[data-debt-input]");
+      if (inp) {
+        if (quickBtn.hasAttribute("data-quick-reset")) {
+          inp.value = "0";
+        } else {
+          const cur = readNumber(inp.value.trim() || "0") || 0;
+          const add = Number(quickBtn.dataset.quickAdd || 0);
+          inp.value = String(Math.max(0, cur + add));
+        }
+        syncNetAssetsFromQuickInputs("직접 입력");
+      }
+      return;
+    }
     const target = event.target.closest("[data-action]");
     if (!target || target.disabled) return;
-    if (target.dataset.action === "open-auth-app") {
+    if (target.dataset.action === "pick-statement") {
+      const fileInp = one("[data-statement-file]");
+      if (fileInp) fileInp.click();
+      return;
+    } else if (target.dataset.action === "paste-statement") {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard
+          .readText()
+          .then((txt) => {
+            if (txt && txt.trim()) {
+              const enc = new TextEncoder().encode(txt);
+              applyStatementBytes(enc, "화면 텍스트 대조");
+            }
+          })
+          .catch(() => {
+            const manual = window.prompt("토스·뱅크샐러드·업비트 화면에서 복사한 자산/대출 텍스트를 붙여넣어 주세요:");
+            if (manual && manual.trim()) {
+              applyStatementBytes(new TextEncoder().encode(manual), "화면 텍스트 대조");
+            }
+          });
+      } else {
+        const manual = window.prompt("토스·뱅크샐러드·업비트 화면에서 복사한 자산/대출 텍스트를 붙여넣어 주세요:");
+        if (manual && manual.trim()) {
+          applyStatementBytes(new TextEncoder().encode(manual), "화면 텍스트 대조");
+        }
+      }
+      return;
+    } else if (target.dataset.action === "open-auth-app") {
       launchSelectedAuthApp();
     } else if (target.dataset.action === "mint-token") {
       mintToken(target, null);
@@ -2610,6 +2676,10 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-fin-input], [data-debt-input]")) {
+      syncNetAssetsFromQuickInputs("직접 입력");
+      return;
+    }
     if (event.target.matches("[data-won-input]")) updateWonPreview(event.target);
     const idForm = event.target.closest('[data-form="identity"]');
     if (idForm) {
@@ -2681,6 +2751,262 @@
     if (kakaoRadio) kakaoRadio.checked = true;
   }
 
+  // ---- TASIS Wage Percentile & Zero-Storage Statement / Prefill Helpers ----
+  const TASIS_FULL_YEAR = [
+    [10319, 10], [7850, 20], [6395, 30], [5380, 40], [4608, 50],
+    [3920, 60], [3360, 70], [2880, 80], [2473, 90],
+  ];
+  const TASIS_ALL_WORKERS = [
+    [8920, 10], [6350, 20], [5005, 30], [4120, 40], [3420, 50],
+    [2700, 60], [2050, 70], [1420, 80], [780, 90],
+  ];
+  let latestGrossSummary = null;
+  let activeTasisMode = "full";
+  let prefillHousingRefMan = 0;
+  let prefillSavings3yMan = 0;
+
+  function estimateTasisTopPct(grossMan, mode) {
+    const curve = mode === "all" ? TASIS_ALL_WORKERS : TASIS_FULL_YEAR;
+    for (const [cut, top] of curve) {
+      if (grossMan >= cut) return top;
+    }
+    return 95;
+  }
+
+  function renderTasisWageCard(gross) {
+    latestGrossSummary = gross;
+    const box = one("[data-tasis-box]");
+    const sumEl = one("[data-tasis-summary]");
+    const nhisEl = one("[data-nhis-sync-note]");
+    if (!box || !sumEl || !gross || !gross.annual_gross) return;
+    const midGrossMan = bandRangeMan(gross.annual_gross, 3000).mid;
+    const topPct = estimateTasisTopPct(midGrossMan, activeTasisMode);
+    const basisTxt = activeTasisMode === "all"
+      ? "전체 근로소득 신고자(단기 포함 2,107만 명) 중위 3,420만 원 기준"
+      : "1년 만근 상시 직장인(1,423만 명) 중위 4,608만 원 기준";
+    sumEl.innerHTML =
+      "세전 연소득 구간(" + formatCompactBand(gross.annual_gross, "") + ")은 " +
+      basisTxt + " <strong class=\"ed-blue-strong\">상위 약 " + topPct + "%권</strong>이에요.";
+    box.hidden = false;
+
+    if (nhisEl) {
+      const notes = [];
+      if (gross.nhis_current_annual) {
+        const gapMsg =
+          gross.nhis_gap === "current_higher"
+            ? "전년 홈택스 대비 올해 건보료 역산 소득 상승 반영 (" + formatCompactBand(gross.nhis_current_annual, "연 ") + ")"
+            : gross.nhis_gap === "current_lower"
+              ? "올해 건보료 기준 소득 변동 감지 (" + formatCompactBand(gross.nhis_current_annual, "연 ") + ")"
+              : "2026 건보료(3.595%) 역산 당해 연봉 구간 일치 확인 (" + formatCompactBand(gross.nhis_current_annual, "연 ") + ")";
+        notes.push(gapMsg);
+      }
+      if (gross.institutional_savings_3y) {
+        notes.push("연말정산 청약·연금·IRP 3년 납입 " + formatCompactBand(gross.institutional_savings_3y, "+"));
+      }
+      if (notes.length > 0) {
+        nhisEl.textContent = notes.join(" · ");
+        nhisEl.hidden = false;
+      } else {
+        nhisEl.hidden = true;
+      }
+    }
+  }
+
+  function syncNetAssetsFromQuickInputs(sourceLabel) {
+    const finEl = one("[data-fin-input]");
+    const debtEl = one("[data-debt-input]");
+    const netEl = one("#q-net-assets");
+    if (!finEl || !debtEl || !netEl) return;
+    const fin = readNumber(finEl.value.trim() || "0") || 0;
+    const debt = readNumber(debtEl.value.trim() || "0") || 0;
+    const net = prefillHousingRefMan + Math.max(0, fin) - Math.max(0, debt);
+    netEl.value = String(net);
+    updateWonPreview(netEl);
+    const chip = one("[data-net-mode-chip]");
+    if (chip && sourceLabel) chip.textContent = sourceLabel;
+  }
+
+  function updateSingleGiftTaxPreview(giftMan) {
+    const out = one("[data-gift-tax-out]");
+    if (!out) return;
+    if (giftMan <= 0) {
+      out.textContent = "혼인 공제 1.5억까지 비과세";
+      return;
+    }
+    if (giftMan <= 15000) {
+      out.textContent = formatManCompact(giftMan) + " 원 → 전액 비과세 (세금 0원)";
+      return;
+    }
+    const taxable = giftMan - 15000;
+    const grossTax = taxable <= 10000 ? taxable * 0.1 : taxable * 0.2 - 1000;
+    const finalTax = Math.round(grossTax * 0.97);
+    out.textContent = "비과세 1.5억 초과 · 예상 증여세 약 " + formatManCompact(finalTax) + "만 원";
+  }
+
+  async function applyStatementBytes(bytes, labelHint) {
+    const fb = one("[data-statement-feedback]");
+    const srcBadge = one("[data-asset-source-badge]");
+    if (fb) {
+      fb.hidden = false;
+      fb.textContent = "격리 메모리에서 금액만 읽고 원본을 즉시 소거하는 중…";
+    }
+    try {
+      const res = await fetch("/v1/sessions/" + sessionId() + "/statement", {
+        method: "POST",
+        cache: "no-store",
+        body: bytes,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (fb) {
+          fb.textContent =
+            data.error === "pdf_modified"
+              ? "수정 이력이 있는 PDF예요. 금융사·거래소에서 발급한 원본 파일을 선택하거나 금액 버튼으로 입력해 주세요."
+              : "금액을 자동 인식하지 못했어요. 캡처 속 숫자를 복사해 붙여넣거나 +1천만/+1억 버튼으로 맞춰 주세요.";
+        }
+        return;
+      }
+      const finEl = one("[data-fin-input]");
+      const debtEl = one("[data-debt-input]");
+      const totalFin = Number(data.financial_manwon || 0) + Number(data.crypto_manwon || 0);
+      const curFin = readNumber((finEl && finEl.value.trim()) || "0") || 0;
+      const nextFin = totalFin > 0 ? totalFin : curFin;
+      if (finEl && nextFin > 0) finEl.value = String(nextFin);
+      if (debtEl && Number(data.debt_manwon || 0) > 0) {
+        debtEl.value = String(data.debt_manwon);
+      }
+      const badgeLabel =
+        data.kind === "pdf_certificate" && data.pdf_integrity_ok
+          ? "전자증명서 대조" + (data.as_of_date ? " (" + data.as_of_date + ")" : "")
+          : (labelHint || "화면·내역 대조");
+      if (srcBadge) srcBadge.textContent = badgeLabel;
+      syncNetAssetsFromQuickInputs(badgeLabel);
+
+      let crossNote = "원본 0바이트 즉시 소거됨";
+      if (prefillSavings3yMan > 0 && nextFin > 0 && nextFin >= Math.round(prefillSavings3yMan * 0.4)) {
+        crossNote = "홈택스 3년 저축 흐름 대조 일치 · 원본 즉시 소거됨";
+      }
+      if (fb) {
+        const parts = [];
+        if (data.financial_manwon > 0) parts.push("금융 " + formatManCompact(data.financial_manwon) + "만");
+        if (data.crypto_manwon > 0) parts.push("코인 " + formatManCompact(data.crypto_manwon) + "만");
+        if (data.debt_manwon > 0) parts.push("대출 " + formatManCompact(data.debt_manwon) + "만");
+        fb.textContent = "✓ " + parts.join(" · ") + " 반영 완료 (" + crossNote + ")";
+      }
+    } catch {
+      if (fb) fb.textContent = "일시적 통신 오류가 있었어요. 금액 버튼으로 바로 입력하셔도 됩니다.";
+    }
+  }
+
+  async function handleStatementFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    let accFin = 0;
+    let accCrypto = 0;
+    let accDebt = 0;
+    let anyPdfOk = false;
+    let latestDate = null;
+    const fb = one("[data-statement-feedback]");
+
+    for (const file of Array.from(fileList).slice(0, 3)) {
+      if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        await applyStatementBytes(buf, "전자증명서 대조");
+        buf.fill(0);
+        continue;
+      }
+      if (file.type.startsWith("image/")) {
+        if (typeof window.TextDetector === "function") {
+          try {
+            const bmp = await createImageBitmap(file);
+            const detector = new window.TextDetector();
+            const blocks = await detector.detect(bmp);
+            if (typeof bmp.close === "function") bmp.close();
+            const joined = blocks.map((b) => b.rawValue).join("\n");
+            if (joined.trim().length > 0) {
+              const enc = new TextEncoder().encode(joined);
+              await applyStatementBytes(enc, "자산화면 대조");
+              enc.fill(0);
+              continue;
+            }
+          } catch {
+            // Fall back to clipboard / quick chip hint below.
+          }
+        }
+        if (fb) {
+          fb.hidden = false;
+          fb.textContent =
+            "현재 브라우저에서는 이미지 직접 글자 인식이 제한돼요. 사진에서 금액 텍스트를 복사한 뒤 [복사 텍스트 붙여넣기]를 누르거나 위 +1천만/+1억 버튼을 눌러 주세요.";
+        }
+      }
+    }
+    void accFin; void accCrypto; void accDebt; void anyPdfOk; void latestDate;
+  }
+
+  async function loadQuestionsPrefill() {
+    try {
+      const res = await fetch("/v1/sessions/" + sessionId() + "/prefill", { cache: "no-store" });
+      if (!res.ok) return;
+      const pf = await res.json().catch(() => ({}));
+      if (!pf || typeof pf !== "object") return;
+
+      prefillHousingRefMan = Number(pf.housing_market_ref_manwon || 0);
+      prefillSavings3yMan = Number(pf.savings_3y_floor_manwon || 0);
+
+      const bar = one("[data-prefill-bar]");
+      const chips = [];
+      if (pf.savings_3y_floor_manwon > 0) {
+        chips.push("3년 실측 순저축 +" + formatManCompact(pf.savings_3y_floor_manwon) + "만");
+      }
+      if (pf.institutional_savings_3y_manwon > 0) {
+        chips.push("청약·연금 3년 +" + formatManCompact(pf.institutional_savings_3y_manwon) + "만");
+      }
+      if (pf.housing_market_ref_manwon > 0) {
+        chips.push("위택스 주택 약 " + formatManCompact(pf.housing_market_ref_manwon) + "만 반영");
+      }
+      if (pf.nhis_gap === "current_higher") {
+        chips.push("2026 건보료 기준 올해 소득 상승 반영");
+      } else if (pf.nhis_current_annual) {
+        chips.push("2026 건보료 당해 연봉 대조 완료");
+      }
+      if (bar && chips.length > 0) {
+        bar.textContent = "";
+        for (const c of chips) {
+          const span = document.createElement("span");
+          span.className = "glass-chip";
+          span.textContent = c;
+          bar.append(span);
+        }
+        bar.hidden = false;
+      }
+
+      if (pf.detected_dependents > 0) {
+        const depHint = one("[data-dep-hint]");
+        if (depHint) {
+          depHint.textContent = "세무 부양가족 " + pf.detected_dependents + "명 감지";
+          depHint.hidden = false;
+        }
+      }
+      if (pf.has_housing_loan_deduction) {
+        const fb = one("[data-statement-feedback]");
+        if (fb) {
+          fb.hidden = false;
+          fb.textContent = "홈택스 주거 대출 상환 공제가 확인되었어요. 남은 대출 원금을 입력하면 정책자금·DSR 한도가 정확해져요.";
+        }
+      }
+
+      const finEl = one("[data-fin-input]");
+      const netEl = one("#q-net-assets");
+      if (finEl && netEl && netEl.value.trim() === "" && pf.recommended_financial_manwon > 0) {
+        finEl.value = String(pf.recommended_financial_manwon);
+        syncNetAssetsFromQuickInputs("홈택스 실측 프리필");
+      } else if (netEl && netEl.value.trim() === "" && prefillHousingRefMan > 0) {
+        syncNetAssetsFromQuickInputs("위택스 시세 반영");
+      }
+    } catch {
+      // Non-blocking enhancement.
+    }
+  }
+
   function init() {
     syncKakaoInAppSheet();
     if (page() === "identity") {
@@ -2690,8 +3016,12 @@
     } else if (page() === "approve") {
       ensureBellAudio();
       startApprovePoll();
-    } else if (page() === "questions" && document.body.dataset.ready === "true") {
-      loadReadyPreview();
+    } else if (page() === "questions") {
+      if (document.body.dataset.ready === "true") {
+        loadReadyPreview();
+      } else {
+        loadQuestionsPrefill();
+      }
     }
   }
 

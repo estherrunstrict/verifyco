@@ -7,7 +7,8 @@ use enclave::{
     Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CodefProvider, CombineError,
     DisclosureChoice, Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken,
     ProviderError, ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec,
-    SessionStore, TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
+    SessionStore, TokenError, UnixSeconds, VerifiedLevel, combine, parse_statement_in_memory,
+    refresh,
 };
 use engine::{AllowanceToParents, NetAssets, OtherTransfers, PercentileTable, RentByTransfer};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
@@ -19,6 +20,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::dev;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_STATEMENT_BODY_BYTES: usize = 4 * 1024 * 1024;
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WEB_SESSIONS: usize = 4_096;
 const WEB_META_GRACE_SECS: i64 = 3_600;
@@ -445,6 +447,22 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             };
         }
 
+        if let Some(id_hex) = rest.strip_suffix("/prefill") {
+            let Some(sid) = SessionId::parse_hex(id_hex) else {
+                return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+            };
+            return match state.sessions.prefill(&sid) {
+                Ok(Some(prefill)) => json_reply(StatusCode::OK, &prefill),
+                Ok(None) => json_static(StatusCode::OK, "{}"),
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
+                    session_error_reply(err, return_url)
+                }
+            };
+        }
+
         if let Some(id_hex) = rest.strip_suffix("/preview") {
             let Some(sid) = SessionId::parse_hex(id_hex) else {
                 return error_reply(StatusCode::NOT_FOUND, "session_not_found");
@@ -480,6 +498,29 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
 
     if *method != Method::POST {
         return error_reply(StatusCode::NOT_FOUND, "not_found");
+    }
+
+    if let Some(rest) = path.strip_prefix("/v1/sessions/")
+        && let Some(id_hex) = rest.strip_suffix("/statement")
+        && !id_hex.contains('/')
+    {
+        let Some(sid) = SessionId::parse_hex(id_hex) else {
+            return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+        };
+        if let Err(err) = state.sessions.inspect(&sid) {
+            let return_url = is_terminal_error(err)
+                .then(|| state.web_sessions.get_return_url(&sid))
+                .flatten();
+            return session_error_reply(err, return_url);
+        }
+        let raw_buf = match read_body_with_limit(body, MAX_STATEMENT_BODY_BYTES).await {
+            Ok(b) => b,
+            Err(resp) => return resp,
+        };
+        return match parse_statement_in_memory(raw_buf) {
+            Ok(summary) => json_reply(StatusCode::OK, &summary),
+            Err(err) => error_reply(StatusCode::UNPROCESSABLE_ENTITY, err.code()),
+        };
     }
 
     let body = match read_body(body).await {
@@ -1045,7 +1086,14 @@ fn static_asset(bytes: &'static [u8], content_type: &'static str) -> Response<Fu
 }
 
 async fn read_body(body: Incoming) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
-    let mut limited = Limited::new(body, MAX_BODY_BYTES);
+    read_body_with_limit(body, MAX_BODY_BYTES).await
+}
+
+async fn read_body_with_limit(
+    body: Incoming,
+    max_bytes: usize,
+) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
+    let mut limited = Limited::new(body, max_bytes);
     let mut buf = Zeroizing::new(Vec::new());
     let fut = async {
         while let Some(frame_res) = limited.frame().await {
@@ -1060,7 +1108,7 @@ async fn read_body(body: Incoming) -> Result<Zeroizing<Vec<u8>>, Response<Full<B
                 Err(_) => return Err(error_reply(StatusCode::BAD_REQUEST, "invalid_request")),
             };
             if let Some(data) = frame.data_ref() {
-                if buf.len() + data.len() > MAX_BODY_BYTES {
+                if buf.len() + data.len() > max_bytes {
                     return Err(error_reply(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "payload_too_large",

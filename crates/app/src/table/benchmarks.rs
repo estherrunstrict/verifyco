@@ -17,7 +17,100 @@ pub struct NationalBenchmarks {
     pub cashflow: CashflowBenchmark,
     pub single_household: SingleHouseholdBenchmark,
     pub newlywed: NewlywedBenchmark,
+    #[serde(default = "WagePercentilesBenchmark::default_2026")]
+    pub wage_percentiles: WagePercentilesBenchmark,
     pub age_segments: Vec<AgeSegmentBenchmark>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WagePercentilesBenchmark {
+    pub producer: String,
+    pub survey: String,
+    pub compiled_on: String,
+    pub url: String,
+    pub full_year_p90_manwon: i64,
+    pub full_year_p80_manwon: i64,
+    pub full_year_p70_manwon: i64,
+    pub full_year_p60_manwon: i64,
+    pub full_year_median_manwon: i64,
+    pub full_year_p40_manwon: i64,
+    pub full_year_p30_manwon: i64,
+    pub full_year_p20_manwon: i64,
+    pub full_year_p10_manwon: i64,
+    pub all_workers_p90_manwon: i64,
+    pub all_workers_p80_manwon: i64,
+    pub all_workers_p70_manwon: i64,
+    pub all_workers_median_manwon: i64,
+    pub all_workers_p30_manwon: i64,
+    pub all_workers_p10_manwon: i64,
+    pub self_employed_net_assets_mean_manwon: i64,
+    pub wage_earner_net_assets_mean_manwon: i64,
+}
+
+impl WagePercentilesBenchmark {
+    pub fn default_2026() -> Self {
+        Self {
+            producer: "국세청 국세통계포털(TASIS)".to_owned(),
+            survey: "2024년 귀속 근로소득 천분위".to_owned(),
+            compiled_on: "2026-02-24".to_owned(),
+            url: "https://tasis.nts.go.kr/".to_owned(),
+            full_year_p90_manwon: 10319,
+            full_year_p80_manwon: 7850,
+            full_year_p70_manwon: 6395,
+            full_year_p60_manwon: 5380,
+            full_year_median_manwon: 4608,
+            full_year_p40_manwon: 3920,
+            full_year_p30_manwon: 3360,
+            full_year_p20_manwon: 2880,
+            full_year_p10_manwon: 2473,
+            all_workers_p90_manwon: 8920,
+            all_workers_p80_manwon: 6350,
+            all_workers_p70_manwon: 5005,
+            all_workers_median_manwon: 3420,
+            all_workers_p30_manwon: 2050,
+            all_workers_p10_manwon: 780,
+            self_employed_net_assets_mean_manwon: 62713,
+            wage_earner_net_assets_mean_manwon: 52954,
+        }
+    }
+
+    pub fn full_year_top_percent(&self, annual_gross_manwon: i64) -> u8 {
+        let cuts = [
+            (self.full_year_p90_manwon, 10),
+            (self.full_year_p80_manwon, 20),
+            (self.full_year_p70_manwon, 30),
+            (self.full_year_p60_manwon, 40),
+            (self.full_year_median_manwon, 50),
+            (self.full_year_p40_manwon, 60),
+            (self.full_year_p30_manwon, 70),
+            (self.full_year_p20_manwon, 80),
+            (self.full_year_p10_manwon, 90),
+        ];
+        for (c, top) in cuts {
+            if annual_gross_manwon >= c {
+                return top;
+            }
+        }
+        95
+    }
+
+    pub fn all_workers_top_percent(&self, annual_gross_manwon: i64) -> u8 {
+        let cuts = [
+            (self.all_workers_p90_manwon, 10),
+            (self.all_workers_p80_manwon, 20),
+            (self.all_workers_p70_manwon, 30),
+            (self.all_workers_median_manwon, 50),
+            (self.all_workers_p30_manwon, 70),
+            (self.all_workers_p10_manwon, 90),
+        ];
+        for (c, top) in cuts {
+            if annual_gross_manwon >= c {
+                return top;
+            }
+        }
+        95
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

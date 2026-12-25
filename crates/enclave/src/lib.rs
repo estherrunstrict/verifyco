@@ -9,6 +9,7 @@ pub mod keys;
 pub mod provider;
 pub mod secret;
 pub mod session;
+pub mod statement;
 pub mod token;
 
 pub use combine::{
@@ -35,10 +36,12 @@ pub use provider::{
 };
 pub use secret::{BirthDate, Carrier, Identity, Secret};
 pub use session::{
-    AuthPoll, Clock, DEFAULT_MAX_SESSIONS, DEFAULT_SESSION_TTL_SECS, FinishPreview, PersonalBand,
-    PersonalFactSummary, PersonalRateBand, PersonalYearSummary, SessionError, SessionId,
-    SessionLimits, SessionPhase, SessionSnapshot, SessionSpec, SessionStore, SystemClock,
+    AuthPoll, Clock, DEFAULT_MAX_SESSIONS, DEFAULT_SESSION_TTL_SECS, FinishPreview, NhisGapSignal,
+    PersonalBand, PersonalFactSummary, PersonalRateBand, PersonalYearSummary, SessionError,
+    SessionId, SessionLimits, SessionPhase, SessionPrefill, SessionSnapshot, SessionSpec,
+    SessionStore, SystemClock,
 };
+pub use statement::{StatementError, StatementKind, StatementSummary, parse_statement_in_memory};
 pub use token::{
     CoarseError, CoarseInput, DisclosureChoice, OpenedPartnerToken, Partner, PartnerHeader,
     PartnerToken, ReportOutcome, ReportPayload, ReportToken, RoomId, TOKEN_VERSION, TokenError,

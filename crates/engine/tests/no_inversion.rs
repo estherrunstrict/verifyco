@@ -19,10 +19,10 @@
 use std::time::Instant;
 
 use engine::{
-    AllowanceToParents, Arrears, BirthYear, Check, MonthlyWon, NARROWEST_MONEY_BAND,
+    AllowanceToParents, Arrears, BirthYear, Check, MarriagePlan, MonthlyWon, NARROWEST_MONEY_BAND,
     NARROWEST_NET_ASSET_TIER, NetAssets, OtherTransfers, PartnerInput, PercentileTable,
-    RentByTransfer, Sex, SharedReport, Tier, VerifiedInput, YearFigures, Years, shared_report,
-    verified_report,
+    RentByTransfer, Sex, SharedReport, Tier, VerifiedInput, YearFigures, Years,
+    self_typed_marriage_plan, shared_report, verified_marriage_plan, verified_report,
 };
 
 const TABLE: &str = include_str!("../../../fixtures/mdis/synthetic-table.json");
@@ -294,8 +294,12 @@ fn holds_for(name: &str, json: &str) {
     let seed = seed();
     let t: PercentileTable = serde_json::from_str(json).unwrap();
     let w = widths(&t);
-    let oracle =
-        |a: &PartnerInput, b: &PartnerInput| -> SharedReport { shared_report(a, b, &t).unwrap() };
+    let oracle = |a: &PartnerInput, b: &PartnerInput| -> (SharedReport, MarriagePlan) {
+        (
+            shared_report(a, b, &t).unwrap(),
+            self_typed_marriage_plan(a, b, &t).unwrap(),
+        )
+    };
     let mut tiers = [0usize; 4];
     let mut min_net_ratio = f64::INFINITY;
     let mut min_take_home = i64::MAX;
@@ -495,14 +499,19 @@ fn three_year_holds_for(name: &str, json: &str) {
     let started = Instant::now();
     let seed = seed();
     let t: PercentileTable = serde_json::from_str(json).unwrap();
-    let oracle = |a: &VerifiedInput, b: &VerifiedInput| verified_report(a, b, &t).unwrap();
+    let oracle = |a: &VerifiedInput, b: &VerifiedInput| {
+        (
+            verified_report(a, b, &t).unwrap(),
+            verified_marriage_plan(a, b, &t).unwrap(),
+        )
+    };
     let mut by_years = [0usize; 3];
     let mut narrowest = i64::MAX;
     for (i, (a, b)) in verified_couples(seed, COUPLES).iter().enumerate() {
         let s = yearly_span(&oracle, a, b)
             .unwrap_or_else(|e| panic!("seed {seed:#x}, couple {i}: {e}\nA = {a:?}\nB = {b:?}"));
         narrowest = narrowest.min(s);
-        let used = oracle(a, b).three_year.unwrap().years_used;
+        let used = oracle(a, b).0.three_year.unwrap().years_used;
         by_years[usize::from(used) - 1] += 1;
     }
     println!(

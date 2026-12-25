@@ -12,6 +12,19 @@
 <h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-chart.png" alt="" width="36" height="36"> <span>기본 숫자만 입력해 주세요</span></h1>
 </div>
 <div class="card glass-card gap-10">
+<details class="quick-calc-fold">
+  <summary class="quick-calc-sum">예적금·주식·코인 − 대출로 순자산 빠른 계산 (선택)</summary>
+  <div class="quick-calc-grid">
+    <div>
+      <label class="quick-calc-lbl" for="f-q-fin">금융·주식·코인·보증금 합계 (만)</label>
+      <input id="f-q-fin" type="text" inputmode="numeric" autocomplete="off" placeholder="예: 22000" data-app-quick-fin>
+    </div>
+    <div>
+      <label class="quick-calc-lbl" for="f-q-debt">남은 대출 원금 합계 (만)</label>
+      <input id="f-q-debt" type="text" inputmode="numeric" autocomplete="off" placeholder="예: 4000" data-app-quick-debt>
+    </div>
+  </div>
+</details>
 <div class="grid2">
 <div class="field" data-field="net_assets"><label class="field-label" for="f-net_assets"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> 순자산</label><span class="input-wrap input-sm"><input id="f-net_assets" name="net_assets" inputmode="text" autocomplete="off" placeholder="0" data-won-input><span class="unit">만</span></span><p class="won-preview" data-won-preview="net_assets" hidden></p><p class="field-error" id="err-net_assets" data-error-for="net_assets" role="alert" aria-live="polite" hidden></p></div>
 <div class="field" data-field="take_home_monthly"><label class="field-label" for="f-take_home_monthly"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.png" alt="" width="20" height="20"> 월 실수령</label><span class="input-wrap input-sm"><input id="f-take_home_monthly" name="take_home_monthly" inputmode="numeric" autocomplete="off" placeholder="0" data-won-input><span class="unit">만</span></span><p class="won-preview" data-won-preview="take_home_monthly" hidden></p><p class="field-error" id="err-take_home_monthly" data-error-for="take_home_monthly" role="alert" aria-live="polite" hidden></p></div>

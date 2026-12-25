@@ -64,6 +64,7 @@ pub enum CodefOutcome {
 pub struct ParsedProofIncome {
     pub sex: Option<ScrapedSex>,
     pub years: Vec<(u16, IncomeStatement)>,
+    pub financial_income_max: i64,
 }
 
 impl fmt::Debug for ParsedProofIncome {
@@ -77,6 +78,9 @@ impl fmt::Debug for ParsedProofIncome {
 pub struct ParsedYearEndTax {
     pub card_and_cash: Option<i64>,
     pub health_paid: Option<i64>,
+    pub institutional_savings: i64,
+    pub housing_loan_repay: i64,
+    pub dependent_count: u8,
 }
 
 impl fmt::Debug for ParsedYearEndTax {
@@ -90,6 +94,7 @@ impl fmt::Debug for ParsedYearEndTax {
 pub struct ParsedNhisPayment {
     pub paid_by_year: Vec<(u16, i64)>,
     pub has_arrears: bool,
+    pub current_annual_wage_est: Option<i64>,
 }
 
 impl fmt::Debug for ParsedNhisPayment {
@@ -575,8 +580,39 @@ pub fn parse_proof_income(
         }
     }
 
+    let mut financial_income_max: i64 = 0;
     if let Some(list) = obj.get("resGeneralIncomeTaxList").and_then(Value::as_array) {
         for item in list {
+            let fin_part = parse_won_str(
+                item.get("resInterestAmt"),
+                "resInterestAmt",
+                allow_masked_sandbox,
+            )?
+            .unwrap_or(0)
+            .saturating_add(
+                parse_won_str(
+                    item.get("resDividendAmt"),
+                    "resDividendAmt",
+                    allow_masked_sandbox,
+                )?
+                .unwrap_or(0),
+            );
+            let typed_fin = item
+                .get("resIncomeType")
+                .or_else(|| item.get("resType"))
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.contains("이자") || t.contains("배당"));
+            if fin_part > 0 {
+                financial_income_max = financial_income_max.max(fin_part);
+            } else if typed_fin
+                && let Some(v) = parse_won_str(
+                    item.get("resIncomeAmt"),
+                    "resIncomeAmt",
+                    allow_masked_sandbox,
+                )?
+            {
+                financial_income_max = financial_income_max.max(v);
+            }
             let Some(year_str) = item.get("resAttrYear").and_then(Value::as_str) else {
                 return Err(ProviderError::Malformed {
                     field: "resAttrYear",
@@ -644,6 +680,7 @@ pub fn parse_proof_income(
             None
         }),
         years: by_year.into_iter().collect(),
+        financial_income_max,
     })
 }
 
@@ -673,6 +710,10 @@ pub fn parse_year_end_tax(
 
     let mut health_total: i64 = 0;
     let mut saw_health = false;
+    let mut institutional_savings: i64 = 0;
+    let mut housing_loan_repay: i64 = 0;
+    let mut dependent_relations: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
 
     for entry in items {
         let Some(kind) = entry.get("resDeductibleItem").and_then(Value::as_str) else {
@@ -683,9 +724,34 @@ pub fn parse_year_end_tax(
                 field: "resDeductibleItem",
             });
         };
+        let item_nm = entry
+            .get("resDeductibleItemNm")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let Some(basics) = entry.get("resBasicList").and_then(Value::as_array) else {
             continue;
         };
+        for row in basics {
+            if let Some(rel) = row
+                .get("resRelation")
+                .or_else(|| row.get("resRel"))
+                .and_then(Value::as_str)
+            {
+                let t = rel.trim();
+                if !t.is_empty()
+                    && !is_masked_placeholder(t)
+                    && !matches!(t, "0" | "00" | "1" | "본인" | "소득자본인")
+                {
+                    let key = row
+                        .get("resUserNm")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !is_masked_placeholder(s))
+                        .map_or_else(|| t.to_owned(), |nm| format!("{t}:{nm}"));
+                    dependent_relations.insert(key);
+                }
+            }
+        }
         match kind {
             "5" | "6" | "7" => {
                 saw_card_or_cash = true;
@@ -718,8 +784,59 @@ pub fn parse_year_end_tax(
                     health_total = health_total.saturating_add(p0).saturating_add(p1);
                 }
             }
-            _ => {}
+            "3" | "10" | "11" | "12" | "13" => {
+                for row in basics {
+                    let v = parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    institutional_savings = institutional_savings.saturating_add(v);
+                }
+            }
+            "8" | "9" => {
+                for row in basics {
+                    let v = parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    housing_loan_repay = housing_loan_repay.saturating_add(v);
+                }
+            }
+            _ => {
+                for row in basics {
+                    let row_ty = row.get("resType").and_then(Value::as_str).unwrap_or("");
+                    let v = parse_won_str(
+                        row.get("resAmountPayment"),
+                        "resAmountPayment",
+                        allow_masked_sandbox,
+                    )?
+                    .unwrap_or(0);
+                    if v <= 0 {
+                        continue;
+                    }
+                    if ["연금", "청약", "주택마련", "집합투자", "국채"]
+                        .iter()
+                        .any(|kw| item_nm.contains(kw) || row_ty.contains(kw))
+                    {
+                        institutional_savings = institutional_savings.saturating_add(v);
+                    } else if ["주택임차", "주택저당", "차입금"]
+                        .iter()
+                        .any(|kw| item_nm.contains(kw) || row_ty.contains(kw))
+                    {
+                        housing_loan_repay = housing_loan_repay.saturating_add(v);
+                    }
+                }
+            }
         }
+    }
+
+    let dependent_count = dependent_relations.len().min(15) as u8;
+    for mut s in dependent_relations {
+        s.zeroize();
     }
 
     let card_and_cash = if saw_masked_card && card_total == 0 && allow_masked_sandbox {
@@ -735,6 +852,9 @@ pub fn parse_year_end_tax(
     Ok(ParsedYearEndTax {
         card_and_cash,
         health_paid,
+        institutional_savings,
+        housing_loan_repay,
+        dependent_count,
     })
 }
 
@@ -764,6 +884,29 @@ fn has_non_empty_arrear_row(list: Option<&Value>) -> bool {
     })
 }
 
+/// Back-calculates 2026 annualized taxable wage from recent monthly employee health-only premiums
+/// (`월 본인부담 건강보험료 ÷ 0.03595 × 12`, using the median of the latest up-to-6 positive months
+/// to eliminate April settlement outliers, capped at the 2026 NHIS monthly wage ceiling 127.72M).
+fn estimate_nhis_current_annual_wage(recent_health_only_months: &[i64]) -> Option<i64> {
+    if recent_health_only_months.is_empty() {
+        return None;
+    }
+    let start = recent_health_only_months.len().saturating_sub(6);
+    let mut window: Vec<i64> = recent_health_only_months[start..]
+        .iter()
+        .copied()
+        .filter(|&v| v > 10_000)
+        .collect();
+    if window.is_empty() {
+        return None;
+    }
+    window.sort_unstable();
+    let mid = window[window.len() / 2];
+    window.zeroize();
+    let annual = (i128::from(mid) * 12 * 100_000) / 3_595;
+    Some(annual.clamp(0, 1_532_708_760) as i64)
+}
+
 fn parse_nhis_insur_cert_obj(
     cert: &serde_json::Map<String, Value>,
     list: &[Value],
@@ -771,6 +914,7 @@ fn parse_nhis_insur_cert_obj(
     allow_masked_sandbox: bool,
     by_year: &mut BTreeMap<u16, i64>,
     has_arrears: &mut bool,
+    monthly_health_only: &mut Vec<i64>,
 ) -> Result<(), ProviderError> {
     let start_year: u16 = cert
         .get("commStartDate")
@@ -865,6 +1009,9 @@ fn parse_nhis_insur_cert_obj(
             .saturating_add(i_hn)
             .saturating_add(i_ln);
 
+        if r_hp > 0 {
+            monthly_health_only.push(r_hp);
+        }
         if noticed > paid {
             *has_arrears = true;
         }
@@ -884,6 +1031,7 @@ pub fn parse_nhis_payment(
 ) -> Result<ParsedNhisPayment, ProviderError> {
     let mut by_year: BTreeMap<u16, i64> = BTreeMap::new();
     let mut has_arrears = false;
+    let mut monthly_health_only: Vec<i64> = Vec::new();
 
     // Real CODEF returns either a single certificate object containing `resInsuranceAmtList`
     // or an array of such certificate objects (one per workplace / regional qualification).
@@ -897,13 +1045,17 @@ pub fn parse_nhis_payment(
             allow_masked_sandbox,
             &mut by_year,
             &mut has_arrears,
+            &mut monthly_health_only,
         )?;
         for y in requested.years() {
             by_year.entry(y).or_insert(0);
         }
+        let est = estimate_nhis_current_annual_wage(&monthly_health_only);
+        monthly_health_only.zeroize();
         return Ok(ParsedNhisPayment {
             paid_by_year: by_year.into_iter().collect(),
             has_arrears,
+            current_annual_wage_est: est,
         });
     }
 
@@ -926,15 +1078,19 @@ pub fn parse_nhis_payment(
                     allow_masked_sandbox,
                     &mut by_year,
                     &mut has_arrears,
+                    &mut monthly_health_only,
                 )?;
             }
         }
         for y in requested.years() {
             by_year.entry(y).or_insert(0);
         }
+        let est = estimate_nhis_current_annual_wage(&monthly_health_only);
+        monthly_health_only.zeroize();
         return Ok(ParsedNhisPayment {
             paid_by_year: by_year.into_iter().collect(),
             has_arrears,
+            current_annual_wage_est: est,
         });
     }
 
@@ -964,6 +1120,7 @@ pub fn parse_nhis_payment(
         return Ok(ParsedNhisPayment {
             paid_by_year,
             has_arrears: false,
+            current_annual_wage_est: Some(58_000_000),
         });
     }
 
@@ -994,6 +1151,10 @@ pub fn parse_nhis_payment(
         )?
         .unwrap_or(0);
 
+        if paid > 0 {
+            // Separate 13.14% LTC surcharge when combined in `resPayAmt`.
+            monthly_health_only.push((paid * 10_000) / 11_314);
+        }
         if unpaid > 0 || noticed > paid {
             has_arrears = true;
         }
@@ -1002,9 +1163,12 @@ pub fn parse_nhis_payment(
         }
     }
 
+    let est = estimate_nhis_current_annual_wage(&monthly_health_only);
+    monthly_health_only.zeroize();
     Ok(ParsedNhisPayment {
         paid_by_year: by_year.into_iter().collect(),
         has_arrears,
+        current_annual_wage_est: est,
     })
 }
 

@@ -2091,3 +2091,53 @@ body[data-page="questions"][data-ready="true"] .top {
 .ed-appendix-tag { flex: none; padding: 2px 8px; border-radius: 999px; background: #ffffff; border: 1px solid #e5e8eb; font-size: 11px; font-weight: 600; color: #8b95a1; font-variant-numeric: tabular-nums; }
 .ed-appendix[open] .ed-appendix-sum { color: #191f28; border-bottom: 1px solid #f2f4f6; }
 .ed-appendix-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; background: #ffffff; }
+
+.prefill-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.quick-asset-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(25, 31, 40, 0.08); }
+.quick-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.quick-box { display: flex; flex-direction: column; gap: 5px; }
+.quick-lbl { font-size: 11.5px; font-weight: 600; color: #4e5968; letter-spacing: -0.01em; }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.quick-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 31, 40, 0.1);
+  background: rgba(255, 255, 255, 0.85);
+  color: #4e5968;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.quick-chip:hover { background: #f2f4f6; color: #191f28; }
+.quick-chip.is-on { background: #e8f3ff; border-color: rgba(49, 130, 246, 0.28); color: #3182f6; }
+.quick-chip.is-reset { color: #8b95a1; }
+.stmt-upload-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.stmt-btn {
+  flex: 1 1 auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(49, 130, 246, 0.42);
+  background: rgba(232, 243, 255, 0.55);
+  color: #1b64da;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: center;
+}
+.stmt-btn-sub {
+  flex: 0 0 auto;
+  border-style: solid;
+  border-color: rgba(25, 31, 40, 0.12);
+  background: rgba(255, 255, 255, 0.85);
+  color: #4e5968;
+}
+.stmt-feedback { margin: 0; font-size: 11.5px; line-height: 1.45; color: #1b64da; font-weight: 600; }
+.gift-preview-strip { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(25, 31, 40, 0.08); }
+.ed-m0 { margin: 0; }
+.ed-mt4 { margin-top: 4px; }
+.ed-mt8 { margin-top: 8px; }
+.ed-mt12 { margin-top: 12px; }

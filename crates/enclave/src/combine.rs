@@ -1,8 +1,8 @@
 use std::fmt;
 
 use engine::{
-    CheckKind, PercentileTable, PrivateResult, ReportError, verified_private_result,
-    verified_report,
+    CheckKind, PercentileTable, PrivateResult, ReportError, verified_marriage_plan,
+    verified_private_result, verified_report,
 };
 use serde::{Deserialize, Serialize};
 
@@ -165,6 +165,8 @@ pub fn combine(
             }
         })?;
 
+    let plan = verified_marriage_plan(a.input.as_verified(), b.input.as_verified(), table).ok();
+
     let outcome = if held {
         ReportOutcome::Held
     } else {
@@ -175,6 +177,7 @@ pub fn combine(
         ReportOutcome::Open {
             report: Box::new(shared),
             disclosed_checks,
+            plan: plan.map(Box::new),
         }
     };
 

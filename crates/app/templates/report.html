@@ -198,6 +198,84 @@
     </div>
   </section>
 
+  <section class="ed-section" aria-label="2026 신혼 주거 정책자금 및 스트레스 DSR 설계">
+    <div class="ed-pill-row">
+      <span class="ed-sec-kicker ed-m0">2026.10 개편 정책자금 · 스트레스 DSR 3단계</span>
+      {% if view.plan.solo_special_unlocked %}
+      <span class="ed-tint-badge">1인 소득 특례 작동 ✓</span>
+      {% endif %}
+    </div>
+    <h2 class="ed-h2">우리 둘에게 열리는<br>최적 주택자금 조달 전략</h2>
+    <p class="ed-sec-sub">
+      추정 합산 세전 연소득 <strong class="tnum">{{ view.plan.combined_gross_band }}</strong> 기준 · <strong class="ed-blue-strong">{{ view.plan.recommended_title }}</strong>
+    </p>
+    <p class="ed-alloc-desc ed-mt4">{{ view.plan.recommended_desc }}</p>
+
+    {% if !view.plan.loans.is_empty() %}
+    <div class="ed-loan-table" aria-label="정책자금 적격 판정표">
+      {% for loan in view.plan.loans %}
+      <div class="ed-loan-row">
+        <div class="ed-loan-top">
+          <strong class="ed-loan-name">{{ loan.name }}</strong>
+          <span class="{{ loan.badge_class }}">{{ loan.badge }}</span>
+        </div>
+        <div class="ed-loan-mid tnum">{{ loan.limit_and_rate }}</div>
+        <p class="ed-loan-note">{{ loan.rule_note }}</p>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="ed-compare-box ed-mt14">
+      <p class="ed-compare-title">수도권 시중은행 주담대 한도 (스트레스 DSR 3단계)</p>
+      <div class="ed-dsr-grid">
+        <div class="ed-dsr-cell is-best">
+          <span>5년 주기형 (+1.2%p 가산)</span>
+          <strong class="tnum">{{ view.plan.dsr_periodic_band }}</strong>
+        </div>
+        <div class="ed-dsr-cell">
+          <span>변동형 (+3.0%p 가산)</span>
+          <strong class="tnum">{{ view.plan.dsr_variable_band }}</strong>
+        </div>
+      </div>
+      {% if let Some(boost) = view.plan.dsr_boost_note %}
+      <p class="ed-compare-insight ed-mt10"><strong class="ed-blue-strong">{{ boost }}</strong></p>
+      {% endif %}
+    </div>
+
+    <div class="ed-compare-box ed-mt12" data-marriage-sim data-tier-mid="{{ view.plan.tier_mid_manwon }}">
+      <p class="ed-compare-title">가족 재무 &amp; 결혼·증여세 실시간 시뮬레이터</p>
+      <div class="ed-fam-summary">
+        <div class="ed-fam-line"><span>월 합산 고정 가족 지원</span><strong class="tnum">{{ view.plan.family_support_band }}</strong></div>
+        <div class="ed-fam-line"><span>자산 상한 진단 (전세)</span><span>{{ view.plan.beotimmok_cap_note }}</span></div>
+        <div class="ed-fam-line"><span>자산 상한 진단 (매매)</span><span>{{ view.plan.didimdol_cap_note }}</span></div>
+      </div>
+      <p class="ed-pub-note ed-mt6">{{ view.plan.single_earner_note }}</p>
+
+      <div class="ed-sim-sliders">
+        <div class="ed-sim-row">
+          <div class="row-between nowrap-row">
+            <label class="ed-sim-lbl" for="sim-couple-gift">양가 결혼 지원 예정 합계</label>
+            <strong class="ed-sim-val tnum" data-sim-gift-val>0원</strong>
+          </div>
+          <input id="sim-couple-gift" type="range" min="0" max="40000" step="1000" value="0" class="ed-range" data-sim-gift-input>
+          <p class="ed-sim-hint" data-sim-gift-note>혼인 증여재산공제 양가 합산 최대 3.0억 원까지 비과세 (1인당 1.5억)</p>
+        </div>
+
+        <div class="ed-sim-row">
+          <div class="row-between nowrap-row">
+            <label class="ed-sim-lbl" for="sim-wedding-cost">예식·혼수·신혼여행 예산</label>
+            <strong class="ed-sim-val tnum" data-sim-wed-val>5,900만 원 (평균)</strong>
+          </div>
+          <input id="sim-wedding-cost" type="range" min="2000" max="10000" step="500" value="5900" class="ed-range" data-sim-wed-input>
+          <p class="ed-sim-hint" data-sim-wed-note>2026 평균(5,912만 원) 대비 절감분은 신혼집 자기자본으로 바로 전환돼요</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
   <section class="ed-section ed-next-section" aria-label="다음 액션 가이드">
     {% if let Some(cp) = view.clean_pass %}
     <div class="ed-clean-box{% if cp.all_clear %} is-clear{% endif %}" aria-label="클린 패스" data-clean-pass-card>
@@ -249,6 +327,7 @@
         {% if view.verified %}<button type="button" class="ed-sub-btn" data-go="/r/{{ token }}/private" data-needs-key data-show-with-key hidden>나만 보는 1인 결과 보기</button>{% endif %}
         <a class="ed-sub-btn" href="/">새 방 만들기</a>
       </div>
+      <button type="button" class="ed-purge-btn" data-action="purge-report">리포트 즉시 파기 (양측 연결 해제 · 영구 삭제)</button>
     </div>
   </section>
 

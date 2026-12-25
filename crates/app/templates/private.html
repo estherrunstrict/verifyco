@@ -370,6 +370,26 @@
       </div>
       <p class="ed-compare-insight">{{ ed.cmp_insight_prefix }}<strong class="ed-ink-strong">{{ ed.cmp_insight_strong }}</strong>{{ ed.cmp_insight_suffix }}</p>
     </div>
+
+    {% if let Some(gross_lbl) = ed.tasis_gross_label %}
+    {% if let Some(full_top) = ed.tasis_full_top_pct %}
+    {% if let Some(all_top) = ed.tasis_all_top_pct %}
+    <div class="ed-compare-box ed-mt12" data-priv-tasis-card>
+      <div class="row-between nowrap-row">
+        <p class="ed-compare-title ed-m0">공식 근로소득 통계(TASIS) 분위 비교</p>
+        <div class="ed-chip-toggle" role="group" aria-label="근로소득 비교 모수 선택">
+          <button type="button" class="ed-mini-chip is-on" data-priv-tasis-btn="full" data-top="{{ full_top }}" data-med="{{ ed.tasis_full_median_label }}">1년 만근(1,423만명)</button>
+          <button type="button" class="ed-mini-chip" data-priv-tasis-btn="all" data-top="{{ all_top }}" data-med="{{ ed.tasis_all_median_label }}">전체(2,107만명)</button>
+        </div>
+      </div>
+      <p class="ed-sec-sub ed-mt8">
+        추정 세전 연봉(<strong class="tnum">{{ gross_lbl }}</strong>)은 <span data-priv-tasis-basis>1년 만근 직장인(중위 {{ ed.tasis_full_median_label }}) 기준</span> <strong class="ed-blue-strong">상위 약 <span data-priv-tasis-top>{{ full_top }}</span>%권</strong>이에요.
+      </p>
+      <p class="ed-pub-note ed-mt4">프리랜서·사업소득자 참고: 자영업 가구 평균 순자산 6.27억 · 상용근로 가구 평균 5.30억</p>
+    </div>
+    {% endif %}
+    {% endif %}
+    {% endif %}
   </section>
 
   <div class="ed-divider"></div>

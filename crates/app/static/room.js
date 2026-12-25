@@ -257,6 +257,7 @@
       handleReturn();
     }
     if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();
+    if (page() === "report") initReportSimulator();
     if (page() === "notice") loadNotice();
     if (page() === "waiting" || page() === "hold" || page() === "invite") {
       if (page() === "waiting" || page() === "hold") startAppStageMorph(page());
@@ -1590,6 +1591,98 @@
     }
   }
 
+  async function purgeReport(button) {
+    const confirmed = window.confirm(
+      "이 리포트를 즉시 영구 삭제할까요?\n삭제하면 두 사람 모두 합산 리포트와 1인 결과를 다시 열람할 수 없습니다."
+    );
+    if (!confirmed) return;
+    button.disabled = true;
+    const orig = button.textContent;
+    button.textContent = "영구 삭제 중…";
+    try {
+      const res = await fetch("/api/r/" + token() + "/purge", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      location.reload();
+    } catch {
+      button.disabled = false;
+      button.textContent = orig;
+      const fb = one("[data-share-feedback]");
+      if (fb) {
+        fb.textContent = "삭제 요청을 처리하지 못했어요. 잠시 후 다시 눌러 주세요.";
+        fb.hidden = false;
+      }
+    }
+  }
+
+  function formatSimMan(man) {
+    if (man <= 0) return "0원";
+    const eok = Math.floor(man / 10000);
+    const rem = man % 10000;
+    const parts = [];
+    if (eok > 0) parts.push(eok.toLocaleString("ko-KR") + "억");
+    if (rem > 0) parts.push(rem.toLocaleString("ko-KR") + "만");
+    return parts.join(" ") + " 원";
+  }
+
+  function initReportSimulator() {
+    const wrap = one("[data-marriage-sim]");
+    if (!wrap) return;
+    const tierMid = Number(wrap.dataset.tierMid || 20000);
+    const giftInp = one("[data-sim-gift-input]", wrap);
+    const wedInp = one("[data-sim-wed-input]", wrap);
+    const giftVal = one("[data-sim-gift-val]", wrap);
+    const giftNote = one("[data-sim-gift-note]", wrap);
+    const wedVal = one("[data-sim-wed-val]", wrap);
+    const wedNote = one("[data-sim-wed-note]", wrap);
+
+    const sync = () => {
+      const giftMan = Number((giftInp && giftInp.value) || 0);
+      const wedMan = Number((wedInp && wedInp.value) || 5900);
+      if (giftVal) giftVal.textContent = formatSimMan(giftMan);
+      if (giftNote) {
+        const taxable = Math.max(0, giftMan - 30000);
+        const taxMan = taxable <= 0
+          ? 0
+          : Math.round((taxable <= 20000 ? taxable * 0.1 : taxable * 0.2 - 2000) * 0.97);
+        const projectedNet = tierMid + giftMan;
+        let capWarn = "정책자금 순자산 기준 여유";
+        if (projectedNet > 51100) {
+          capWarn = "디딤돌 상한(5.11억) 초과 가능 → 대출 실행 후 수령 권장";
+        } else if (projectedNet > 34500) {
+          capWarn = "버팀목 전세 상한(3.45억) 초과 가능 · 디딤돌(5.11억) 이내";
+        }
+        giftNote.textContent =
+          (taxMan === 0 ? "양가 3억 한도 내 비과세 (증여세 0원)" : "3억 초과분 예상 증여세 약 " + taxMan.toLocaleString("ko-KR") + "만 원") +
+          " · " + capWarn;
+      }
+
+      if (wedVal) {
+        const tag = wedMan <= 3500 ? " (절약형)" : wedMan <= 6500 ? " (평균권)" : " (여유형)";
+        wedVal.textContent = formatSimMan(wedMan) + tag;
+      }
+      if (wedNote) {
+        const diff = 5900 - wedMan;
+        if (diff > 0) {
+          const monthlySave = Math.round((diff * 6738) / 100000 / 12 * 10) / 10;
+          wedNote.textContent =
+            "평균(5,900만) 대비 +" + formatSimMan(diff) + "을 신혼집 자기자본으로 전환 (주담대 월 원리금 약 -" + monthlySave + "만 원 절감)";
+        } else if (diff < 0) {
+          wedNote.textContent =
+            "평균 대비 예식·혼수 예산이 +" + formatSimMan(Math.abs(diff)) + " 높아요 · 신혼집 자기자본 침범 여부를 확인하세요";
+        } else {
+          wedNote.textContent = "2026 신혼 평균(주택 외 5,912만 원) 기준이에요 · 슬라이더로 주거 전환 효과를 확인해 보세요";
+        }
+      }
+    };
+
+    if (giftInp) giftInp.addEventListener("input", sync);
+    if (wedInp) wedInp.addEventListener("input", sync);
+    sync();
+  }
+
   async function shareReport() {
     const shareUrl = location.origin + "/r/" + token() + "/report";
     const feedback = one("[data-share-feedback]");
@@ -1716,6 +1809,20 @@
   }
 
   document.addEventListener("click", (event) => {
+    const privTasis = event.target.closest("[data-priv-tasis-btn]");
+    if (privTasis) {
+      for (const b of all("[data-priv-tasis-btn]")) b.classList.toggle("is-on", b === privTasis);
+      const topOut = one("[data-priv-tasis-top]");
+      const basisOut = one("[data-priv-tasis-basis]");
+      if (topOut) topOut.textContent = privTasis.dataset.top || "";
+      if (basisOut) {
+        basisOut.textContent =
+          privTasis.dataset.privTasisBtn === "all"
+            ? "전체 근로소득자(중위 " + (privTasis.dataset.med || "") + ") 기준"
+            : "1년 만근 직장인(중위 " + (privTasis.dataset.med || "") + ") 기준";
+      }
+      return;
+    }
     const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash], [data-kakao-preset]");
     if (!target || target.disabled) return;
     if (target.dataset.kakaoPreset) selectKakaoPreset(target);
@@ -1728,6 +1835,7 @@
     else if (target.dataset.action === "disclose") discloseNotice();
     else if (target.dataset.action === "retry-return" && pendingRetry) pendingRetry();
     else if (target.dataset.action === "refresh-report") refreshReport(target);
+    else if (target.dataset.action === "purge-report") purgeReport(target);
     else if (target.dataset.action === "kakao-send") sendViaKakao();
     else if (target.dataset.action === "subscribe-alimtalk") subscribeAlimtalk(target);
     else if (target.dataset.action === "kakao-bot-send") sendKakaoBotUtterance(target);
@@ -1774,6 +1882,17 @@
   });
 
   document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-app-quick-fin], [data-app-quick-debt]")) {
+      const fin = readNumber((one("[data-app-quick-fin]")?.value || "").trim()) || 0;
+      const debt = readNumber((one("[data-app-quick-debt]")?.value || "").trim()) || 0;
+      const netEl = one("#f-net_assets");
+      if (netEl) {
+        netEl.value = String(Math.max(0, fin) - Math.max(0, debt));
+        updateWonPreview(netEl);
+        syncInputStep1Ready();
+      }
+      return;
+    }
     if (event.target.matches("[data-kakao-input]")) {
       syncKakaoPreview();
       return;

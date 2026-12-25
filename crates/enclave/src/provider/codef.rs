@@ -21,11 +21,11 @@ use super::codef_products::{
     TwoWayInfo, WETAX_PAYMENT_CONFIRM_PATH, WETAX_PAYMENT_RESULT_PATH,
     build_income_tax_credit_body, build_local_tax_body, build_national_tax_body,
     build_nhis_payment_body, build_proof_income_body, build_two_way_continue_body,
-    build_wetax_payment_body, parse_envelope, parse_income_tax_credit, parse_local_tax_arrears,
-    parse_national_tax_arrears, parse_nhis_payment, parse_proof_income, parse_wetax_housing,
-    parse_year_end_tax, scrub_json_value,
+    build_wetax_payment_body, parse_envelope, parse_local_tax_arrears, parse_national_tax_arrears,
+    parse_nhis_payment, parse_proof_income, parse_wetax_housing, parse_year_end_tax,
+    scrub_json_value,
 };
-use super::scrape::{ScrapedArrears, ScrapedHousing, ScrapedSex, ScrapedYear};
+use super::scrape::{ScrapeSignals, ScrapedArrears, ScrapedHousing, ScrapedSex, ScrapedYear};
 use super::{
     AuthMethod, BoxFuture, CivilDate, Handle, Pending, Provider, ProviderError, Scrape, TaxYears,
 };
@@ -1218,6 +1218,27 @@ impl CodefProvider {
             yt_map.insert(ys[1], yt1);
             yt_map.insert(ys[2], yt2);
 
+            let mut inst_sav_3y: i64 = 0;
+            let mut has_loan_ded = false;
+            let mut max_deps: u8 = 0;
+            let mut latest_yt_health: Option<i64> = None;
+            for &y in &ys {
+                if let Some(yt) = yt_map.get(&y) {
+                    inst_sav_3y = inst_sav_3y.saturating_add(yt.institutional_savings);
+                    if yt.housing_loan_repay > 0 {
+                        has_loan_ded = true;
+                    }
+                    max_deps = max_deps.max(yt.dependent_count);
+                    if yt.health_paid.is_some_and(|h| h > 0) {
+                        latest_yt_health = yt.health_paid;
+                    }
+                }
+            }
+            let one_shot_nhis_est = latest_yt_health.map(|hp| {
+                let health_only = (hp * 10_000) / 11_314;
+                ((i128::from(health_only) * 100_000) / 3_595).clamp(0, 1_532_708_760) as i64
+            });
+
             let mut income_map: HashMap<u16, super::scrape::IncomeStatement> = HashMap::new();
             for (y, stmt) in &income_parsed.years {
                 income_map.insert(
@@ -1339,6 +1360,13 @@ impl CodefProvider {
                     health_premium: None,
                 },
                 housing,
+                signals: ScrapeSignals {
+                    nhis_current_annual_wage_est: one_shot_nhis_est,
+                    institutional_savings_3y_won: inst_sav_3y,
+                    financial_income_annual_max_won: income_parsed.financial_income_max,
+                    has_housing_loan_deduction: has_loan_ded,
+                    detected_dependents: max_deps,
+                },
             });
         }
 
@@ -1402,6 +1430,9 @@ impl CodefProvider {
 
         // 2. 연말정산 신용카드·현금영수증 합계 for each requested year (separate 0004 batch id).
         let mut card_by_year: HashMap<u16, Option<i64>> = HashMap::new();
+        let mut full_inst_sav_3y: i64 = 0;
+        let mut full_has_loan_ded = false;
+        let mut full_max_deps: u8 = 0;
         for (idx, year) in years.years().into_iter().enumerate() {
             let label = match idx {
                 0 => "연말정산 카드·현금영수증 (1/3년)",
@@ -1413,8 +1444,13 @@ impl CodefProvider {
             let data = self
                 .expect_ok(handle, INCOME_TAX_CREDIT_PATH, &body, "income_tax_credit")
                 .await?;
-            let total = parse_income_tax_credit(data, self.config.allow_masked_sandbox)?;
-            card_by_year.insert(year, total);
+            let yt = parse_year_end_tax(data, self.config.allow_masked_sandbox)?;
+            full_inst_sav_3y = full_inst_sav_3y.saturating_add(yt.institutional_savings);
+            if yt.housing_loan_repay > 0 {
+                full_has_loan_ded = true;
+            }
+            full_max_deps = full_max_deps.max(yt.dependent_count);
+            card_by_year.insert(year, yt.card_and_cash);
         }
 
         // 3. 국민건강보험공단 보험료 납부확인서 (covers annual health_paid + health arrears).
@@ -1483,6 +1519,13 @@ impl CodefProvider {
                 health_premium: Some(nhis.has_arrears),
             },
             housing: None,
+            signals: ScrapeSignals {
+                nhis_current_annual_wage_est: nhis.current_annual_wage_est,
+                institutional_savings_3y_won: full_inst_sav_3y,
+                financial_income_annual_max_won: income_parsed.financial_income_max,
+                has_housing_loan_deduction: full_has_loan_ded,
+                detected_dependents: full_max_deps,
+            },
         })
     }
 

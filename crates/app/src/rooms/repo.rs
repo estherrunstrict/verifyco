@@ -98,6 +98,7 @@ pub struct VerifiedReport {
     pub report_token: ReportToken,
     pub report: SharedReport,
     pub disclosed_checks: Vec<CheckKind>,
+    pub plan: Option<Box<engine::MarriagePlan>>,
     pub issued_at: UnixSeconds,
     pub expires_at: UnixSeconds,
 }
@@ -1048,6 +1049,59 @@ impl RoomStore {
         Ok(expired)
     }
 
+    /// Immediate one-click Kill Switch (`리포트 즉시 파기`): erases both partners' private results,
+    /// any pending sealed inputs, and the shared report / signed report token under the room's
+    /// `FOR UPDATE` row lock so neither side can view the results again.
+    pub async fn purge_by_token(
+        &self,
+        token: &ParticipantToken,
+        now: OffsetDateTime,
+    ) -> Result<bool, RoomError> {
+        let mut tx = self.pool.begin().await?;
+        let (room_id, _partner) = resolve_participant(&mut tx, token, None).await?;
+        let (room, _, _) = lock_room(&mut tx, room_id).await?;
+        match room.status() {
+            RoomStatus::Opened => {
+                sqlx::query(
+                    "UPDATE rooms
+                     SET shared_report = NULL, report_token = NULL, updated_at = $2
+                     WHERE id = $1",
+                )
+                .bind(room_id.0)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE participants
+                     SET private_result = NULL, sealed_private = NULL
+                     WHERE room_id = $1",
+                )
+                .bind(room_id.0)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok(true)
+            }
+            RoomStatus::Created | RoomStatus::WaitingForPartner | RoomStatus::Held => {
+                expire_active_locked_room_in(&mut tx, room_id, room.status(), now).await?;
+                if room.level.base == BaseLevel::Verified {
+                    sqlx::query(
+                        "UPDATE payments
+                         SET status = 'REFUND_DUE', updated_at = $2
+                         WHERE room_id = $1 AND status = 'CONFIRMED'",
+                    )
+                    .bind(room_id.0)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                tx.commit().await?;
+                Ok(true)
+            }
+            RoomStatus::PendingPayment | RoomStatus::Expired => Ok(false),
+        }
+    }
+
     /// Clears `shared_report`, `report_token`, `private_result`, and `sealed_private` on `OPENED`
     /// rooms whose `opened_at <= now - retention`.
     pub async fn sweep_retention(
@@ -1963,6 +2017,7 @@ fn verified_from_payload(
     let ReportOutcome::Open {
         report,
         disclosed_checks,
+        plan,
     } = payload.outcome
     else {
         tracing::error!("report token invalid room={}", room_id.0);
@@ -1972,6 +2027,7 @@ fn verified_from_payload(
         report_token,
         report: *report,
         disclosed_checks,
+        plan,
         issued_at: payload.issued_at,
         expires_at: payload.expires_at,
     })

@@ -2,11 +2,11 @@
 {% block title %}결과 반영 · FairProve{% endblock %}
 {% block body %}data-page="return" data-token="{{ token }}"{% if is_error %} data-return-error-mode="true"{% endif %}{% if is_reverify %} data-return-reverify="true"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill">✨ 간편인증</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 간편인증</span></header>
 <div class="content flow-screen flow-center">
 {% if is_error %}
 <div class="orb-stage">
-<div class="glass-orb" aria-hidden="true"><span>⚠️</span></div>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-scan.jpg" alt="" width="60" height="60"></div>
 <h1 class="flow-title center">{{ error_title }}</h1>
 <p class="flow-sub center">{{ error_body }}</p>
 {% if can_retry %}
@@ -19,21 +19,23 @@
 <div class="orb-stage" data-return-loading>
 <div class="glass-orb-wrap">
 <span class="glass-orb-ring" aria-hidden="true"></span>
-<div class="glass-orb" aria-hidden="true"><span>✨</span></div>
+<span class="glass-orb-orbit" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-lock.jpg" alt="" width="60" height="60" data-stage-icon></div>
 </div>
-<h1 class="flow-title center">결과를 자동 반영하고 있어요</h1>
-<p class="flow-sub center">잠시만 기다리면 자동으로 이동해요</p>
+<span class="glass-chip"><span class="status-dot status-dot-indigo" aria-hidden="true"></span><span data-stage-chip>암호화 토큰 봉인 확인 중</span></span>
+<h1 class="flow-title center" data-stage-title>결과를 자동 반영하고 있어요</h1>
+<p class="flow-sub center" data-stage-sub>잠시만 기다리면 자동으로 이동해요</p>
 </div>
-<div class="alert alert-compact" role="alert" data-return-no-key hidden><div><p class="alert-title">🔗 처음 받은 링크에서 다시 열어 주세요</p></div></div>
-<div class="alert alert-compact" role="alert" data-return-mismatch hidden><div><p class="alert-title">⚠️ 다른 방의 결과예요</p></div></div>
+<div class="alert alert-compact" role="alert" data-return-no-key hidden><div><p class="alert-title"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 처음 받은 링크에서 다시 열어 주세요</p></div></div>
+<div class="alert alert-compact" role="alert" data-return-mismatch hidden><div><p class="alert-title">다른 방의 결과예요</p></div></div>
 <div class="alert alert-compact" role="alert" data-return-error hidden><div><p class="alert-title" data-return-error-title>결과를 반영하지 못했어요</p><p class="alert-body" data-return-error-body>다시 시도해 주세요.</p></div></div>
 {% endif %}
 <div class="flow-dock">
 {% if is_error %}
-{% if can_retry %}<button type="button" class="btn" data-go="/r/{{ token }}/consent">🔄 다시 시도하기</button>{% endif %}
+{% if can_retry %}<button type="button" class="btn" data-go="/r/{{ token }}/consent"><img class="fp-emo" src="/static/icon-scan.jpg" alt="" width="18" height="18"> 다시 시도하기</button>{% endif %}
 {% if is_reverify %}<button type="button" class="btn{% if can_retry %} btn-secondary{% endif %}" data-go="/r/{{ token }}">안내 화면으로 돌아가기</button>{% endif %}
 {% else %}
-<button type="button" class="btn btn-secondary" data-go="/r/{{ token }}/consent" data-return-retry hidden>🔄 다시 시도하기</button>
+<button type="button" class="btn btn-secondary" data-go="/r/{{ token }}/consent" data-return-retry hidden><img class="fp-emo" src="/static/icon-scan.jpg" alt="" width="18" height="18"> 다시 시도하기</button>
 {% endif %}
 </div>
 </div>

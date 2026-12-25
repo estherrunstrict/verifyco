@@ -5,11 +5,11 @@
 {% block scripts %}{% if kakao_js_key.is_some() %}<script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="invite" data-token="{{ token }}" data-verified="{% if verified %}true{% else %}false{% endif %}"{% if let Some(kkey) = kakao_js_key %} data-kakao-js-key="{{ kkey }}"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">{% if me_done %}✅ 내 차례 완료{% else %}💌 초대{% endif %}</span></header>
+<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill">{% if me_done %}<img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 내 차례 완료{% else %}<img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 초대{% endif %}</span></header>
 <div class="content flow-screen">
 <div class="flow-head">
-<span class="glass-chip">💌 {{ level_label }} · 숫자 비공개</span>
-<h1 class="flow-title">💬 카톡으로 초대장 보내기</h1>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> {{ level_label }} · 숫자 비공개</span>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-chat.jpg" alt="" width="27" height="27"> 카톡으로 초대장 보내기</h1>
 </div>
 
 <section class="kakao-stage kakao-stage-compact" aria-label="카카오톡 미리보기" data-has-peer hidden>
@@ -18,7 +18,7 @@
 <p class="kakao-bubble-text" data-kakao-preview></p>
 <div class="kakao-link-card kakao-link-card-sm">
 <div class="kakao-link-body">
-<p class="kakao-link-title">💍 우리 둘이 함께하면 어떤 미래일까?</p>
+<p class="kakao-link-title"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"> 우리 둘이 함께하면 어떤 미래일까?</p>
 <span class="kakao-link-domain">fairprove.com · 카톡 인앱 바로 참여</span>
 </div>
 </div>
@@ -29,11 +29,11 @@
 <section class="card glass-card gap-8" aria-label="초대 메시지" data-has-peer hidden>
 <div class="row-between">
 <div class="kakao-presets" role="group" aria-label="말투">
-<button type="button" class="kakao-preset is-active" data-kakao-preset="warm">😊 부드럽게</button>
-<button type="button" class="kakao-preset" data-kakao-preset="calm">🤍 담백하게</button>
-<button type="button" class="kakao-preset" data-kakao-preset="short">⚡ 간단히</button>
+<button type="button" class="kakao-preset is-active" data-kakao-preset="warm"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"> 부드럽게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="calm"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 담백하게</button>
+<button type="button" class="kakao-preset" data-kakao-preset="short"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 간단히</button>
 </div>
-<button type="button" class="kakao-preset" data-copy="link">🔗 링크만</button>
+<button type="button" class="kakao-preset" data-copy="link"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 링크만</button>
 </div>
 <textarea id="kakao-message-input" class="kakao-textarea kakao-textarea-sm" rows="2" aria-label="초대 메시지 내용" data-kakao-input></textarea>
 <input id="invite-link" type="hidden" data-invite-link>
@@ -41,10 +41,10 @@
 </section>
 
 <details class="glass-drawer" data-has-peer hidden{% if alimtalk_subscribed %} open{% endif %}>
-<summary>🔔 완료되면 오픈 알림톡 받기 (선택 · DB 무저장)</summary>
+<summary><span><img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"> 완료되면 오픈 알림톡 받기 (선택 · DB 무저장)</span></summary>
 <div class="drawer-body">
 <div class="notify-done" data-notify-done{% if !alimtalk_subscribed %} hidden{% endif %}>
-<span class="chip chip-green">✅ 알림톡 등록 완료 (발송 즉시 번호 파기)</span>
+<span class="chip chip-green"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 알림톡 등록 완료 (발송 즉시 번호 파기)</span>
 </div>
 <div class="notify-row" data-notify-form{% if alimtalk_subscribed %} hidden{% endif %}>
 <span class="input-wrap notify-input-wrap"><input type="tel" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13" aria-label="휴대폰 번호" data-notify-phone></span>
@@ -54,13 +54,13 @@
 </div>
 </details>
 
-<div class="alert alert-compact" role="alert" data-no-peer hidden><div><p class="alert-title">🔗 처음 방을 만든 링크로 다시 열어 주세요</p></div></div>
+<div class="alert alert-compact" role="alert" data-no-peer hidden><div><p class="alert-title"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 처음 방을 만든 링크로 다시 열어 주세요</p></div></div>
 
 <div class="flow-dock">
-<button type="button" class="btn btn-kakao" data-action="kakao-send" data-has-peer hidden>💬 {% if kakao_js_key.is_some() %}카카오톡 카드로 바로 보내기{% else %}카카오톡으로 바로 보내기{% endif %}</button>
+<button type="button" class="btn btn-kakao" data-action="kakao-send" data-has-peer hidden><img class="fp-emo" src="/static/icon-chat.jpg" alt="" width="18" height="18"> {% if kakao_js_key.is_some() %}카카오톡 카드로 바로 보내기{% else %}카카오톡으로 바로 보내기{% endif %}</button>
 <div class="dock-row" data-has-peer hidden>
-<button type="button" class="btn btn-secondary btn-sm" data-copy="message">📋 메시지 복사</button>
-<button type="button" class="btn btn-outline btn-sm" data-go="/r/{{ token }}/report">⏳ 대기 화면</button>
+<button type="button" class="btn btn-secondary btn-sm" data-copy="message"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.jpg" alt="" width="15" height="15"> 메시지 복사</button>
+<button type="button" class="btn btn-outline btn-sm" data-go="/r/{{ token }}/report"><img class="fp-emo fp-emo-xs" src="/static/icon-scan.jpg" alt="" width="15" height="15"> 대기 화면</button>
 </div>
 <p class="copy-feedback center" data-copied aria-live="polite"></p>
 </div>

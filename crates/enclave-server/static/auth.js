@@ -100,7 +100,7 @@
     if (nameVal.length >= 2) {
       readyCount += 1;
       if (nameBadge) {
-        nameBadge.textContent = "✓ 입력됨";
+        nameBadge.textContent = "입력됨";
         nameBadge.hidden = false;
       }
     } else if (nameBadge) {
@@ -115,7 +115,7 @@
       if (birthBadge) {
         const mm = String(birthParsed.month).padStart(2, "0");
         const dd = String(birthParsed.day).padStart(2, "0");
-        birthBadge.textContent = "✓ " + birthParsed.year + "." + mm + "." + dd;
+        birthBadge.textContent = birthParsed.year + "." + mm + "." + dd;
         birthBadge.hidden = false;
       }
     } else if (birthBadge) {
@@ -130,7 +130,7 @@
       if (phoneBadge) {
         const mid = phoneDigits.length === 11 ? phoneDigits.slice(3, 7) : phoneDigits.slice(3, 6);
         const tail = phoneDigits.slice(-4);
-        phoneBadge.textContent = "✓ " + phoneDigits.slice(0, 3) + "-" + mid + "-" + tail;
+        phoneBadge.textContent = phoneDigits.slice(0, 3) + "-" + mid + "-" + tail;
         phoneBadge.hidden = false;
       }
     } else if (phoneBadge) {
@@ -142,7 +142,7 @@
     if (rrnDigits.length === 7) {
       readyCount += 1;
       if (rrnBadge) {
-        rrnBadge.textContent = "✓ 7자리 확인";
+        rrnBadge.textContent = "7자리 완료";
         rrnBadge.hidden = false;
       }
     } else if (rrnBadge) {
@@ -151,7 +151,7 @@
 
     const counter = one("[data-id-readiness]");
     if (counter) {
-      counter.textContent = readyCount === 4 ? "READY ✓" : readyCount + " / 4";
+      counter.textContent = readyCount === 4 ? "READY" : readyCount + " / 4";
     }
   }
 
@@ -329,23 +329,317 @@
     el.append(document.createTextNode(text));
   }
 
+  const FLOW_ICONS = {
+    phone: "/static/icon-phone.jpg",
+    scan: "/static/icon-scan.jpg",
+    doc: "/static/icon-doc.jpg",
+    card: "/static/icon-card.jpg",
+    home: "/static/icon-home.jpg",
+    shield: "/static/icon-shield.jpg",
+    wipe: "/static/icon-wipe.jpg",
+    chart: "/static/icon-chart.jpg",
+    spark: "/static/icon-spark.jpg",
+    lock: "/static/icon-lock.jpg",
+    pair: "/static/icon-pair.jpg",
+  };
+
+  function preloadApproveIcons() {
+    for (const src of Object.values(FLOW_ICONS)) {
+      const img = new Image();
+      img.src = src;
+    }
+  }
+
+  function getApproveDeck(step, totalSteps, checking, finalizing) {
+    const hasWetax = Number(totalSteps || 2) >= 3;
+    if (finalizing || step >= 4 || (step >= 3 && !hasWetax)) {
+      return {
+        tone: "done",
+        badge: "DONE",
+        frames: [
+          {
+            icon: FLOW_ICONS.wipe,
+            state: "원본 즉시 파기 중",
+            title: "원본 연봉과 서류를 메모리에서 소거했어요",
+            lead: "서버 디스크 · DB 저장 0건 (Zeroize 완료)",
+            feed: "원본 서류 · 주민번호 Zeroize 파기 완료",
+          },
+          {
+            icon: FLOW_ICONS.chart,
+            state: "국가통계 대조 중",
+            title: "KOSIS 2026 국가통계 대비 위치를 계산 중이에요",
+            lead: "나만 보는 1인 실측 리포트를 구성하고 있어요",
+            feed: "3개년 현금흐름 · 순자산 기준선 매핑 중…",
+          },
+          {
+            icon: FLOW_ICONS.spark,
+            state: "리포트 오픈",
+            title: "실측 리포트를 바로 열고 있어요",
+            lead: "잠시 후 내 전용 분석 화면으로 전환돼요",
+            feed: "실측 통계 리포트 생성 완료",
+          },
+        ],
+      };
+    }
+
+    if (step === 3 && hasWetax) {
+      if (checking) {
+        return {
+          tone: "scanning",
+          badge: "3 / 3",
+          frames: [
+            {
+              icon: FLOW_ICONS.scan,
+              state: "3차 서명 확인 중",
+              title: "마지막 주택 확인 서명을 대조하고 있어요",
+              lead: "확인이 끝나면 곧바로 실측 리포트가 열려요",
+              feed: "위택스 전자서명 승인 응답 수신 중…",
+            },
+            {
+              icon: FLOW_ICONS.home,
+              state: "주택 구간 환산 중",
+              title: "위택스 과세표준으로 가격대 구간을 계산해요",
+              lead: "원본 주택 주소는 구간 환산 즉시 파기돼요",
+              feed: "재산세 과세표준 공시가 구간 매핑 중…",
+            },
+            {
+              icon: FLOW_ICONS.wipe,
+              state: "주소 원본 소거 중",
+              title: "주택 원본 주소를 메모리에서 비우고 있어요",
+              lead: "리포트 오픈 준비가 거의 끝났어요",
+              feed: "Zeroize 메모리 소거 파이프라인 실행 중…",
+            },
+          ],
+        };
+      }
+      return {
+        tone: "waiting",
+        badge: "3 / 3",
+        frames: [
+          {
+            icon: FLOW_ICONS.home,
+            state: "3차 푸시 발송됨",
+            title: "마지막 3차 주택 확인 서명을 승인해 주세요",
+            lead: "1·2차 완료 · 위택스 공시가격 구간만 확인해요",
+            feed: "1·2차 완료 · 마지막 3차 위택스 서명 대기 중",
+          },
+          {
+            icon: FLOW_ICONS.lock,
+            state: "주소 원본 비공개",
+            title: "주택 주소는 구간 변환 즉시 메모리에서 삭제돼요",
+            lead: "서명을 마치면 버튼 없이 리포트가 바로 열려요",
+            feed: "주택 과세표준 격리 세션 대기 중",
+          },
+          {
+            icon: FLOW_ICONS.scan,
+            state: "3차 서명 자동 감지 중",
+            title: "서명 후 돌아오면 자동으로 리포트로 이동해요",
+            lead: "원형 아이콘을 터치하면 서명 상태를 즉시 조회해요",
+            feed: "마지막 3차 전자서명 실시간 스캔 중…",
+          },
+        ],
+      };
+    }
+
+    if (step === 2) {
+      if (checking) {
+        return {
+          tone: "scanning",
+          badge: "2 / " + (hasWetax ? "3" : "2"),
+          frames: [
+            {
+              icon: FLOW_ICONS.scan,
+              state: "2차 서명 확인 중",
+              title: "방금 완료한 2차 서명을 확인하고 있어요",
+              lead: "잠시만 기다리면 다음 단계로 자동 전환돼요",
+              feed: "2차 전자서명 승인 응답 대조 중…",
+            },
+            {
+              icon: FLOW_ICONS.card,
+              state: "3개년 소비 집계 중",
+              title: "연말정산 카드 · 현금영수증 합계를 불러와요",
+              lead: "연도별 실측 소비와 순저축 여력을 계산해요",
+              feed: "최근 3개년 공제 총액 스트림 집계 중…",
+            },
+            {
+              icon: FLOW_ICONS.wipe,
+              state: "소비 구간 변환 중",
+              title: "원본 금액은 비우고 통계 구간만 남기고 있어요",
+              lead: hasWetax ? "곧 3차 주택 단계로 이어져요" : "곧 내 실측 리포트가 열려요",
+              feed: "상세 금액 버퍼 Zeroize 준비 중…",
+            },
+          ],
+        };
+      }
+      return {
+        tone: "waiting",
+        badge: "2 / " + (hasWetax ? "3" : "2"),
+        frames: [
+          {
+            icon: FLOW_ICONS.phone,
+            state: "2차 푸시 발송됨",
+            title: "2차 연말정산 알림에 한 번 더 서명해 주세요",
+            lead: "1차 소득 확인 완료 · 인증 앱에 새 요청을 보냈어요",
+            feed: "1차 완료 · 2차 연말정산 푸시 발송됨",
+          },
+          {
+            icon: FLOW_ICONS.card,
+            state: "연말정산 합계 대기",
+            title: "최근 3개년 카드 · 현금영수증 총액만 조회해요",
+            lead: "개별 결제처나 가맹점 내역은 절대 수집하지 않아요",
+            feed: "연말정산 공제 합계 보안 채널 대기 중",
+          },
+          {
+            icon: FLOW_ICONS.scan,
+            state: "2차 서명 자동 감지 중",
+            title: "서명 후 돌아오면 버튼 없이 자동으로 넘어가요",
+            lead: "원형 아이콘을 터치하면 서명 여부를 즉시 재확인해요",
+            feed: "2차 전자서명 실시간 자동 감지 중…",
+          },
+          {
+            icon: FLOW_ICONS.wipe,
+            state: "즉시 구간화 대기",
+            title: "알림이 안 보이면 인증 앱을 직접 열어 확인해 주세요",
+            lead: "수집된 숫자는 월 평균 구간으로만 변환 후 파기돼요",
+            feed: "Zero-Storage 구간화 엔진 대기 중",
+          },
+        ],
+      };
+    }
+
+    if (checking) {
+      return {
+        tone: "scanning",
+        badge: "1 / " + (hasWetax ? "3" : "2"),
+        frames: [
+          {
+            icon: FLOW_ICONS.scan,
+            state: "1차 서명 확인 중",
+            title: "방금 완료한 1차 서명을 대조하고 있어요",
+            lead: "확인이 끝나면 2차 연말정산 요청이 바로 전송돼요",
+            feed: "인증 기관 전자서명 응답 수신 중…",
+          },
+          {
+            icon: FLOW_ICONS.doc,
+            state: "소득 3개년 수신 중",
+            title: "홈택스 3개년 소득 · 납세 자료를 불러오고 있어요",
+            lead: "세전 소득과 결정세액 · 법정 공제를 계산해요",
+            feed: "최근 3개년 공적 증명서 실시간 수신 중…",
+          },
+          {
+            icon: FLOW_ICONS.shield,
+            state: "클린 여부 점검 중",
+            title: "공공 납세 클린 패스를 함께 대조하고 있어요",
+            lead: "1차 확인 직후 2차 서명 단계가 자동으로 열려요",
+            feed: "1차 공적자료 무결성 확인 중…",
+          },
+        ],
+      };
+    }
+
+    return {
+      tone: "waiting",
+      badge: "1 / " + (hasWetax ? "3" : "2"),
+      frames: [
+        {
+          icon: FLOW_ICONS.phone,
+          state: "1차 푸시 발송됨",
+          title: "인증 앱 알림을 열어 1차 서명해 주세요",
+          lead: "카톡 · 토스 · 네이버 · PASS 앱으로 요청을 보냈어요",
+          feed: "휴대폰 푸시 전송 완료 · 1차 서명 대기 중",
+        },
+        {
+          icon: FLOW_ICONS.doc,
+          state: "1차 소득자료 대기",
+          title: "최근 3개년 소득 · 납세 증명을 불러오는 단계예요",
+          lead: "인증 앱에서 생체인증이나 비밀번호로 승인해 주세요",
+          feed: "홈택스 공적자료 보안 채널 연결 대기",
+        },
+        {
+          icon: FLOW_ICONS.scan,
+          state: "1차 서명 자동 감지 중",
+          title: "서명 후 돌아오면 버튼 없이 자동으로 넘어가요",
+          lead: "완료를 실시간 감지해 2차 서명 단계를 바로 열어요",
+          feed: "1차 전자서명 실시간 스캔 중 (아이콘 터치 시 즉시 조회)",
+        },
+        {
+          icon: FLOW_ICONS.lock,
+          state: "격리 메모리 보호 중",
+          title: "알림이 안 왔다면 선택한 인증 앱을 직접 열어 보세요",
+          lead: "조회된 원본 연봉과 서류는 저장 없이 즉시 소거돼요",
+          feed: "Zero-Storage 격리 세션 활성 · 승인 대기",
+        },
+      ],
+    };
+  }
+
+  function renderApproveFrame(deck, frameIdx) {
+    if (!deck || !deck.frames || deck.frames.length === 0) return;
+    const frame = deck.frames[frameIdx % deck.frames.length];
+    const orbStage = one("[data-orb-stage]");
+    const orbBadge = one("[data-orb-badge]");
+    const iconEl = one("[data-approve-icon]");
+    const agentState = one("[data-agent-state]");
+    const titleEl = one("[data-approve-title]");
+    const leadEl = one("[data-approve-lead]");
+    const feedEl = one("[data-live-feed]");
+    const dotsWrap = one("[data-cycle-dots]");
+
+    if (orbStage) orbStage.dataset.phaseTone = deck.tone;
+    if (orbBadge && deck.badge) orbBadge.textContent = deck.badge;
+
+    if (iconEl && iconEl.getAttribute("src") !== frame.icon) {
+      iconEl.setAttribute("src", frame.icon);
+      iconEl.classList.remove("is-emo-morph");
+      void iconEl.offsetWidth;
+      iconEl.classList.add("is-emo-morph");
+    }
+
+    if (agentState) agentState.textContent = frame.state;
+    if (titleEl && titleEl.textContent !== frame.title) {
+      titleEl.textContent = frame.title;
+      titleEl.classList.remove("is-copy-morph");
+      void titleEl.offsetWidth;
+      titleEl.classList.add("is-copy-morph");
+    }
+    if (leadEl && leadEl.textContent !== frame.lead) {
+      leadEl.textContent = frame.lead;
+      leadEl.classList.remove("is-copy-morph");
+      void leadEl.offsetWidth;
+      leadEl.classList.add("is-copy-morph");
+    }
+    if (feedEl) feedEl.textContent = frame.feed;
+
+    if (dotsWrap) {
+      const total = deck.frames.length;
+      while (dotsWrap.children.length < total) {
+        const d = document.createElement("span");
+        d.className = "cycle-dot";
+        dotsWrap.append(d);
+      }
+      while (dotsWrap.children.length > total) {
+        dotsWrap.lastElementChild.remove();
+      }
+      Array.from(dotsWrap.children).forEach((dot, idx) => {
+        dot.classList.toggle("is-on", idx === frameIdx % total);
+      });
+    }
+  }
+
   function applyApproveStep(step, totalSteps) {
     const hasWetax = Number(totalSteps || 2) >= 3;
     const stage = one("[data-approve-stage]");
-    const agentState = one("[data-agent-state]");
     const dotEl = one("[data-approve-dot]");
-    const emojiEl = one("[data-approve-emoji]");
-    const title = one("[data-approve-title]");
-    const lead = one("[data-approve-lead]");
     const box1 = one('[data-step-box="1"]');
     const box2 = one('[data-step-box="2"]');
     const box3 = one('[data-step-box="3"]');
     const boxReport = one('[data-step-box="report"]');
-    const marker1 = one('[data-step-marker="1"]');
-    const marker2 = one('[data-step-marker="2"]');
-    const marker3 = one('[data-step-marker="3"]');
+    const icon1 = one('[data-step-icon="1"]');
+    const icon2 = one('[data-step-icon="2"]');
+    const icon3 = one('[data-step-icon="3"]');
+    const iconReport = one('[data-step-icon="report"]');
     const finalBar = one("[data-stepper-final]");
-    const stepperMeta = one("[data-stepper-meta]");
+    const stepperText = one("[data-stepper-text]");
 
     if (box3) box3.hidden = !hasWetax;
 
@@ -355,52 +649,55 @@
       stage.classList.add("is-swapping");
     }
 
-    if (step === 2) {
-      if (emojiEl) emojiEl.textContent = "💳";
-      if (agentState) agentState.textContent = "2차 서명 자동 감지 중";
-      if (title) title.textContent = "2차 연말정산 서명해 주세요";
-      if (lead) lead.textContent = "앱에서 서명 후 돌아오면 버튼 없이 자동으로 넘어가요 ✨";
+    if (step === 1) {
+      if (box1) box1.className = "rail-pill is-active";
+      if (icon1) icon1.setAttribute("src", FLOW_ICONS.doc);
+      if (box2) box2.className = "rail-pill";
+      if (icon2) icon2.setAttribute("src", FLOW_ICONS.card);
+      if (hasWetax && box3) {
+        box3.className = "rail-pill";
+        if (icon3) icon3.setAttribute("src", FLOW_ICONS.home);
+      }
+    } else if (step === 2) {
       if (box1) box1.className = "rail-pill is-done";
-      if (marker1) marker1.textContent = "✅";
+      if (icon1) icon1.setAttribute("src", FLOW_ICONS.shield);
       if (box2) box2.className = "rail-pill is-active";
+      if (icon2) icon2.setAttribute("src", FLOW_ICONS.card);
     } else if (step === 3 && hasWetax) {
-      if (emojiEl) emojiEl.textContent = "🏠";
-      if (agentState) agentState.textContent = "3차 서명 자동 감지 중";
-      if (title) title.textContent = "3차 주택 확인 서명해 주세요";
-      if (lead) lead.textContent = "마지막 서명 후 돌아오면 리포트가 자동으로 열려요 ✨";
       if (box1) box1.className = "rail-pill is-done";
-      if (marker1) marker1.textContent = "✅";
+      if (icon1) icon1.setAttribute("src", FLOW_ICONS.shield);
       if (box2) box2.className = "rail-pill is-done";
-      if (marker2) marker2.textContent = "✅";
+      if (icon2) icon2.setAttribute("src", FLOW_ICONS.shield);
       if (box3) box3.className = "rail-pill is-active";
+      if (icon3) icon3.setAttribute("src", FLOW_ICONS.home);
     } else if (step >= 4 || (step >= 3 && !hasWetax)) {
-      if (emojiEl) emojiEl.textContent = "✨";
-      if (agentState) agentState.textContent = "원본 소거 · 리포트 생성 중";
-      if (title) title.textContent = "실측 리포트를 열고 있어요";
-      if (lead) lead.textContent = "원본 숫자는 즉시 소거되고 나만 보는 결과가 바로 열려요 🫧";
       if (box1) box1.className = "rail-pill is-done";
-      if (marker1) marker1.textContent = "✅";
+      if (icon1) icon1.setAttribute("src", FLOW_ICONS.shield);
       if (box2) box2.className = "rail-pill is-done";
-      if (marker2) marker2.textContent = "✅";
+      if (icon2) icon2.setAttribute("src", FLOW_ICONS.shield);
       if (hasWetax && box3) {
         box3.className = "rail-pill is-done";
-        if (marker3) marker3.textContent = "✅";
+        if (icon3) icon3.setAttribute("src", FLOW_ICONS.shield);
       }
       if (boxReport) boxReport.className = "rail-pill is-active";
+      if (iconReport) iconReport.setAttribute("src", FLOW_ICONS.spark);
       if (dotEl) dotEl.className = "status-dot status-dot-sm status-dot-green";
       if (finalBar) finalBar.className = "stepper-bar is-active";
-      if (stepperMeta) stepperMeta.textContent = "✨ 4 / 4";
+      if (stepperText) stepperText.textContent = "4 / 4";
     }
   }
 
   let triggerImmediateStatusPoll = null;
+  let triggerInteractivePing = null;
   let confirmFlight = false;
 
   function fireConfirmCheck() {
     if (confirmFlight) return;
     confirmFlight = true;
     const agentState = one("[data-agent-state]");
-    if (agentState) agentState.textContent = "🔍 서명 확인 중…";
+    const feedEl = one("[data-live-feed]");
+    if (agentState) agentState.textContent = "서명 실시간 확인 중…";
+    if (feedEl) feedEl.textContent = "공공기관 전자서명 완료 여부를 즉시 조회 중…";
     fetch("/v1/sessions/" + sessionId() + "/confirm", {
       method: "POST",
       cache: "no-store",
@@ -421,36 +718,24 @@
   function syncConfirmControl(progress) {
     const card = one("[data-manual-confirm-card]");
     const btn = one('[data-action="confirm-phone-approval"]');
-    const agentState = one("[data-agent-state]");
+    const btnText = one("[data-confirm-btn-text]");
     const retryBox = one("[data-confirm-retry-box]");
     const retryText = one("[data-confirm-retry-text]");
     if (!progress) return;
 
-    const step = Number(progress.step || 1);
     const checking = Boolean(progress.checking);
     const retries = Number(progress.retry_count || 0);
 
     if (checking) {
-      if (agentState) agentState.textContent = "🔍 서명 완료 확인 중…";
       if (card) card.hidden = true;
       if (retryBox) retryBox.hidden = true;
       return;
     }
 
-    if (agentState) {
-      agentState.textContent = step + "차 서명 자동 감지 중";
-    }
-
-    // Zero-button experience: keep the manual button completely hidden while automatic
-    // app-return and timed checks (< 2 retries) handle everything automatically.
-    // Only reveal the single-tap pill if 2 auto-checks already ran before the user signed,
-    // preventing CF-12872 while guaranteeing slow signers never get stuck.
     if (retries >= 2) {
       if (card) card.hidden = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "✅ 서명 마쳤다면 터치";
-      }
+      if (btn) btn.disabled = false;
+      if (btnText) btnText.textContent = "서명 마쳤다면 터치";
       if (retryBox && retryText) {
         retryText.textContent = "앱에서 서명을 마친 뒤 위 버튼을 한 번만 눌러 주세요.";
         retryBox.hidden = false;
@@ -462,11 +747,15 @@
   }
 
   function startApprovePoll() {
+    preloadApproveIcons();
     const isFactOnly = document.body.dataset.factOnly === "true";
+    const approvalsGoal = Number(document.body.dataset.approvals || 2);
     let stopped = false;
+    let finalizing = false;
     let ticks = 0;
     let timer = null;
     let ticker = null;
+    let morphTimer = null;
     let stepAutoTimer1 = null;
     let stepAutoTimer2 = null;
     const pageStartedAt = Date.now();
@@ -474,15 +763,68 @@
     let hiddenSince = null;
     let lastConfirmAt = 0;
     let currentStep = 1;
-    let totalSteps = 2;
+    let totalSteps = isFactOnly ? 2 : Math.max(1, approvalsGoal);
     let latestChecking = false;
     let latestRetries = 0;
+    let frameCursor = 0;
 
     function clearAutoTimers() {
       if (stepAutoTimer1) window.clearTimeout(stepAutoTimer1);
       if (stepAutoTimer2) window.clearTimeout(stepAutoTimer2);
       stepAutoTimer1 = null;
       stepAutoTimer2 = null;
+    }
+
+    function stopAllApproveTimers() {
+      clearAutoTimers();
+      if (ticker) window.clearInterval(ticker);
+      if (morphTimer) window.clearTimeout(morphTimer);
+      ticker = null;
+      morphTimer = null;
+    }
+
+    function stepApproveMorph(resetIdx) {
+      if (stopped && !finalizing) return;
+      if (resetIdx) frameCursor = 0;
+      const deck = isFactOnly
+        ? getApproveDeck(currentStep, totalSteps, latestChecking, finalizing)
+        : {
+            tone: latestChecking ? "scanning" : "waiting",
+            badge: null,
+            frames: [
+              {
+                icon: FLOW_ICONS.phone,
+                state: "승인 알림 발송됨",
+                title: "휴대폰에서 인증을 승인해 주세요",
+                lead:
+                  approvalsGoal > 1
+                    ? "휴대폰에서 총 " + approvalsGoal + "번 승인해 주세요"
+                    : "휴대폰에서 " + approvalsGoal + "번 승인해 주세요",
+                feed: "선택한 인증 앱 푸시 발송 완료 · 승인 대기 중",
+              },
+              {
+                icon: FLOW_ICONS.scan,
+                state: "승인 실시간 감지 중",
+                title: "승인을 마치면 자동으로 다음 화면이 열려요",
+                lead: "완료 버튼을 누르지 않아도 실시간으로 감지해요",
+                feed: "전자서명 완료 여부를 자동 스캔 중…",
+              },
+              {
+                icon: FLOW_ICONS.lock,
+                state: "격리 메모리 보호 중",
+                title: "알림이 안 보이면 인증 앱을 직접 열어 주세요",
+                lead: "조회된 원본 서류는 저장 없이 즉시 소거돼요",
+                feed: "Zero-Storage 보안 세션 활성 중",
+              },
+            ],
+          };
+      renderApproveFrame(deck, frameCursor);
+      frameCursor += 1;
+      if (morphTimer) window.clearTimeout(morphTimer);
+      if (!stopped || finalizing) {
+        const interval = finalizing ? 1100 : latestChecking ? 1650 : 2700;
+        morphTimer = window.setTimeout(() => stepApproveMorph(false), interval);
+      }
     }
 
     function safeAutoConfirm() {
@@ -494,11 +836,26 @@
       fireConfirmCheck();
     }
 
+    triggerInteractivePing = () => {
+      const iconEl = one("[data-approve-icon]");
+      if (iconEl) {
+        iconEl.setAttribute("src", FLOW_ICONS.scan);
+        iconEl.classList.remove("is-emo-morph");
+        void iconEl.offsetWidth;
+        iconEl.classList.add("is-emo-morph");
+      }
+      const feedEl = one("[data-live-feed]");
+      if (feedEl) feedEl.textContent = "방금 서명 상태를 실시간 재확인했어요";
+      if (isFactOnly && !latestChecking && latestRetries < 2) {
+        safeAutoConfirm();
+      } else if (typeof triggerImmediateStatusPoll === "function") {
+        triggerImmediateStatusPoll();
+      }
+    };
+
     function armStepAutoSense() {
       clearAutoTimers();
       if (!isFactOnly || stopped) return;
-      // Never fires while `document.hidden` (user is inside KakaoTalk/Toss/PASS signing).
-      // Covers in-sheet modal overlays and 2-device (PC + phone) signing automatically.
       stepAutoTimer1 = window.setTimeout(() => {
         if (!stopped && !document.hidden && !latestChecking && latestRetries === 0) {
           safeAutoConfirm();
@@ -521,9 +878,17 @@
       const awayMs = hiddenSince ? now - hiddenSince : 0;
       hiddenSince = null;
       if (awayMs >= 1000 && now - stepEnteredAt >= 2000 && !latestChecking && latestRetries < 2) {
+        const orbStage = one("[data-orb-stage]");
+        if (orbStage) orbStage.dataset.phaseTone = "scanning";
+        const iconEl = one("[data-approve-icon]");
+        if (iconEl) iconEl.setAttribute("src", FLOW_ICONS.scan);
+        const stateEl = one("[data-agent-state]");
+        if (stateEl) stateEl.textContent = "앱 복귀 감지 · 서명 확인 중";
+        const feedEl = one("[data-live-feed]");
+        if (feedEl) feedEl.textContent = "인증 앱 복귀 감지 · 서명 완료 여부를 대조하고 있어요…";
         window.setTimeout(() => {
           if (!document.hidden) safeAutoConfirm();
-        }, 900);
+        }, 850);
       }
     }
 
@@ -535,18 +900,19 @@
     window.addEventListener("focus", onReturnToScreen);
 
     armStepAutoSense();
+    stepApproveMorph(true);
 
-    if (isFactOnly) {
-      const timerEl = one("[data-agent-timer]");
+    const timerEl = one("[data-agent-timer]");
+    if (timerEl) {
       ticker = window.setInterval(() => {
-        if (stopped) {
+        if (stopped && !finalizing) {
           window.clearInterval(ticker);
           return;
         }
         const elapsed = Math.max(0, Math.floor((Date.now() - pageStartedAt) / 1000));
         const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
         const ss = String(elapsed % 60).padStart(2, "0");
-        if (timerEl) timerEl.textContent = mm + ":" + ss;
+        timerEl.textContent = mm + ":" + ss;
       }, 1000);
     }
 
@@ -570,13 +936,15 @@
         const res = await fetch("/v1/sessions/" + sessionId() + "/status", { cache: "no-store" });
         const data = await res.json().catch(() => ({}));
         if (data.progress && isFactOnly) {
+          const prevChecking = latestChecking;
           latestChecking = Boolean(data.progress.checking);
           latestRetries = Number(data.progress.retry_count || 0);
           const nextTotal = Number(data.progress.total || 2);
           const nextStep = Number(data.progress.step || 1);
-          if (nextTotal > totalSteps || nextStep > currentStep) {
+          const stepChanged = nextStep > currentStep;
+          const totalChanged = nextTotal > totalSteps;
+          if (totalChanged || stepChanged) {
             totalSteps = Math.max(totalSteps, nextTotal);
-            const stepChanged = nextStep > currentStep;
             currentStep = Math.max(currentStep, nextStep);
             applyApproveStep(currentStep, totalSteps);
             if (stepChanged) {
@@ -586,17 +954,21 @@
               latestRetries = 0;
               armStepAutoSense();
             }
+            stepApproveMorph(true);
+          } else if (prevChecking !== latestChecking) {
+            stepApproveMorph(true);
           }
           syncConfirmControl(data.progress);
         }
         if (data.state === "approved") {
           stopped = true;
+          finalizing = true;
           clearAutoTimers();
-          if (ticker) window.clearInterval(ticker);
           const confirmCard = one("[data-manual-confirm-card]");
           if (confirmCard) confirmCard.hidden = true;
           if (isFactOnly) {
             applyApproveStep(totalSteps + 1, totalSteps);
+            stepApproveMorph(true);
             const ansRes = await fetch("/v1/sessions/" + sessionId() + "/answers", {
               method: "POST",
               cache: "no-store",
@@ -615,6 +987,7 @@
               });
               if (finRes.ok) {
                 const preview = await finRes.json().catch(() => ({}));
+                stopAllApproveTimers();
                 if (preview.requires_disclosure) {
                   window.location.replace("/s/" + sessionId() + "/notice");
                   return;
@@ -622,12 +995,14 @@
               }
             }
           }
+          stopAllApproveTimers();
           window.location.replace("/s/" + sessionId() + "/questions");
           return;
         }
         if (data.state === "failed" || !res.ok) {
           stopped = true;
-          if (ticker) window.clearInterval(ticker);
+          finalizing = false;
+          stopAllApproveTimers();
           if (returnWithError(data.return_url, data.reason || "provider_error")) return;
           showBox("[data-approve-error]", "[data-approve-error-text]", "인증이 완료되지 않았어요. 처음 화면에서 다시 시도해 주세요.");
           return;
@@ -1711,7 +2086,19 @@
     }
   });
 
+  document.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target.closest("[data-approve-orb]")) {
+      event.preventDefault();
+      if (typeof triggerInteractivePing === "function") triggerInteractivePing();
+    }
+  });
+
   document.addEventListener("click", (event) => {
+    const orb = event.target.closest("[data-approve-orb]");
+    if (orb) {
+      if (typeof triggerInteractivePing === "function") triggerInteractivePing();
+      return;
+    }
     const tabBtn = event.target.closest("[data-tab-btn]");
     if (tabBtn) {
       switchPreviewTab(tabBtn.dataset.tabBtn);
@@ -1725,13 +2112,17 @@
       mintToken(target, target.dataset.choice);
     } else if (target.dataset.action === "confirm-phone-approval") {
       target.disabled = true;
-      target.textContent = "🔍 확인 중…";
+      const confirmTxt = one("[data-confirm-btn-text]", target);
+      if (confirmTxt) confirmTxt.textContent = "확인 중…";
+      else target.textContent = "확인 중…";
       const retryBox = one("[data-confirm-retry-box]");
       if (retryBox) retryBox.hidden = true;
       fireConfirmCheck();
     } else if (target.dataset.action === "reset-auth") {
       target.disabled = true;
-      target.textContent = "🔄 이동 중…";
+      const resetTxt = one("[data-reset-btn-text]", target);
+      if (resetTxt) resetTxt.textContent = "이동 중…";
+      else target.textContent = "이동 중…";
       fetch("/v1/sessions/" + sessionId() + "/reset", {
         method: "POST",
         cache: "no-store",
@@ -1744,11 +2135,13 @@
             return;
           }
           target.disabled = false;
-          target.textContent = "🔄 알림이 안 오나요? 인증 앱 변경";
+          if (resetTxt) resetTxt.textContent = "알림이 안 오나요? 인증 앱 변경";
+          else target.textContent = "알림이 안 오나요? 인증 앱 변경";
         })
         .catch(() => {
           target.disabled = false;
-          target.textContent = "🔄 알림이 안 오나요? 인증 앱 변경";
+          if (resetTxt) resetTxt.textContent = "알림이 안 오나요? 인증 앱 변경";
+          else target.textContent = "알림이 안 오나요? 인증 앱 변경";
         });
     }
   });

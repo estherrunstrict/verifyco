@@ -2,47 +2,47 @@
 {% block title %}카카오톡 인앱 · FairProve{% endblock %}
 {% block body %}data-page="kakao" data-inapp-entry="kakao"{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill top-pill-kakao">💬 톡 인앱</span></header>
+<header class="top"><a href="/home" class="brand brand-link">FairProve</a><span class="top-pill top-pill-kakao"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 톡 인앱</span></header>
 <div class="content flow-screen">
 <div class="flow-head">
 <div class="glass-chips-row">
-<span class="glass-chip">💬 외부 이동 0회</span>
-<span class="glass-chip">🫧 원본 무저장</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 외부 이동 0회</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.jpg" alt="" width="15" height="15"> 원본 무저장</span>
 </div>
-<h1 class="flow-title">💬 카톡 안에서 끝까지</h1>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-chat.jpg" alt="" width="27" height="27"> 카톡 안에서 끝까지</h1>
 <p class="flow-sub">지갑 서명 · 카드 초대 · 오픈 알림톡까지 한 번에</p>
 </div>
 
 <div class="card glass-card gap-10">
 <div class="kakao-mini-grid" aria-label="카카오톡 4단계">
-<div class="mini-pill"><span>01 💬</span><strong>인앱 시작</strong></div>
-<div class="mini-pill"><span>02 🔐</span><strong>지갑 서명</strong></div>
-<div class="mini-pill"><span>03 💌</span><strong>카드 초대</strong></div>
-<div class="mini-pill"><span>04 🔔</span><strong>오픈 알림</strong></div>
+<div class="mini-pill"><span>01 <img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"></span><strong>인앱 시작</strong></div>
+<div class="mini-pill"><span>02 <img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"></span><strong>지갑 서명</strong></div>
+<div class="mini-pill"><span>03 <img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"></span><strong>카드 초대</strong></div>
+<div class="mini-pill"><span>04 <img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"></span><strong>오픈 알림</strong></div>
 </div>
 <div class="stack-8">
 {% if verified_enabled %}
-<button type="button" class="btn btn-kakao btn-compact" data-action="create" data-level="VERIFIED" data-inapp="kakao">✨ 간편인증 실측 시작 ({{ verified_price_display }})</button>
+<button type="button" class="btn btn-kakao btn-compact" data-action="create" data-level="VERIFIED" data-inapp="kakao"><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 간편인증 실측 시작 ({{ verified_price_display }})</button>
 {% endif %}
-<button type="button" class="btn btn-secondary btn-compact" data-action="create" data-level="SELF_TYPED" data-inapp="kakao">⚡ 무료 직접입력 시작</button>
+<button type="button" class="btn btn-secondary btn-compact" data-action="create" data-level="SELF_TYPED" data-inapp="kakao"><img class="fp-emo" src="/static/icon-chart.jpg" alt="" width="18" height="18"> 무료 직접입력 시작</button>
 {% if let Some(chat_url) = channel_chat_url %}
-<a class="btn btn-outline btn-compact" href="{{ chat_url }}" rel="noopener noreferrer">💬 공식 채널 채팅방 열기</a>
+<a class="btn btn-outline btn-compact" href="{{ chat_url }}" rel="noopener noreferrer"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 공식 채널 채팅방 열기</a>
 {% endif %}
 </div>
 <div class="alert alert-compact" role="alert" data-create-error hidden><div><p class="alert-title" data-create-error-body>잠시 후 다시 눌러 주세요.</p></div></div>
 </div>
 
 <details class="glass-drawer">
-<summary>🤖 채널 챗봇 미리보기 · 스킬 URL ({% if js_sdk_configured %}SDK 활성{% else %}기본 공유{% endif %} · {% if alimtalk_gateway_configured %}웹훅 연결{% else %}메모리 큐{% endif %})</summary>
+<summary><span><img class="fp-emo fp-emo-xs" src="/static/icon-scan.jpg" alt="" width="15" height="15"> 채널 챗봇 미리보기 · 스킬 URL ({% if js_sdk_configured %}SDK 활성{% else %}기본 공유{% endif %} · {% if alimtalk_gateway_configured %}웹훅 연결{% else %}메모리 큐{% endif %})</span></summary>
 <div class="drawer-body">
 <div class="kakao-bot-sim kakao-bot-sim-sm" data-kakao-sim>
 <div class="kakao-bot-log kakao-bot-log-sm" data-kakao-bot-log aria-live="polite">
 <div class="kakao-bot-msg"><div class="kakao-bot-card"><p>버튼을 눌러 챗봇 방 생성을 테스트해 보세요 · {{ skill_webhook_url }}</p></div></div>
 </div>
 <div class="kakao-quick-bar">
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="간편인증 방 만들기" data-level="VERIFIED">✨ 간편인증 방</button>
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="무료 계산 방 만들기" data-level="SELF_TYPED">⚡ 무료 계산 방</button>
-<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="서류 저장 안 되나요?">🫧 무저장 확인</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="간편인증 방 만들기" data-level="VERIFIED"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 간편인증 방</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="무료 계산 방 만들기" data-level="SELF_TYPED"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.jpg" alt="" width="15" height="15"> 무료 계산 방</button>
+<button type="button" class="kakao-quick-chip" data-action="kakao-bot-send" data-utterance="서류 저장 안 되나요?"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.jpg" alt="" width="15" height="15"> 무저장 확인</button>
 </div>
 </div>
 </div>

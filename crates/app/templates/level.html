@@ -2,9 +2,9 @@
 <div class="card card-dark glass-dark gap-10 level-card" data-level-card="VERIFIED">
 <div class="level-head">
 {% if daily_cap_reached %}
-<span class="chip chip-amber">⏳ 오늘 마감</span>
+<span class="chip chip-amber"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 오늘 마감</span>
 {% else %}
-<span class="chip chip-navy">✨ 예비 부부 추천</span>
+<span class="chip chip-navy"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"> 예비 부부 추천</span>
 {% endif %}
 <span class="level-price tnum">{{ verified_price_display }}</span>
 </div>
@@ -17,15 +17,15 @@
 {% else %}
 <div class="row-between">
 <p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건</p>
-<span class="dark-micro">🛡️ 미완료 자동환불</span>
+<span class="dark-micro"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 미완료 자동환불</span>
 </div>
-<button type="button" class="btn btn-accent btn-compact" data-action="create" data-level="VERIFIED">🚀 간편인증 리포트 시작</button>
+<button type="button" class="btn btn-accent btn-compact" data-action="create" data-level="VERIFIED"><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 간편인증 리포트 시작</button>
 {% endif %}
 </div>
 
 <div class="card glass-card gap-8 level-card" data-level-card="SELF_TYPED">
 <div class="level-head">
-<span class="glass-chip">⚡ 가벼운 첫 대화</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 가벼운 첫 대화</span>
 <span class="level-price level-price-free">무료</span>
 </div>
 <div class="row-between">

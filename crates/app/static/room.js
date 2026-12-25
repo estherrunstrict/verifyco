@@ -252,10 +252,16 @@
       return;
     }
     if (page() === "consent") syncConsent();
-    if (page() === "return") handleReturn();
+    if (page() === "return") {
+      startAppStageMorph("return");
+      handleReturn();
+    }
     if (page() === "private" && document.body.dataset.verified === "true") loadVerifiedPrivate();
     if (page() === "notice") loadNotice();
-    if (page() === "waiting" || page() === "hold" || page() === "invite") poll();
+    if (page() === "waiting" || page() === "hold" || page() === "invite") {
+      if (page() === "waiting" || page() === "hold") startAppStageMorph(page());
+      poll();
+    }
   }
 
   let tossWidgets = null;
@@ -1031,11 +1037,11 @@
     if (stepNum === 2) {
       s1.hidden = true;
       s2.hidden = false;
-      if (ind) ind.textContent = "⚡ 2 / 2";
+      if (ind) ind.textContent = "2 / 2";
     } else {
       s2.hidden = true;
       s1.hidden = false;
-      if (ind) ind.textContent = "⚡ 1 / 2";
+      if (ind) ind.textContent = "1 / 2";
     }
   }
 
@@ -1188,11 +1194,11 @@
         : "[FairProve] 우리 둘 합산 계산 방을 만들었어요.\n서로 입력한 숫자는 보이지 않고, 합친 결과만 함께 열려요.\n아래 링크를 끝까지 눌러 참여해 주세요.";
     }
     if (preset === "short") {
-      return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 눌러서 참여해 줘 👇";
+      return "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n아래 링크 끝까지 눌러서 참여해 줘.";
     }
     return isVerified
-      ? "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n연봉이랑 잔고는 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액만 같이 확인해 보자 😊"
-      : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 미래 그림만 같이 확인해 보자 😊";
+      ? "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n연봉이랑 잔고는 비공개로 두고, 공적자료로 우리 둘이 함께 모을 수 있는 금액만 같이 확인해 보자."
+      : "우리 이거 같이 해 볼래? 숫자는 서로 안 보인대!\n각자 입력한 금액은 비공개로 두고, 둘이 합쳤을 때 미래 그림만 같이 확인해 보자.";
   }
 
   function syncKakaoPreview() {
@@ -1559,6 +1565,57 @@
     } else {
       location.replace(targetPath + location.hash);
     }
+  }
+
+  let stageMorphTimer = null;
+  function startAppStageMorph(kind) {
+    if (stageMorphTimer !== null) {
+      clearInterval(stageMorphTimer);
+      stageMorphTimer = null;
+    }
+    const iconEl = one("[data-stage-icon]");
+    const chipEl = one("[data-stage-chip]");
+    const subEl = one("[data-stage-sub]");
+    if (!iconEl || !chipEl) return;
+
+    const decks = {
+      return: [
+        { icon: "/static/icon-lock.jpg", chip: "암호화 구간 토큰 확인 중", sub: "1인 원본 금액 없이 봉인된 토큰만 전달하고 있어요" },
+        { icon: "/static/icon-wipe.jpg", chip: "원본 서류 · 숫자 소거 완료", sub: "서버에는 합산용 통계 구간만 안전하게 반영돼요" },
+        { icon: "/static/icon-spark.jpg", chip: "다음 단계로 자동 이동 중", sub: "잠시만 기다리면 화면이 바로 전환돼요" },
+      ],
+      waiting: [
+        { icon: "/static/icon-pair.jpg", chip: "준비되면 자동으로 열려요", sub: "상대가 같은 단계를 마치면 새로고침 없이 바로 열려요" },
+        { icon: "/static/icon-lock.jpg", chip: "내 1인 숫자는 100% 비공개", sub: "두 분이 모두 완료하기 전까지 암호화 봉인 상태로 보호돼요" },
+        { icon: "/static/icon-scan.jpg", chip: "실시간 참여 상태 감지 중", sub: "7일 동안 유효해요 · 재촉 알림은 보내지 않아요" },
+      ],
+      hold: [
+        { icon: "/static/icon-lock.jpg", chip: "비공개 보호 대기 중", sub: "준비되면 새로고침 없이 리포트가 자동으로 열려요" },
+        { icon: "/static/icon-scan.jpg", chip: "상태 변경 자동 감지 중", sub: "어느 쪽의 어떤 항목인지는 이 화면에 표시되지 않아요" },
+      ],
+    };
+    const frames = decks[kind];
+    if (!frames || frames.length === 0) return;
+    for (const f of frames) {
+      const pre = new Image();
+      pre.src = f.icon;
+    }
+    let idx = 0;
+    stageMorphTimer = setInterval(() => {
+      idx = (idx + 1) % frames.length;
+      const f = frames[idx];
+      iconEl.setAttribute("src", f.icon);
+      iconEl.classList.remove("is-emo-morph");
+      void iconEl.offsetWidth;
+      iconEl.classList.add("is-emo-morph");
+      chipEl.textContent = f.chip;
+      if (subEl && f.sub) {
+        subEl.textContent = f.sub;
+        subEl.classList.remove("is-copy-morph");
+        void subEl.offsetWidth;
+        subEl.classList.add("is-copy-morph");
+      }
+    }, 2900);
   }
 
   let pollTimer = null;

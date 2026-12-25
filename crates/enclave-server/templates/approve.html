@@ -10,71 +10,93 @@
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
-<body data-page="approve" data-session="{{ session_id }}"{% if fact_only %} data-fact-only="true"{% endif %}>
+<body data-page="approve" data-session="{{ session_id }}" data-approvals="{{ approvals_per_person }}"{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
 <main>
-<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-stepper-meta>✨ 3 / 4</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill" data-stepper-meta><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> <span data-stepper-text>3 / 4</span></span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar" data-stepper-final></span></div>
 </div>
 <div class="content flow-screen flow-center" data-approve-stage>
 {% if fact_only %}
-<div class="orb-stage">
-<div class="glass-orb-wrap">
+<div class="orb-stage" data-orb-stage data-phase-tone="waiting">
+<div class="glass-orb-wrap" role="button" tabindex="0" aria-label="서명 상태 즉시 확인" data-approve-orb>
 <span class="glass-orb-ring" aria-hidden="true"></span>
-<div class="glass-orb" aria-hidden="true"><span data-approve-emoji>📲</span></div>
+<span class="glass-orb-orbit" aria-hidden="true"></span>
+<span class="orb-step-badge" data-orb-badge>1 / 2</span>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-phone.jpg" alt="" width="64" height="64" data-approve-icon></div>
 </div>
-<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true" data-approve-dot></span><span data-agent-state>서명 자동 감지 중</span> · <span data-agent-timer>00:00</span></span>
-<h1 class="flow-title center" data-approve-title>인증 앱에서 서명해 주세요</h1>
-<p class="flow-sub center" data-approve-lead>서명 후 돌아오면 버튼 없이 자동으로 넘어가요 ✨</p>
+<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true" data-approve-dot></span><span data-agent-state>1차 푸시 발송됨</span> · <span data-agent-timer>00:00</span></span>
+<h1 class="flow-title center" data-approve-title>인증 앱 알림을 열어 서명해 주세요</h1>
+<p class="flow-sub center" data-approve-lead>서명을 마치면 버튼 없이 다음 단계로 자동 전환돼요</p>
+<div class="live-ticker-pill" aria-live="polite">
+<span class="wave-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+<span data-live-feed>휴대폰 푸시 전송 완료 · 앱 서명 대기 중</span>
+</div>
+<div class="cycle-dots" aria-hidden="true" data-cycle-dots>
+<span class="cycle-dot is-on"></span>
+<span class="cycle-dot"></span>
+<span class="cycle-dot"></span>
+<span class="cycle-dot"></span>
+</div>
 </div>
 
 <div class="glass-rail" aria-label="수집 단계">
 <div class="rail-pill is-active" data-step-box="1">
-<span class="rail-icon" data-step-marker="1">📄</span>
+<img class="fp-emo-rail" src="/static/icon-doc.jpg" alt="" width="21" height="21" data-step-icon="1">
 <span class="rail-lbl">소득 3년</span>
 </div>
 <div class="rail-pill" data-step-box="2">
-<span class="rail-icon" data-step-marker="2">💳</span>
+<img class="fp-emo-rail" src="/static/icon-card.jpg" alt="" width="21" height="21" data-step-icon="2">
 <span class="rail-lbl">지출 3년</span>
 </div>
 <div class="rail-pill" data-step-box="3" hidden>
-<span class="rail-icon" data-step-marker="3">🏠</span>
+<img class="fp-emo-rail" src="/static/icon-home.jpg" alt="" width="21" height="21" data-step-icon="3">
 <span class="rail-lbl">주택</span>
 </div>
 <div class="rail-pill" data-step-box="report">
-<span class="rail-icon" data-step-marker="report">📊</span>
+<img class="fp-emo-rail" src="/static/icon-chart.jpg" alt="" width="21" height="21" data-step-icon="report">
 <span class="rail-lbl">리포트</span>
 </div>
 </div>
 
 <div class="flow-dock">
 <div data-manual-confirm-card hidden>
-<button type="button" class="btn btn-glass" data-action="confirm-phone-approval">✅ 서명 마쳤다면 터치</button>
+<button type="button" class="btn btn-glass" data-action="confirm-phone-approval"><img class="fp-emo" src="/static/icon-shield.jpg" alt="" width="18" height="18"> <span data-confirm-btn-text>서명 마쳤다면 터치</span></button>
 </div>
 <div class="alert alert-compact" role="alert" data-confirm-retry-box hidden>
 <div><p class="alert-title" data-confirm-retry-text></p></div>
 </div>
-<button type="button" class="btn btn-text" data-action="reset-auth">🔄 알림이 안 오나요? 인증 앱 변경</button>
+<button type="button" class="btn btn-text" data-action="reset-auth"><img class="fp-emo fp-emo-xs" src="/static/icon-scan.jpg" alt="" width="15" height="15"> <span data-reset-btn-text>알림이 안 오나요? 인증 앱 변경</span></button>
 </div>
 {% else %}
-<div class="orb-stage">
-<div class="glass-orb-wrap">
+<div class="orb-stage" data-orb-stage data-phase-tone="waiting">
+<div class="glass-orb-wrap" role="button" tabindex="0" aria-label="승인 상태 즉시 확인" data-approve-orb>
 <span class="glass-orb-ring" aria-hidden="true"></span>
-<div class="glass-orb" aria-hidden="true"><span>📲</span></div>
+<span class="glass-orb-orbit" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-phone.jpg" alt="" width="64" height="64" data-approve-icon></div>
 </div>
-<h1 class="flow-title center">휴대폰에서 인증을 승인해 주세요</h1>
+<h1 class="flow-title center" data-approve-title>휴대폰에서 인증을 승인해 주세요</h1>
 {% if approvals_per_person > 1 %}
-<p class="flow-sub center">휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요 ✨</p>
+<p class="flow-sub center" data-approve-lead>휴대폰에서 총 {{ approvals_per_person }}번 승인해 주세요</p>
 {% else %}
-<p class="flow-sub center">휴대폰에서 {{ approvals_per_person }}번 승인해 주세요 ✨</p>
+<p class="flow-sub center" data-approve-lead>휴대폰에서 {{ approvals_per_person }}번 승인해 주세요</p>
 {% endif %}
-<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span data-approve-status>승인 자동 감지 중</span></span>
+<span class="glass-chip"><span class="status-dot status-dot-sm" aria-hidden="true"></span><span data-approve-status data-agent-state>승인 자동 감지 중</span></span>
+<div class="live-ticker-pill" aria-live="polite">
+<span class="wave-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+<span data-live-feed>인증 앱 서명 완료를 실시간 감지하고 있어요</span>
+</div>
+<div class="cycle-dots" aria-hidden="true" data-cycle-dots>
+<span class="cycle-dot is-on"></span>
+<span class="cycle-dot"></span>
+<span class="cycle-dot"></span>
+</div>
 </div>
 {% endif %}
 {% if let Some(path) = fake_approve_path %}
 <div class="flow-dock">
-<a class="btn btn-secondary" href="{{ path }}" data-fake-approve>🧪 테스트 승인 열기</a>
+<a class="btn btn-secondary" href="{{ path }}" data-fake-approve><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 테스트 승인 열기</a>
 </div>
 {% endif %}
 <div class="alert alert-compact" role="alert" data-approve-error hidden>

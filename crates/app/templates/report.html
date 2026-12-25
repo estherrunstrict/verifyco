@@ -7,7 +7,7 @@
 {% when ReportContent::TokenExpired %}
 <div class="content gap-16" data-report-expired>
 <div class="chat-row">
-<span class="chat-avatar" aria-hidden="true">✦</span>
+<span class="chat-avatar" aria-hidden="true"></span>
 <div class="chat-body">
 <span class="chat-sender">FairProve</span>
 <h1 class="chat-title">리포트 열람 시간이 지났어요</h1>
@@ -81,7 +81,7 @@
 
 {% if let Some(ty) = view.three_year %}
 <section class="card gap-12" aria-label="최근 3년 흐름" data-three-year-card>
-<div class="row-between"><span class="eyebrow">📊 현금흐름 · 저축률 국가통계 비교</span>{% if let Some(note) = ty.partial_years_note %}<span class="chip chip-gray" data-years-note>{{ note }}</span>{% else %}<span class="chip chip-green">{{ ty.rate_badge }}</span>{% endif %}</div>
+<div class="row-between"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.jpg" alt="" width="15" height="15"> 현금흐름 · 저축률 국가통계 비교</span>{% if let Some(note) = ty.partial_years_note %}<span class="chip chip-gray" data-years-note>{{ note }}</span>{% else %}<span class="chip chip-green">{{ ty.rate_badge }}</span>{% endif %}</div>
 <div class="flow-viz-box">
 <div class="viz-head-light">
 <span>합산 순저축률 <strong class="tnum">{{ ty.savings_rate }}</strong> (0% 기준)</span>
@@ -126,7 +126,7 @@
 </section>
 
 <section class="card gap-12" aria-label="누적 저축 페이스 및 연령대별 순자산 기준선">
-<div class="row-between"><span class="eyebrow">📈 누적 저축 페이스 vs 국가 순자산 기준선</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
+<div class="row-between"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 누적 저축 페이스 vs 국가 순자산 기준선</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
 <div class="kpi-strip-3">
 <div class="kpi-mini"><span>1년 누적</span><strong class="tnum">+{{ ty.accum_1y_eok }}</strong></div>
 <div class="kpi-mini is-accent"><span>3년 누적</span><strong class="tnum">+{{ ty.accum_3y_eok }}</strong></div>
@@ -166,7 +166,7 @@
 </section>
 
 <section class="card gap-12" aria-label="합산 저축 여력 및 국가통계 비교">
-<div class="row-between"><span class="eyebrow">📊 2인 합산 현금흐름 · 국가통계 비교</span><span class="chip chip-indigo">{{ view.rate_badge }}</span></div>
+<div class="row-between"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.jpg" alt="" width="15" height="15"> 2인 합산 현금흐름 · 국가통계 비교</span><span class="chip chip-indigo">{{ view.rate_badge }}</span></div>
 <div class="grid2">
 <div class="metric-tile metric-tile-primary"><span class="eyebrow">월 합산 순저축</span><span class="stat tnum">{{ view.savings }}</span><span class="help">{{ view.cashflow_bullet.delta_badge }}</span></div>
 <div class="metric-tile"><span class="eyebrow">합산 순저축률</span><span class="stat tnum">{{ view.savings_rate }}</span><span class="help">전국 평균 {{ view.rate_bullet.nat_rate_label }}</span></div>
@@ -194,7 +194,7 @@
 </section>
 
 <section class="card gap-12" aria-label="누적 저축 페이스 및 연령대별 순자산 기준선">
-<div class="row-between"><span class="eyebrow">📈 누적 저축 페이스 vs 국가 순자산 기준선</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
+<div class="row-between"><span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 누적 저축 페이스 vs 국가 순자산 기준선</span><span class="chip chip-gray">KOSIS {{ view.board.age_table_id }}</span></div>
 <div class="kpi-strip-3">
 <div class="kpi-mini"><span>1년 누적</span><strong class="tnum">+{{ view.accum_1y_eok }}</strong></div>
 <div class="kpi-mini is-accent"><span>3년 누적</span><strong class="tnum">+{{ view.accum_3y_eok }}</strong></div>
@@ -213,7 +213,7 @@
 
 <section class="card gap-12" aria-label="대한민국 초혼 및 전체 가구 국가통계 레퍼런스">
 <div class="row-between">
-<span class="eyebrow">🏛️ 대한민국 초혼·전체 가구 국가통계</span>
+<span class="eyebrow"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.jpg" alt="" width="15" height="15"> 대한민국 초혼·전체 가구 국가통계</span>
 <span class="chip chip-gray">{{ view.board.edition }} 기준</span>
 </div>
 <div class="grid2">

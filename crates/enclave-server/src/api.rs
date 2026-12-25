@@ -331,6 +331,34 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         );
     }
 
+    if *method == Method::GET
+        && let Some(icon_bytes) = match path {
+            "/static/icon-wipe.jpg" => Some(&include_bytes!("../../app/static/icon-wipe.jpg")[..]),
+            "/static/icon-lock.jpg" => Some(&include_bytes!("../../app/static/icon-lock.jpg")[..]),
+            "/static/icon-pair.jpg" => Some(&include_bytes!("../../app/static/icon-pair.jpg")[..]),
+            "/static/icon-shield.jpg" => {
+                Some(&include_bytes!("../../app/static/icon-shield.jpg")[..])
+            }
+            "/static/icon-phone.jpg" => {
+                Some(&include_bytes!("../../app/static/icon-phone.jpg")[..])
+            }
+            "/static/icon-scan.jpg" => Some(&include_bytes!("../../app/static/icon-scan.jpg")[..]),
+            "/static/icon-doc.jpg" => Some(&include_bytes!("../../app/static/icon-doc.jpg")[..]),
+            "/static/icon-card.jpg" => Some(&include_bytes!("../../app/static/icon-card.jpg")[..]),
+            "/static/icon-home.jpg" => Some(&include_bytes!("../../app/static/icon-home.jpg")[..]),
+            "/static/icon-chart.jpg" => {
+                Some(&include_bytes!("../../app/static/icon-chart.jpg")[..])
+            }
+            "/static/icon-chat.jpg" => Some(&include_bytes!("../../app/static/icon-chat.jpg")[..]),
+            "/static/icon-spark.jpg" => {
+                Some(&include_bytes!("../../app/static/icon-spark.jpg")[..])
+            }
+            _ => None,
+        }
+    {
+        return static_asset(icon_bytes, "image/jpeg");
+    }
+
     if *method == Method::GET && path == "/v1/attestation" {
         let Some(nonce_hex) = query.and_then(|q| query_param(q, "nonce")) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_nonce");

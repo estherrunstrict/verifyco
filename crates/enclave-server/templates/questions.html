@@ -20,12 +20,12 @@
 </div>
 <form method="post" class="content flow-screen" data-form="questions" data-view="questions"{% if ready %} hidden{% endif %} novalidate>
 <div class="flow-head">
-<span class="glass-chip">✅ 카드와 현금영수증 지출은 이미 불러왔어요</span>
-<h1 class="flow-title">🔁 월 고정 이체 &amp; 순자산</h1>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 카드와 현금영수증 지출은 이미 불러왔어요</span>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-card.jpg" alt="" width="27" height="27"> 월 고정 이체 &amp; 순자산</h1>
 </div>
 <div class="card glass-card gap-8">
 <fieldset class="choice" data-field="allowance_to_parents">
-<legend class="field-label">🎁 가족 지원 (월)</legend>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"> 가족 지원 (월)</legend>
 <div class="pills pills-compact">
 <label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="none" checked>없음</label>
 <label class="pill pill-xs"><input type="radio" name="allowance_to_parents" value="under_300k">~30만</label>
@@ -36,7 +36,7 @@
 <p class="field-error" id="err-allowance_to_parents" data-error-for="allowance_to_parents" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="rent_by_transfer">
-<legend class="field-label">🏠 월세 이체 (월)</legend>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-home.jpg" alt="" width="15" height="15"> 월세 이체 (월)</legend>
 <div class="pills pills-compact">
 <label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="none" checked>없음</label>
 <label class="pill pill-xs"><input type="radio" name="rent_by_transfer" value="under_500k">~50만</label>
@@ -47,7 +47,7 @@
 <p class="field-error" id="err-rent_by_transfer" data-error-for="rent_by_transfer" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
 <fieldset class="choice" data-field="other_transfers">
-<legend class="field-label">🏦 대출·보험 이체 (월)</legend>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-card.jpg" alt="" width="15" height="15"> 대출·보험 이체 (월)</legend>
 <div class="pills pills-compact">
 <label class="pill pill-xs"><input type="radio" name="other_transfers" value="none" checked>없음</label>
 <label class="pill pill-xs"><input type="radio" name="other_transfers" value="under_300k">~30만</label>
@@ -59,7 +59,7 @@
 </fieldset>
 <div class="field" data-field="net_assets">
 <div class="row-between">
-<label class="field-label" for="q-net-assets">💎 순자산 (자산 - 빚)</label>
+<label class="field-label" for="q-net-assets"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.jpg" alt="" width="15" height="15"> 순자산 (자산 - 빚)</label>
 <span class="chip chip-gray">직접 입력</span>
 </div>
 <span class="input-wrap input-sm"><input id="q-net-assets" name="net_assets" inputmode="text" autocomplete="off" placeholder="0" data-won-input><span class="unit">만 원</span></span>
@@ -71,7 +71,7 @@
 <div><p class="alert-title" data-questions-error-text></p></div>
 </div>
 <div class="flow-dock">
-<button type="submit" class="btn">✨ 결과 보기</button>
+<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 결과 보기</button>
 </div>
 </form>
 
@@ -85,7 +85,7 @@
 <div class="hero-dark">
 <div class="hero-dark-top">
 <p class="hero-dark-eyebrow">월 순저축 (<span data-preview-years-inline>3</span>년 실측 평균)</p>
-<span class="hero-dark-badge" data-pf-hero-delta>직접 입력 0개 ✓</span>
+<span class="hero-dark-badge" data-pf-hero-delta>직접 입력 0개</span>
 </div>
 <p class="hero-dark-val" data-pf-avg-savings>계산 중...</p>
 <div class="hero-kpi-grid">
@@ -121,7 +121,7 @@
 
 <div class="card gap-12">
 <div class="row-between">
-<span class="approve-step-title">📊 국가통계 대비 내 현금흐름</span>
+<span class="approve-step-title"><img class="fp-emo" src="/static/icon-chart.jpg" alt="" width="18" height="18"> 국가통계 대비 내 현금흐름</span>
 <span class="chip chip-green" data-pf-rate-badge>KOSIS 2026</span>
 </div>
 <div class="bullet-stack" data-pf-national-bullets></div>
@@ -130,7 +130,7 @@
 
 <div class="card gap-12">
 <div class="row-between">
-<span class="approve-step-title">📈 저축 누적 페이스 vs 1인 순자산 분포</span>
+<span class="approve-step-title"><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 저축 누적 페이스 vs 1인 순자산 분포</span>
 <span class="chip chip-gray">DT_1HDAAA04</span>
 </div>
 <div class="pace-strip-3">
@@ -156,7 +156,7 @@
 
 <div class="card gap-12" data-pf-housing-card hidden>
 <div class="row-between">
-<span class="approve-step-title">🏠 주택 자산 · 전국 순자산 분위 대조</span>
+<span class="approve-step-title"><img class="fp-emo" src="/static/icon-home.jpg" alt="" width="18" height="18"> 주택 자산 · 전국 순자산 분위 대조</span>
 <span class="chip chip-green" data-pf-housing-badge>-</span>
 </div>
 <div class="bento-grid" data-pf-housing-grid hidden>
@@ -216,7 +216,7 @@
 <div class="tab-panel" data-tab-panel="privacy" hidden>
 <div class="privacy-split">
 <div class="privacy-box">
-<div class="row-between"><span class="approve-step-title">🔒 나만 보는 비공개 정보</span><span class="chip chip-gray">즉시 파기</span></div>
+<div class="row-between"><span class="approve-step-title"><img class="fp-emo" src="/static/icon-lock.jpg" alt="" width="18" height="18"> 나만 보는 비공개 정보</span><span class="chip chip-gray">즉시 파기</span></div>
 <ul class="privacy-list">
 <li>개인 세전 연소득 · 월 실수령 · 소비 구간</li>
 <li>보유 주택 공시가 및 연도별 개별 수치</li>
@@ -224,7 +224,7 @@
 </ul>
 </div>
 <div class="privacy-box privacy-box-sealed">
-<div class="row-between"><span class="approve-step-title">🤝 2인 완료 후 함께 열리는 정보</span><span class="chip chip-green">합산 구간</span></div>
+<div class="row-between"><span class="approve-step-title"><img class="fp-emo" src="/static/icon-pair.jpg" alt="" width="18" height="18"> 2인 완료 후 함께 열리는 정보</span><span class="chip chip-green">합산 구간</span></div>
 <ul class="privacy-list">
 <li>2인 합산 월 순저축 · 저축률 · 누적 페이스</li>
 <li>합산 3개년 안정성 · 추세 · 국가통계 위치</li>

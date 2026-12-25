@@ -589,6 +589,18 @@
     one("[data-p1-alloc-10a]").textContent = formatKoreanMan(Math.round(safeBase * 0.1));
     one("[data-p1-alloc-10b]").textContent = formatKoreanMan(Math.round(safeBase * 0.1));
 
+    const p1Own = Math.max(1000, Math.round(Math.max(0, net) * 0.85));
+    const p1JPct = Math.min(100, Math.max(5, Math.round((p1Own / 65000) * 100)));
+    const p1BPct = Math.min(100, Math.max(4, Math.round((p1Own / 135000) * 100)));
+    if (one("[data-p1-jeonse-pct]")) one("[data-p1-jeonse-pct]").textContent = p1JPct + "% 준비됨";
+    if (one("[data-p1-buy-pct]")) one("[data-p1-buy-pct]").textContent = p1BPct + "% 준비됨";
+    if (one("[data-p1-jeonse-meta]")) {
+      const jNeed = Math.max(0, 65000 - p1Own);
+      one("[data-p1-jeonse-meta]").textContent = jNeed === 0
+        ? "예상 필요 ~6.5억 원 · 자기자본 충당 가능"
+        : "예상 필요 ~6.5억 원 · 대출 ~" + formatShortEok(jNeed) + " 필요";
+    }
+
     const cleanApp = one("[data-p1-clean-appendix]");
     if (cleanApp) cleanApp.hidden = !raw.verified;
     const housingCard = one("[data-pf-housing-card]");
@@ -655,6 +667,18 @@
     one("[data-r2-alloc-80]").textContent = formatKoreanMan(Math.round(midNet * 0.8));
     one("[data-r2-alloc-10a]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
     one("[data-r2-alloc-10b]").textContent = formatKoreanMan(Math.round(midNet * 0.1));
+
+    const r2Own = Math.max(1500, Math.round(midNet * 0.85));
+    const r2JPct = Math.min(100, Math.max(6, Math.round((r2Own / 65000) * 100)));
+    const r2BPct = Math.min(100, Math.max(4, Math.round((r2Own / 135000) * 100)));
+    if (one("[data-r2-jeonse-pct]")) one("[data-r2-jeonse-pct]").textContent = r2JPct + "% 준비됨";
+    if (one("[data-r2-buy-pct]")) one("[data-r2-buy-pct]").textContent = r2BPct + "% 준비됨";
+    if (one("[data-r2-jeonse-meta]")) {
+      const jNeed = Math.max(0, 65000 - r2Own);
+      one("[data-r2-jeonse-meta]").textContent = jNeed === 0
+        ? "예상 필요 ~6.5억 원 · 대출 없이 자기자본 충당 가능"
+        : "예상 필요 ~6.5억 원 · 전세대출 ~" + formatShortEok(jNeed) + " 필요";
+    }
 
     const estGross = estimateGrossAnnualMan(combInc);
     const grossLo = Math.max(2000, Math.floor((estGross * 0.9) / 500) * 500);

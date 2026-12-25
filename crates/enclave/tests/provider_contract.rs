@@ -643,7 +643,15 @@ async fn codef_one_shot_hometax_waits_for_explicit_confirm_without_burning_retri
 
     // Early click BEFORE signing on phone -> 1 retry recorded (`CF-03002`), still waiting cleanly.
     provider.confirm_for(Some(&handle_str));
-    tokio::time::sleep(Duration::from_millis(450)).await;
+    for _ in 0..400 {
+        if provider
+            .step_progress_for(&handle_str)
+            .is_some_and(|p| p.step == 1 && !p.checking && p.retry_count == 1)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     let p1 = provider.step_progress_for(&handle_str).unwrap();
     assert_eq!(p1.step, 1);
     assert!(!p1.checking);
@@ -653,7 +661,7 @@ async fn codef_one_shot_hometax_waits_for_explicit_confirm_without_burning_retri
     // then a second confirm completes Push 2 (yeartax).
     h.approve(&handle);
     provider.confirm_for(Some(&handle_str));
-    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+    let scrape = tokio::time::timeout(Duration::from_secs(15), fetch_task)
         .await
         .expect("completed within timeout")
         .unwrap()
@@ -695,7 +703,7 @@ async fn codef_one_shot_hometax_degrades_gracefully_when_national_tax_returns_cf
     tokio::time::sleep(Duration::from_millis(250)).await;
     h.approve(&handle);
     provider.confirm_for(Some(&handle_str));
-    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+    let scrape = tokio::time::timeout(Duration::from_secs(15), fetch_task)
         .await
         .expect("completed within timeout")
         .unwrap()

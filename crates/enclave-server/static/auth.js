@@ -252,8 +252,8 @@
     );
     if (!rrnOk) ok = false;
 
-    const wetaxInput = form.elements.include_wetax;
-    const includeWetax = Boolean(wetaxInput && wetaxInput.checked);
+    // Housing official-price lookup via WeTax is always included automatically without a separate toggle.
+    const includeWetax = true;
 
     const method = one('input[name="method"]:checked', form);
     setError(form, "method", method ? "" : "인증 수단을 골라 주세요");
@@ -1129,7 +1129,7 @@
     let hiddenSince = null;
     let lastConfirmAt = 0;
     let currentStep = 1;
-    let totalSteps = isFactOnly ? 2 : Math.max(1, approvalsGoal);
+    let totalSteps = isFactOnly ? 3 : Math.max(1, approvalsGoal);
     let latestChecking = false;
     let latestRetries = 0;
     let frameCursor = 0;
@@ -1311,12 +1311,12 @@
           const prevChecking = latestChecking;
           latestChecking = Boolean(data.progress.checking);
           latestRetries = Number(data.progress.retry_count || 0);
-          const nextTotal = Number(data.progress.total || 2);
+          const nextTotal = Number(data.progress.total || 3);
           const nextStep = Number(data.progress.step || 1);
           const stepChanged = nextStep > currentStep;
-          const totalChanged = nextTotal > totalSteps;
+          const totalChanged = nextTotal !== totalSteps;
           if (totalChanged || stepChanged) {
-            totalSteps = Math.max(totalSteps, nextTotal);
+            totalSteps = nextTotal;
             currentStep = Math.max(currentStep, nextStep);
             applyApproveStep(currentStep, totalSteps);
             if (stepChanged) {
@@ -3232,9 +3232,13 @@
     const debtEl = one("[data-debt-input]");
     const netEl = one("#q-net-assets");
     if (!finEl || !debtEl || !netEl) return;
-    const fin = readNumber(finEl.value.trim() || "0") || 0;
-    const debt = readNumber(debtEl.value.trim() || "0") || 0;
-    const net = prefillHousingRefMan + Math.max(0, fin) - Math.max(0, debt);
+    const fin = Math.max(0, readNumber(finEl.value.trim() || "0") || 0);
+    const debt = Math.max(0, readNumber(debtEl.value.trim() || "0") || 0);
+    const finPrev = one("[data-fin-preview]");
+    const debtPrev = one("[data-debt-preview]");
+    if (finPrev) finPrev.textContent = fin > 0 ? formatManWon(fin) : "0원";
+    if (debtPrev) debtPrev.textContent = debt > 0 ? "-" + formatManWon(debt) : "0원";
+    const net = prefillHousingRefMan + fin - debt;
     netEl.value = String(net);
     updateWonPreview(netEl);
     const chip = one("[data-net-mode-chip]");

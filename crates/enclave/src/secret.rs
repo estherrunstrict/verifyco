@@ -37,6 +37,10 @@ impl<T: Zeroize> fmt::Debug for Secret<T> {
     }
 }
 
+fn default_include_wetax() -> bool {
+    true
+}
+
 /// Who signs in with 간편인증. Kept inside a `Secret`, and zeroed on drop even outside one.
 #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
 #[serde(deny_unknown_fields)]
@@ -46,11 +50,11 @@ pub struct Identity {
     /// Digits only, such as `01012345678`.
     pub phone: String,
     /// 7-digit back of 주민등록번호 used for non-member Hometax 간편인증 (`loginType="6"`) and
-    /// optional WeTax (`위택스`) property-tax lookup. Zeroed in place on drop and never persisted.
+    /// WeTax (`위택스`) property-tax lookup. Zeroed in place on drop and never persisted.
     #[serde(default)]
     pub rrn_back: String,
-    /// Whether the user opted into optional Step 3 WeTax housing property-tax lookup.
-    #[serde(default)]
+    /// Whether Step 3 WeTax housing property-tax lookup runs (defaults to `true`).
+    #[serde(default = "default_include_wetax")]
     #[zeroize(skip)]
     pub include_wetax: bool,
     /// Which carrier the phone is on. Not identifying on its own, so it is not zeroed.

@@ -26,38 +26,44 @@
 </div>
 <div class="card glass-card gap-8">
 <div class="quick-asset-panel" data-quick-asset-panel>
-  <div class="row-between nowrap-row">
-    <span class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span>금융·주식·코인 &amp; 대출 간편 합산</span></span>
+  <div class="row-between quick-panel-head">
+    <span class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span>금융·주식·코인 &amp; 대출 합산</span></span>
     <span class="chip chip-indigo" data-asset-source-badge>홈택스 실측 프리필</span>
   </div>
 
   <div class="quick-grid-2">
     <div class="quick-box">
-      <label class="quick-lbl" for="q-fin-total">예적금·주식·채권·코인·보증금</label>
-      <span class="input-wrap input-sm"><input id="q-fin-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-fin-input><span class="unit">만</span></span>
+      <div class="quick-box-head">
+        <label class="quick-lbl" for="q-fin-total">예적금·주식·채권·코인·보증금</label>
+        <span class="quick-val-hint tnum" data-fin-preview>0원</span>
+      </div>
+      <span class="input-wrap input-sm"><input id="q-fin-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-fin-input><span class="unit">만 원</span></span>
       <div class="quick-chips" role="group" aria-label="금융 금액 빠른 추가">
         <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="1000">+1천만</button>
         <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="5000">+5천만</button>
         <button type="button" class="quick-chip" data-quick-target="fin" data-quick-add="10000">+1억</button>
-        <button type="button" class="quick-chip is-reset" data-quick-target="fin" data-quick-reset>0</button>
+        <button type="button" class="quick-chip is-reset" data-quick-target="fin" data-quick-reset>초기화</button>
       </div>
     </div>
     <div class="quick-box">
-      <label class="quick-lbl" for="q-debt-total">남은 대출 원금 합계</label>
-      <span class="input-wrap input-sm"><input id="q-debt-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-debt-input><span class="unit">만</span></span>
+      <div class="quick-box-head">
+        <label class="quick-lbl" for="q-debt-total">남은 대출 원금 합계</label>
+        <span class="quick-val-hint is-debt tnum" data-debt-preview>0원</span>
+      </div>
+      <span class="input-wrap input-sm"><input id="q-debt-total" type="text" inputmode="numeric" autocomplete="off" placeholder="0" data-debt-input><span class="unit">만 원</span></span>
       <div class="quick-chips" role="group" aria-label="대출 금액 빠른 추가">
         <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="1000">+1천만</button>
         <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="5000">+5천만</button>
         <button type="button" class="quick-chip" data-quick-target="debt" data-quick-add="10000">+1억</button>
-        <button type="button" class="quick-chip is-reset" data-quick-target="debt" data-quick-reset>0</button>
+        <button type="button" class="quick-chip is-reset" data-quick-target="debt" data-quick-reset>초기화</button>
       </div>
     </div>
   </div>
 
   <div class="stmt-upload-bar">
     <input type="file" id="q-stmt-file" accept="application/pdf,image/*" multiple hidden data-statement-file>
-    <button type="button" class="stmt-btn" data-action="pick-statement">크레딧포유 전 은행 대출 PDF · 잔고증명 · 토스 캡처 자동채움</button>
-    <button type="button" class="stmt-btn stmt-btn-sub" data-action="paste-statement">복사 텍스트 붙여넣기</button>
+    <button type="button" class="stmt-btn" data-action="pick-statement">크레딧포유 대출 PDF · 잔고증명 · 캡처 자동채움</button>
+    <button type="button" class="stmt-btn stmt-btn-sub" data-action="paste-statement">텍스트 붙여넣기</button>
   </div>
   <p class="stmt-feedback" data-statement-feedback hidden aria-live="polite"></p>
 </div>
@@ -96,7 +102,7 @@
 <p class="field-error" id="err-other_transfers" data-error-for="other_transfers" role="alert" aria-live="polite" hidden>하나를 골라 주세요</p>
 </fieldset>
 <div class="field" data-field="net_assets">
-<div class="row-between nowrap-row">
+<div class="row-between quick-panel-head">
 <label class="field-label" for="q-net-assets"><img class="fp-emo fp-emo-xs" src="/static/icon-chart.png" alt="" width="20" height="20"> <span>최종 순자산 (주택 + 금융 − 대출)</span></label>
 <span class="chip chip-gray" data-net-mode-chip>직접 입력</span>
 </div>
@@ -105,9 +111,9 @@
 <p class="field-error" id="err-net_assets" data-error-for="net_assets" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="gift-preview-strip">
-  <div class="row-between nowrap-row">
-    <span class="quick-lbl">부모님 노후 준비 · 향후 부양 전망 (리포트 진단 반영)</span>
-    <span class="quick-lbl" data-parent-plan-out>연금·노후 자립</span>
+  <div class="row-between quick-panel-head">
+    <span class="quick-lbl">부모님 노후 준비 · 향후 부양 전망</span>
+    <span class="quick-lbl quick-accent-lbl" data-parent-plan-out>연금·노후 자립</span>
   </div>
   <div class="quick-chips" role="group" aria-label="부모님 노후 준비 전망 선택">
     <button type="button" class="quick-chip is-on" data-parent-plan="self_sufficient">연금·노후 자립</button>
@@ -116,9 +122,9 @@
   </div>
 </div>
 <div class="gift-preview-strip">
-  <div class="row-between nowrap-row">
-    <span class="quick-lbl">본인 측 결혼 지원 예정 (선택 · 증여세 비과세 시뮬레이션)</span>
-    <span class="quick-lbl tnum" data-gift-tax-out>1.5억까지 비과세</span>
+  <div class="row-between quick-panel-head">
+    <span class="quick-lbl">본인 측 결혼 지원 예정 (선택 · 증여세 시뮬레이션)</span>
+    <span class="quick-lbl quick-accent-lbl tnum" data-gift-tax-out>1.5억까지 비과세</span>
   </div>
   <div class="quick-chips" role="group" aria-label="결혼 지원 예정액 선택">
     <button type="button" class="quick-chip is-on" data-gift-man="0">없음·미정</button>

@@ -1,0 +1,61 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "FairProve (Verify.co) Couple Report Agent",
+  "description": "결혼 전 서로의 연봉과 잔고는 비공개로 두고, 공적자료로 합산 저축 여력과 클린 패스만 동시에 확인하는 무저장 커플 재무 리포트. Zero-storage couple financial compatibility and public-record Clean Pass report.",
+  "url": "https://fairprove.com/start.html",
+  "preferredTransport": "JSONRPC",
+  "version": "0.1.0",
+  "provider": {
+    "organization": "FairProve (Verify.co)",
+    "url": "https://fairprove.com"
+  },
+  "documentationUrl": "https://fairprove.com/llms.txt",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "defaultInputModes": ["application/json", "text/plain"],
+  "defaultOutputModes": ["application/json", "text/plain"],
+  "skills": [
+    {
+      "id": "propose_couple_check",
+      "name": "Propose Symmetric Couple Check",
+      "description": "Creates a couple room (VERIFIED or SELF_TYPED) and returns out-of-band hand-off URLs for both humans. Agents cannot submit identity, income, or answers.",
+      "tags": ["finance", "couple", "marriage", "privacy", "zero-storage", "auth-required", "결혼준비", "재무대화", "커플재무", "비공개"],
+      "examples": [
+        "결혼을 약속하기 전 연봉과 잔고는 비공개로 재무 상태를 확인하고 싶어",
+        "커플 합산 저축 여력과 국세·지방세·건강보험료 클린 패스를 확인하는 방을 만들어줘",
+        "Create a verified couple check room",
+        "Start a free self-typed couple calculation"
+      ],
+      "inputModes": ["application/json", "text/plain"],
+      "outputModes": ["application/json", "text/plain"]
+    },
+    {
+      "id": "check_room_status",
+      "name": "Read Banded Couple Report Status",
+      "description": "Checks the task lifecycle state of an existing room and returns only the banded SharedReport artifact once both humans complete.",
+      "tags": ["status", "banded-report", "clean-pass", "합산리포트", "클린패스"],
+      "examples": [
+        "방 토큰의 완료 상태와 합산 리포트 구간을 확인해줘",
+        "Check task status for room token"
+      ],
+      "inputModes": ["application/json"],
+      "outputModes": ["application/json"]
+    }
+  ],
+  "metadata": {
+    "humanAuthRequired": true,
+    "cleanPassChecks": ["national_tax", "local_tax", "health_insurance"],
+    "languages": ["ko", "en"],
+    "region": "KR",
+    "authMethods": ["kakao", "toss", "pass"],
+    "estimatedMinutes": 3,
+    "refundSummary": "7일 이내 미완료 시 전액 자동 환불",
+    "homeUrl": "https://fairprove.com/",
+    "llmsTxtUrl": "https://fairprove.com/llms.txt",
+    "privacyPolicyUrl": "https://fairprove.com/privacy.html",
+    "refundPolicyUrl": "https://fairprove.com/refund.html"
+  }
+}

@@ -1,0 +1,44 @@
+User-agent: *
+Allow: /
+Allow: /start.html
+Allow: /privacy.html
+Allow: /terms.html
+Allow: /refund.html
+Allow: /llms.txt
+Allow: /sitemap.xml
+Allow: /.well-known/agent-card.json
+
+User-agent: GPTBot
+Allow: /
+Allow: /llms.txt
+Allow: /sitemap.xml
+Allow: /.well-known/agent-card.json
+
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /llms.txt
+Allow: /sitemap.xml
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /llms.txt
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /llms.txt
+Allow: /sitemap.xml
+Allow: /.well-known/agent-card.json
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /llms.txt
+Allow: /sitemap.xml
+
+User-agent: Google-Extended
+Allow: /
+Allow: /llms.txt
+
+User-agent: Yeti
+Allow: /
+
+Sitemap: https://fairprove.com/sitemap.xml

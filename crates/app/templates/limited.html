@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}{{ title }} · Verify.co{% endblock %}
+{% block title %}{{ title }} · FairProve{% endblock %}
 {% block body %}data-page="limited" data-limit-kind="{{ kind }}"{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">fairprove</a></header>
-<div class="content gap-20">
-<div class="icon-box {{ icon_class }} icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="{{ icon_stroke }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
-<div class="stack-8">
-<h1 class="h1">{{ heading }}</h1>
-<p class="lead keep-all">{{ body }}</p>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill"><img class="fp-emo fp-emo-xs" src="{{ icon_src }}" alt="" width="20" height="20"> 안내</span></header>
+<div class="content flow-screen flow-center">
+<div class="orb-stage">
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="{{ icon_src }}" alt="" width="92" height="92"></div>
+<h1 class="flow-title center">{{ heading }}</h1>
+<p class="sub center keep-all">{{ body }}</p>
 </div>
 {% if let Some(extra) = note %}
-<div class="card card-sm">
-<p class="sub keep-all">{{ extra }}</p>
+<div class="card glass-card card-sm">
+<p class="sub center keep-all">{{ extra }}</p>
 </div>
 {% endif %}
+<div class="flow-dock">
+<a class="btn" href="/"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> {{ cta }}</a>
 </div>
-<div class="actions">
-<a class="btn" href="/">{{ cta }}</a>
 </div>
 {% endblock %}

@@ -2,41 +2,41 @@
 {% block title %}간편인증 동의 · FairProve{% endblock %}
 {% block body %}data-page="consent" data-token="{{ token }}" data-needs-key{% endblock %}
 {% block main %}
-<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 2 / 4</span></header>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 2 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="2">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span><span class="stepper-bar"></span></div>
 </div>
 <div class="content flow-screen">
-<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 받은 링크 전체(# 뒤 포함)로 다시 열어 주세요</p></div></div>
+<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 받은 링크 전체(# 포함)로 열어 주세요</p></div></div>
 <div class="flow-head">
-<div class="glass-chips-row">
-<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"> 총 {{ approvals_per_person }}번 승인해요</span>
-<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.jpg" alt="" width="15" height="15"> 즉시 소거</span>
+<div class="glass-chips-row nowrap-row">
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> 총 {{ approvals_per_person }}번 승인해요</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.png" alt="" width="20" height="20"> 남은 {{ remaining_attempts }}회</span>
 </div>
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-doc.jpg" alt="" width="27" height="27"> 불러올 공적자료 확인</h1>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-doc.png" alt="" width="36" height="36"> <span>불러올 공적자료 확인</span></h1>
 </div>
 
 <div class="card glass-card gap-6">
-<label class="consent-all consent-all-compact"><input type="checkbox" data-consent-all checked><span><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 전체 동의 완료 (원탭 시작)</span></label>
+<label class="consent-all consent-all-compact"><input type="checkbox" data-consent-all checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 전체 동의 완료 (원탭 시작)</span></label>
 <div class="consent-list consent-list-compact">
-<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span><img class="fp-emo fp-emo-xs" src="/static/icon-doc.jpg" alt="" width="15" height="15"> 소득금액증명 (최근 3년)</span></label>
-<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span><img class="fp-emo fp-emo-xs" src="/static/icon-card.jpg" alt="" width="15" height="15"> 연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
-<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 건강보험료 납부내역 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.png" alt="" width="20" height="20"> 소득금액증명 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 건강보험료 납부내역 (최근 3년)</span></label>
 {% if let Some(item) = arrears_item %}
-<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> {{ item }}</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> {{ item }}</span></label>
 {% endif %}
 </div>
 </div>
 
 {% if limit_reached %}
-<div class="alert alert-compact" role="alert"><div><p class="alert-title">시도 횟수({{ max_attempts }}회)를 모두 사용했어요</p></div></div>
+<div class="alert alert-compact" role="alert"><div><p class="alert-title one-line">시도 횟수({{ max_attempts }}회)를 모두 사용했어요</p></div></div>
 {% endif %}
 <div class="alert alert-compact" role="alert" data-auth-start-error hidden><div><p class="alert-title" data-auth-start-error-text></p></div></div>
 
 <div class="flow-dock">
 {% if !limit_reached %}
-<button type="button" class="btn" data-action="start-auth" data-one-tap-consent="true" data-needs-key disabled><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 동의하고 바로 시작</button>
-<p class="hint center">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요. (남은 {{ remaining_attempts }}회)</p>
+<button type="button" class="btn" data-action="start-auth" data-one-tap-consent="true" data-needs-key disabled><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 동의하고 바로 시작</button>
+<p class="hint center one-line">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p>
 {% endif %}
 </div>
 </div>

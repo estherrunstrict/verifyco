@@ -146,18 +146,18 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/fairprove-hero.jpg", get(fairprove_hero))
         .route("/static/fairprove-pack.jpg", get(fairprove_pack))
         .route("/static/fairprove-couple.jpg", get(fairprove_couple))
-        .route("/static/icon-wipe.jpg", get(icon_wipe))
-        .route("/static/icon-lock.jpg", get(icon_lock))
-        .route("/static/icon-pair.jpg", get(icon_pair))
-        .route("/static/icon-shield.jpg", get(icon_shield))
-        .route("/static/icon-phone.jpg", get(icon_phone))
-        .route("/static/icon-scan.jpg", get(icon_scan))
-        .route("/static/icon-doc.jpg", get(icon_doc))
-        .route("/static/icon-card.jpg", get(icon_card))
-        .route("/static/icon-home.jpg", get(icon_home))
-        .route("/static/icon-chart.jpg", get(icon_chart))
-        .route("/static/icon-chat.jpg", get(icon_chat))
-        .route("/static/icon-spark.jpg", get(icon_spark))
+        .route("/static/icon-wipe.png", get(icon_wipe))
+        .route("/static/icon-lock.png", get(icon_lock))
+        .route("/static/icon-pair.png", get(icon_pair))
+        .route("/static/icon-shield.png", get(icon_shield))
+        .route("/static/icon-phone.png", get(icon_phone))
+        .route("/static/icon-scan.png", get(icon_scan))
+        .route("/static/icon-doc.png", get(icon_doc))
+        .route("/static/icon-card.png", get(icon_card))
+        .route("/static/icon-home.png", get(icon_home))
+        .route("/static/icon-chart.png", get(icon_chart))
+        .route("/static/icon-chat.png", get(icon_chat))
+        .route("/static/icon-spark.png", get(icon_spark))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
             "/api/rooms",
@@ -2328,96 +2328,96 @@ async fn fairprove_couple() -> Response {
 
 async fn icon_wipe() -> Response {
     asset(
-        include_bytes!("../../static/icon-wipe.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-wipe.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_lock() -> Response {
     asset(
-        include_bytes!("../../static/icon-lock.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-lock.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_pair() -> Response {
     asset(
-        include_bytes!("../../static/icon-pair.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-pair.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_shield() -> Response {
     asset(
-        include_bytes!("../../static/icon-shield.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-shield.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_phone() -> Response {
     asset(
-        include_bytes!("../../static/icon-phone.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-phone.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_scan() -> Response {
     asset(
-        include_bytes!("../../static/icon-scan.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-scan.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_doc() -> Response {
     asset(
-        include_bytes!("../../static/icon-doc.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-doc.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_card() -> Response {
     asset(
-        include_bytes!("../../static/icon-card.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-card.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_home() -> Response {
     asset(
-        include_bytes!("../../static/icon-home.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-home.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_chart() -> Response {
     asset(
-        include_bytes!("../../static/icon-chart.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-chart.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_chat() -> Response {
     asset(
-        include_bytes!("../../static/icon-chat.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-chat.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }
 
 async fn icon_spark() -> Response {
     asset(
-        include_bytes!("../../static/icon-spark.jpg"),
-        "image/jpeg",
+        include_bytes!("../../static/icon-spark.png"),
+        "image/png",
         "public, max-age=604800",
     )
 }

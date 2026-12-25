@@ -5,7 +5,7 @@
 <header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill">나만 보는 1인 분석</span></header>
 <div class="content gap-14">
 <div class="row-between">
-<span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 1인 리포트</span>
+<span class="chip chip-ink" data-focus-target tabindex="-1"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="18" height="18">나만 보는 1인 리포트</span>
 <span class="chip chip-gray">원본 저장 0건</span>
 </div>
 {% if verified %}
@@ -67,7 +67,7 @@
 <div class="zero-step is-wiped"><span class="zero-num">03</span><strong>즉시 파기</strong><span>Zeroize 소거</span></div>
 </div>
 </section>
-<p class="hint center">개인 분위와 세부 항목은 본인에게만 보이며 2인 리포트에는 합산 구간만 열려요</p>
+<p class="hint center one-line">개인 순위는 나만 보며 2인 리포트엔 합산 구간만 열려요</p>
 {% else %}
 <div class="card gap-14 pad-20">
 <div class="row-between"><p class="eyebrow">{{ segment }} 중 순자산</p><span class="chip chip-indigo">{{ rank_badge }}</span></div>
@@ -123,8 +123,8 @@
 <div class="zero-step is-wiped"><span class="zero-num">03</span><strong>합산 후 파기</strong><span>1인 금액 삭제</span></div>
 </div>
 </section>
-{% if published %}<p class="hint center">이 1인 순위는 지금 한 번만 보이며 2인 리포트에는 같은 연령대 가구주 기준 합산 구간만 열려요</p>
-{% else %}<p class="hint center">이 1인 순위는 지금 한 번만 보이며 함께 보는 리포트에는 두 분을 합친 부부 가구 기준만 나와요</p>
+{% if published %}<p class="hint center one-line">1인 순위는 나만 보며 2인 리포트엔 가구주 합산 구간만 열려요</p>
+{% else %}<p class="hint center one-line">1인 순위는 나만 보며 2인 리포트엔 부부 가구 합산만 열려요</p>
 {% endif %}
 {% endif %}
 </div>

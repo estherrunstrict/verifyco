@@ -100,7 +100,7 @@
     if (nameVal.length >= 2) {
       readyCount += 1;
       if (nameBadge) {
-        nameBadge.textContent = "입력됨";
+        nameBadge.textContent = "✓";
         nameBadge.hidden = false;
       }
     } else if (nameBadge) {
@@ -113,9 +113,7 @@
     if (birthParsed) {
       readyCount += 1;
       if (birthBadge) {
-        const mm = String(birthParsed.month).padStart(2, "0");
-        const dd = String(birthParsed.day).padStart(2, "0");
-        birthBadge.textContent = birthParsed.year + "." + mm + "." + dd;
+        birthBadge.textContent = "✓";
         birthBadge.hidden = false;
       }
     } else if (birthBadge) {
@@ -128,9 +126,7 @@
     if (phoneOk) {
       readyCount += 1;
       if (phoneBadge) {
-        const mid = phoneDigits.length === 11 ? phoneDigits.slice(3, 7) : phoneDigits.slice(3, 6);
-        const tail = phoneDigits.slice(-4);
-        phoneBadge.textContent = phoneDigits.slice(0, 3) + "-" + mid + "-" + tail;
+        phoneBadge.textContent = "✓";
         phoneBadge.hidden = false;
       }
     } else if (phoneBadge) {
@@ -142,7 +138,7 @@
     if (rrnDigits.length === 7) {
       readyCount += 1;
       if (rrnBadge) {
-        rrnBadge.textContent = "7자리 완료";
+        rrnBadge.textContent = "✓";
         rrnBadge.hidden = false;
       }
     } else if (rrnBadge) {
@@ -301,6 +297,11 @@
       });
       if (rrnInput) rrnInput.value = "";
       if (res.ok) {
+        try {
+          sessionStorage.setItem("verify:auth_method", method.value);
+        } catch {
+          // Restricted WebView storage.
+        }
         window.location.assign("/s/" + sessionId() + "/approve");
         return;
       }
@@ -330,18 +331,162 @@
   }
 
   const FLOW_ICONS = {
-    phone: "/static/icon-phone.jpg",
-    scan: "/static/icon-scan.jpg",
-    doc: "/static/icon-doc.jpg",
-    card: "/static/icon-card.jpg",
-    home: "/static/icon-home.jpg",
-    shield: "/static/icon-shield.jpg",
-    wipe: "/static/icon-wipe.jpg",
-    chart: "/static/icon-chart.jpg",
-    spark: "/static/icon-spark.jpg",
-    lock: "/static/icon-lock.jpg",
-    pair: "/static/icon-pair.jpg",
+    phone: "/static/icon-phone.png",
+    scan: "/static/icon-scan.png",
+    doc: "/static/icon-doc.png",
+    card: "/static/icon-card.png",
+    home: "/static/icon-home.png",
+    shield: "/static/icon-shield.png",
+    wipe: "/static/icon-wipe.png",
+    chart: "/static/icon-chart.png",
+    chat: "/static/icon-chat.png",
+    spark: "/static/icon-spark.png",
+    lock: "/static/icon-lock.png",
+    pair: "/static/icon-pair.png",
   };
+
+  let sharedAudioCtx = null;
+
+  function unlockPushAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+    } catch {
+      // Audio unavailable.
+    }
+  }
+
+  function firePushArrivalSignal() {
+    try {
+      if (typeof navigator.vibrate === "function") {
+        navigator.vibrate([160, 70, 160]);
+      }
+    } catch {
+      // Vibration unsupported.
+    }
+    const orbEl = one(".glass-orb");
+    if (orbEl) {
+      orbEl.classList.remove("is-push-alert");
+      void orbEl.offsetWidth;
+      orbEl.classList.add("is-push-alert");
+    }
+    if (sharedAudioCtx && sharedAudioCtx.state === "running") {
+      try {
+        const now = sharedAudioCtx.currentTime;
+        const playNote = (freq, start, dur) => {
+          const osc = sharedAudioCtx.createOscillator();
+          const gain = sharedAudioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.055, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+          osc.connect(gain);
+          gain.connect(sharedAudioCtx.destination);
+          osc.start(start);
+          osc.stop(start + dur + 0.01);
+        };
+        playNote(784, now, 0.14);
+        playNote(1046.5, now + 0.13, 0.22);
+      } catch {
+        // Ignore audio errors.
+      }
+    }
+  }
+
+  function readSelectedAuthMethod() {
+    try {
+      return sessionStorage.getItem("verify:auth_method") || "kakao";
+    } catch {
+      return "kakao";
+    }
+  }
+
+  function isMobileTouchDevice() {
+    const ua = navigator.userAgent || "";
+    return /Android|iPhone|iPad|iPod/i.test(ua);
+  }
+
+  function syncPushChannelGuide(checking, finalizing) {
+    const btn = one("[data-open-app-btn]");
+    const btnIcon = one("[data-open-app-icon]");
+    const btnLabel = one("[data-open-app-label]");
+    const tip = one("[data-push-quiet-tip]");
+    if (!btn && !tip) return;
+
+    if (checking || finalizing) {
+      if (btn) btn.hidden = true;
+      if (tip) tip.textContent = "서명 응답을 확인하고 다음 단계를 준비해요";
+      return;
+    }
+
+    const method = readSelectedAuthMethod();
+    const inKakaoWebView = document.documentElement.dataset.inapp === "kakao";
+    const onMobile = isMobileTouchDevice();
+
+    if (method === "kakao") {
+      if (btn) {
+        if (onMobile && !inKakaoWebView) {
+          btn.hidden = false;
+          btn.classList.remove("is-dark-app");
+          if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.chat);
+          if (btnLabel) btnLabel.textContent = "카톡 열고 '카카오 인증서' 확인 →";
+        } else {
+          btn.hidden = true;
+        }
+      }
+      if (tip) {
+        tip.textContent = inKakaoWebView
+          ? "카톡 인앱에선 배너 대신 '카카오 인증서' 채팅에 도착해요"
+          : "카톡 열림·PC카톡 활성 시 배너 없이 지갑 채팅에 도착해요";
+      }
+      return;
+    }
+
+    if (method === "toss") {
+      if (btn) {
+        btn.hidden = !onMobile;
+        btn.classList.add("is-dark-app");
+        if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.card);
+        if (btnLabel) btnLabel.textContent = "토스 앱 바로 열기 →";
+      }
+      if (tip) tip.textContent = "배너가 안 뜨면 토스 앱 알림함을 직접 열어 주세요";
+      return;
+    }
+
+    if (method === "naver") {
+      if (btn) {
+        btn.hidden = !onMobile;
+        btn.classList.add("is-dark-app");
+        if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.shield);
+        if (btnLabel) btnLabel.textContent = "네이버 앱 바로 열기 →";
+      }
+      if (tip) tip.textContent = "배너가 안 뜨면 네이버 앱 알림·인증서를 열어 주세요";
+      return;
+    }
+
+    if (btn) btn.hidden = true;
+    if (tip) tip.textContent = "배너가 안 뜨면 통신사 PASS 앱을 직접 열어 주세요";
+  }
+
+  function launchSelectedAuthApp() {
+    const method = readSelectedAuthMethod();
+    const scheme =
+      method === "kakao"
+        ? ["kakaotalk", ""].join("://")
+        : method === "toss"
+          ? ["supertoss", ""].join("://")
+          : method === "naver"
+            ? ["naversearchapp", "default?version=1"].join("://")
+            : null;
+    if (scheme) {
+      window.location.href = scheme;
+    }
+  }
 
   function preloadApproveIcons() {
     for (const src of Object.values(FLOW_ICONS)) {
@@ -359,23 +504,23 @@
         frames: [
           {
             icon: FLOW_ICONS.wipe,
-            state: "원본 즉시 파기 중",
-            title: "원본 연봉과 서류를 메모리에서 소거했어요",
-            lead: "서버 디스크 · DB 저장 0건 (Zeroize 완료)",
-            feed: "원본 서류 · 주민번호 Zeroize 파기 완료",
+            state: "원본 즉시 소거",
+            title: "원본 서류를 메모리에서 비웠어요",
+            lead: "서버 디스크 · DB 저장 0건 (Zeroize)",
+            feed: "원본 서류 · 주민번호 즉시 파기 완료",
           },
           {
             icon: FLOW_ICONS.chart,
             state: "국가통계 대조 중",
-            title: "KOSIS 2026 국가통계 대비 위치를 계산 중이에요",
-            lead: "나만 보는 1인 실측 리포트를 구성하고 있어요",
+            title: "KOSIS 국가통계 위치를 계산해요",
+            lead: "나만 보는 1인 실측 리포트를 구성 중이에요",
             feed: "3개년 현금흐름 · 순자산 기준선 매핑 중…",
           },
           {
             icon: FLOW_ICONS.spark,
             state: "리포트 오픈",
             title: "실측 리포트를 바로 열고 있어요",
-            lead: "잠시 후 내 전용 분석 화면으로 전환돼요",
+            lead: "잠시 후 내 분석 화면으로 자동 전환돼요",
             feed: "실측 통계 리포트 생성 완료",
           },
         ],
@@ -391,23 +536,23 @@
             {
               icon: FLOW_ICONS.scan,
               state: "3차 서명 확인 중",
-              title: "마지막 주택 확인 서명을 대조하고 있어요",
-              lead: "확인이 끝나면 곧바로 실측 리포트가 열려요",
-              feed: "위택스 전자서명 승인 응답 수신 중…",
+              title: "3차 주택 서명을 대조하고 있어요",
+              lead: "확인이 끝나면 곧바로 리포트가 열려요",
+              feed: "위택스 전자서명 응답 수신 중…",
             },
             {
               icon: FLOW_ICONS.home,
               state: "주택 구간 환산 중",
-              title: "위택스 과세표준으로 가격대 구간을 계산해요",
-              lead: "원본 주택 주소는 구간 환산 즉시 파기돼요",
-              feed: "재산세 과세표준 공시가 구간 매핑 중…",
+              title: "과세표준으로 공시가 구간을 계산해요",
+              lead: "주택 주소 원본은 환산 직후 파기돼요",
+              feed: "재산세 공시가격 구간 매핑 중…",
             },
             {
               icon: FLOW_ICONS.wipe,
               state: "주소 원본 소거 중",
-              title: "주택 원본 주소를 메모리에서 비우고 있어요",
+              title: "주택 주소를 메모리에서 비우고 있어요",
               lead: "리포트 오픈 준비가 거의 끝났어요",
-              feed: "Zeroize 메모리 소거 파이프라인 실행 중…",
+              feed: "Zeroize 메모리 소거 실행 중…",
             },
           ],
         };
@@ -418,24 +563,24 @@
         frames: [
           {
             icon: FLOW_ICONS.home,
-            state: "3차 푸시 발송됨",
-            title: "마지막 3차 주택 확인 서명을 승인해 주세요",
-            lead: "1·2차 완료 · 위택스 공시가격 구간만 확인해요",
-            feed: "1·2차 완료 · 마지막 3차 위택스 서명 대기 중",
+            state: "3차 요청 도착",
+            title: "마지막 3차 주택 서명을 승인해 주세요",
+            lead: "1·2차 완료 · 공시가격 구간만 확인해요",
+            feed: "1·2차 완료 · 3차 위택스 서명 대기 중",
           },
           {
             icon: FLOW_ICONS.lock,
             state: "주소 원본 비공개",
-            title: "주택 주소는 구간 변환 즉시 메모리에서 삭제돼요",
-            lead: "서명을 마치면 버튼 없이 리포트가 바로 열려요",
+            title: "주택 주소는 구간 변환 즉시 삭제돼요",
+            lead: "서명을 마치면 버튼 없이 리포트가 열려요",
             feed: "주택 과세표준 격리 세션 대기 중",
           },
           {
             icon: FLOW_ICONS.scan,
-            state: "3차 서명 자동 감지 중",
-            title: "서명 후 돌아오면 자동으로 리포트로 이동해요",
-            lead: "원형 아이콘을 터치하면 서명 상태를 즉시 조회해요",
-            feed: "마지막 3차 전자서명 실시간 스캔 중…",
+            state: "3차 자동 감지 중",
+            title: "서명 후 돌아오면 리포트로 이동해요",
+            lead: "아이콘을 터치하면 서명 상태를 바로 조회해요",
+            feed: "3차 전자서명 실시간 스캔 중…",
           },
         ],
       };
@@ -450,22 +595,22 @@
             {
               icon: FLOW_ICONS.scan,
               state: "2차 서명 확인 중",
-              title: "방금 완료한 2차 서명을 확인하고 있어요",
-              lead: "잠시만 기다리면 다음 단계로 자동 전환돼요",
+              title: "완료한 2차 서명을 확인하고 있어요",
+              lead: "잠시만 기다리면 자동으로 전환돼요",
               feed: "2차 전자서명 승인 응답 대조 중…",
             },
             {
               icon: FLOW_ICONS.card,
-              state: "3개년 소비 집계 중",
-              title: "연말정산 카드 · 현금영수증 합계를 불러와요",
-              lead: "연도별 실측 소비와 순저축 여력을 계산해요",
-              feed: "최근 3개년 공제 총액 스트림 집계 중…",
+              state: "3개년 소비 집계",
+              title: "3개년 카드 · 현금 합계를 불러와요",
+              lead: "연도별 실측 소비와 순저축을 계산해요",
+              feed: "최근 3개년 공제 총액 집계 중…",
             },
             {
               icon: FLOW_ICONS.wipe,
-              state: "소비 구간 변환 중",
-              title: "원본 금액은 비우고 통계 구간만 남기고 있어요",
-              lead: hasWetax ? "곧 3차 주택 단계로 이어져요" : "곧 내 실측 리포트가 열려요",
+              state: "구간 변환 · 소거",
+              title: "원본 금액은 비우고 구간만 남겨요",
+              lead: hasWetax ? "곧 3차 주택 단계로 이어져요" : "곧 내 실측 리포트가 바로 열려요",
               feed: "상세 금액 버퍼 Zeroize 준비 중…",
             },
           ],
@@ -477,30 +622,30 @@
         frames: [
           {
             icon: FLOW_ICONS.phone,
-            state: "2차 푸시 발송됨",
-            title: "2차 연말정산 알림에 한 번 더 서명해 주세요",
-            lead: "1차 소득 확인 완료 · 인증 앱에 새 요청을 보냈어요",
+            state: "2차 요청 도착",
+            title: "2차 연말정산 요청에 서명해 주세요",
+            lead: "1차 완료 · 인증 앱에 새 요청을 보냈어요",
             feed: "1차 완료 · 2차 연말정산 푸시 발송됨",
           },
           {
             icon: FLOW_ICONS.card,
-            state: "연말정산 합계 대기",
-            title: "최근 3개년 카드 · 현금영수증 총액만 조회해요",
-            lead: "개별 결제처나 가맹점 내역은 절대 수집하지 않아요",
-            feed: "연말정산 공제 합계 보안 채널 대기 중",
+            state: "3개년 지출 합계",
+            title: "3개년 카드 · 현금 총액만 조회해요",
+            lead: "개별 결제처 · 가맹점 내역은 보지 않아요",
+            feed: "연말정산 합계 보안 채널 대기 중",
           },
           {
             icon: FLOW_ICONS.scan,
-            state: "2차 서명 자동 감지 중",
-            title: "서명 후 돌아오면 버튼 없이 자동으로 넘어가요",
-            lead: "원형 아이콘을 터치하면 서명 여부를 즉시 재확인해요",
+            state: "2차 자동 감지 중",
+            title: "서명 후 돌아오면 자동으로 넘어가요",
+            lead: "아이콘을 터치하면 서명 여부를 즉시 조회해요",
             feed: "2차 전자서명 실시간 자동 감지 중…",
           },
           {
-            icon: FLOW_ICONS.wipe,
-            state: "즉시 구간화 대기",
-            title: "알림이 안 보이면 인증 앱을 직접 열어 확인해 주세요",
-            lead: "수집된 숫자는 월 평균 구간으로만 변환 후 파기돼요",
+            icon: FLOW_ICONS.chat,
+            state: "알람 미표시 안내",
+            title: "배너가 없다면 인증 앱을 열어 보세요",
+            lead: "연속 요청 시 채팅방으로 조용히 도착해요",
             feed: "Zero-Storage 구간화 엔진 대기 중",
           },
         ],
@@ -515,22 +660,22 @@
           {
             icon: FLOW_ICONS.scan,
             state: "1차 서명 확인 중",
-            title: "방금 완료한 1차 서명을 대조하고 있어요",
-            lead: "확인이 끝나면 2차 연말정산 요청이 바로 전송돼요",
+            title: "1차 서명 응답을 대조하고 있어요",
+            lead: "확인 직후 2차 연말정산 요청을 보내요",
             feed: "인증 기관 전자서명 응답 수신 중…",
           },
           {
             icon: FLOW_ICONS.doc,
-            state: "소득 3개년 수신 중",
-            title: "홈택스 3개년 소득 · 납세 자료를 불러오고 있어요",
-            lead: "세전 소득과 결정세액 · 법정 공제를 계산해요",
-            feed: "최근 3개년 공적 증명서 실시간 수신 중…",
+            state: "3개년 소득 수신",
+            title: "홈택스 3개년 소득을 수신 중이에요",
+            lead: "세전 소득 · 결정세액 · 공제를 계산해요",
+            feed: "최근 3개년 공적 증명서 수신 중…",
           },
           {
             icon: FLOW_ICONS.shield,
-            state: "클린 여부 점검 중",
-            title: "공공 납세 클린 패스를 함께 대조하고 있어요",
-            lead: "1차 확인 직후 2차 서명 단계가 자동으로 열려요",
+            state: "클린 패스 점검",
+            title: "공공 납세 클린 패스를 확인해요",
+            lead: "곧 2차 연말정산 서명 단계가 열려요",
             feed: "1차 공적자료 무결성 확인 중…",
           },
         ],
@@ -543,31 +688,31 @@
       frames: [
         {
           icon: FLOW_ICONS.phone,
-          state: "1차 푸시 발송됨",
-          title: "인증 앱 알림을 열어 1차 서명해 주세요",
-          lead: "카톡 · 토스 · 네이버 · PASS 앱으로 요청을 보냈어요",
-          feed: "휴대폰 푸시 전송 완료 · 1차 서명 대기 중",
+          state: "1차 요청 도착",
+          title: "인증 앱에서 1차 서명해 주세요",
+          lead: "카톡 · 토스 · 네이버 · PASS로 보냈어요",
+          feed: "1차 푸시 발송됨 · 앱 서명 대기 중",
         },
         {
           icon: FLOW_ICONS.doc,
-          state: "1차 소득자료 대기",
-          title: "최근 3개년 소득 · 납세 증명을 불러오는 단계예요",
-          lead: "인증 앱에서 생체인증이나 비밀번호로 승인해 주세요",
-          feed: "홈택스 공적자료 보안 채널 연결 대기",
+          state: "1차 소득 조회",
+          title: "홈택스 3개년 소득을 불러와요",
+          lead: "생체인증이나 비밀번호로 승인해 주세요",
+          feed: "홈택스 공적자료 보안 채널 대기 중",
         },
         {
           icon: FLOW_ICONS.scan,
-          state: "1차 서명 자동 감지 중",
-          title: "서명 후 돌아오면 버튼 없이 자동으로 넘어가요",
-          lead: "완료를 실시간 감지해 2차 서명 단계를 바로 열어요",
-          feed: "1차 전자서명 실시간 스캔 중 (아이콘 터치 시 즉시 조회)",
+          state: "서명 자동 감지",
+          title: "서명 후 돌아오면 자동으로 넘어가요",
+          lead: "버튼 없이 2차 서명 단계가 바로 열려요",
+          feed: "1차 서명 스캔 중 · 아이콘 터치 시 즉시 조회",
         },
         {
-          icon: FLOW_ICONS.lock,
-          state: "격리 메모리 보호 중",
-          title: "알림이 안 왔다면 선택한 인증 앱을 직접 열어 보세요",
-          lead: "조회된 원본 연봉과 서류는 저장 없이 즉시 소거돼요",
-          feed: "Zero-Storage 격리 세션 활성 · 승인 대기",
+          icon: FLOW_ICONS.chat,
+          state: "알람 미표시 안내",
+          title: "배너가 안 떠도 인증 앱을 열어 보세요",
+          lead: "카톡 열림 중엔 인증서 채팅으로 도착해요",
+          feed: "Zero-Storage 격리 세션 · 승인 대기",
         },
       ],
     };
@@ -767,6 +912,13 @@
     let latestChecking = false;
     let latestRetries = 0;
     let frameCursor = 0;
+    let lastAlertedPushStep = 0;
+
+    if (isFactOnly) {
+      syncPushChannelGuide(false, false);
+      lastAlertedPushStep = 1;
+      firePushArrivalSignal();
+    }
 
     function clearAutoTimers() {
       if (stepAutoTimer1) window.clearTimeout(stepAutoTimer1);
@@ -958,6 +1110,11 @@
           } else if (prevChecking !== latestChecking) {
             stepApproveMorph(true);
           }
+          if (!latestChecking && currentStep > lastAlertedPushStep) {
+            lastAlertedPushStep = currentStep;
+            firePushArrivalSignal();
+          }
+          syncPushChannelGuide(latestChecking, finalizing);
           syncConfirmControl(data.progress);
         }
         if (data.state === "approved") {
@@ -967,6 +1124,7 @@
           const confirmCard = one("[data-manual-confirm-card]");
           if (confirmCard) confirmCard.hidden = true;
           if (isFactOnly) {
+            syncPushChannelGuide(true, true);
             applyApproveStep(totalSteps + 1, totalSteps);
             stepApproveMorph(true);
             const ansRes = await fetch("/v1/sessions/" + sessionId() + "/answers", {
@@ -2094,6 +2252,7 @@
   });
 
   document.addEventListener("click", (event) => {
+    unlockPushAudio();
     const orb = event.target.closest("[data-approve-orb]");
     if (orb) {
       if (typeof triggerInteractivePing === "function") triggerInteractivePing();
@@ -2106,7 +2265,9 @@
     }
     const target = event.target.closest("[data-action]");
     if (!target || target.disabled) return;
-    if (target.dataset.action === "mint-token") {
+    if (target.dataset.action === "open-auth-app") {
+      launchSelectedAuthApp();
+    } else if (target.dataset.action === "mint-token") {
       mintToken(target, null);
     } else if (target.dataset.action === "choose-disclosure") {
       mintToken(target, target.dataset.choice);

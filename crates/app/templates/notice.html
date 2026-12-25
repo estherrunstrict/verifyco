@@ -2,29 +2,29 @@
 {% block title %}본인만 보는 안내 · FairProve{% endblock %}
 {% block body %}data-page="notice" data-token="{{ token }}" data-needs-key{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 나만 보는 안내</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 나만 보는 안내</span></header>
 <div class="content flow-screen">
 <div class="flow-head">
-<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 상대에게는 '대기 중'으로만 보여요</span>
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-lock.jpg" alt="" width="27" height="27"> 공유 전 먼저 알려 드려요</h1>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 상대에게는 '대기 중'으로만 보여요</span>
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-lock.png" alt="" width="36" height="36"> <span>공유 전 먼저 알려 드려요</span></h1>
 </div>
-<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 초대 링크 전체로 다시 열어 주세요</p></div></div>
+<div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 초대 링크 전체로 다시 열어 주세요</p></div></div>
 <div class="alert alert-compact" role="alert" data-notice-error hidden><div><p class="alert-title" data-notice-error-text></p></div></div>
 <div class="card glass-card gap-8" data-notice-card hidden>
 <ul class="notice-list" data-notice-items></ul>
-<p class="help">금액과 날짜는 표시하지 않아요.</p>
+<p class="help one-line">금액과 날짜는 표시하지 않아요.</p>
 </div>
 <div class="card glass-card gap-8" data-notice-hold-panel hidden>
-<p class="item"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 지금은 보류해 둘게요</p>
+<p class="item one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 지금은 보류해 둘게요</p>
 {% if can_reverify %}
-<button type="button" class="btn btn-compact" data-go="/r/{{ token }}/consent" data-needs-key><img class="fp-emo" src="/static/icon-scan.jpg" alt="" width="18" height="18"> 간편인증 다시 진행하기 ({{ remaining_attempts }}회 남음)</button>
+<button type="button" class="btn btn-compact" data-go="/r/{{ token }}/consent" data-needs-key><img class="fp-emo" src="/static/icon-scan.png" alt="" width="24" height="24"> 간편인증 다시 진행 ({{ remaining_attempts }}회 남음)</button>
 {% else %}
-<p class="note">시도 횟수({{ max_attempts }}회)를 모두 사용했어요.</p>
+<p class="note one-line">시도 횟수({{ max_attempts }}회)를 모두 사용했어요.</p>
 {% endif %}
 </div>
 <div class="flow-dock" data-notice-actions>
-<button type="button" class="btn" data-action="keep-hold" disabled><img class="fp-emo" src="/static/icon-chat.jpg" alt="" width="18" height="18"> 직접 이야기한 뒤 다시 진행하기</button>
-<button type="button" class="btn btn-secondary" data-action="disclose" disabled><img class="fp-emo" src="/static/icon-spark.jpg" alt="" width="18" height="18"> 지금 상태 그대로 공개하고 진행하기</button>
+<button type="button" class="btn" data-action="keep-hold" disabled><img class="fp-emo" src="/static/icon-chat.png" alt="" width="24" height="24"> 직접 이야기한 뒤 다시 진행하기</button>
+<button type="button" class="btn btn-secondary" data-action="disclose" disabled><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 지금 상태 그대로 공개하고 진행하기</button>
 </div>
 </div>
 {% endblock %}

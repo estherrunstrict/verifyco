@@ -2,17 +2,17 @@
 {% block title %}리포트 대기 · FairProve{% endblock %}
 {% block body %}data-page="hold" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 잠시 대기</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 잠시 대기</span></header>
 <div class="content flow-screen flow-center">
 <div class="orb-stage">
 <div class="glass-orb-wrap">
 <span class="glass-orb-ring" aria-hidden="true"></span>
 <span class="glass-orb-orbit" aria-hidden="true"></span>
-<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-lock.jpg" alt="" width="60" height="60" data-stage-icon></div>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-lock.png" alt="" width="92" height="92" data-stage-icon></div>
 </div>
 <span class="glass-chip"><span class="status-dot" aria-hidden="true"></span><span data-stage-chip>준비되면 자동으로 열려요</span></span>
 <h1 class="flow-title center">리포트가 잠시 대기 중이에요</h1>
-<p class="flow-sub center">어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요.</p>
+<p class="flow-sub center" data-stage-sub>어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요.</p>
 </div>
 </div>
 {% endblock %}

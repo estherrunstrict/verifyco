@@ -333,30 +333,30 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
 
     if *method == Method::GET
         && let Some(icon_bytes) = match path {
-            "/static/icon-wipe.jpg" => Some(&include_bytes!("../../app/static/icon-wipe.jpg")[..]),
-            "/static/icon-lock.jpg" => Some(&include_bytes!("../../app/static/icon-lock.jpg")[..]),
-            "/static/icon-pair.jpg" => Some(&include_bytes!("../../app/static/icon-pair.jpg")[..]),
-            "/static/icon-shield.jpg" => {
-                Some(&include_bytes!("../../app/static/icon-shield.jpg")[..])
+            "/static/icon-wipe.png" => Some(&include_bytes!("../../app/static/icon-wipe.png")[..]),
+            "/static/icon-lock.png" => Some(&include_bytes!("../../app/static/icon-lock.png")[..]),
+            "/static/icon-pair.png" => Some(&include_bytes!("../../app/static/icon-pair.png")[..]),
+            "/static/icon-shield.png" => {
+                Some(&include_bytes!("../../app/static/icon-shield.png")[..])
             }
-            "/static/icon-phone.jpg" => {
-                Some(&include_bytes!("../../app/static/icon-phone.jpg")[..])
+            "/static/icon-phone.png" => {
+                Some(&include_bytes!("../../app/static/icon-phone.png")[..])
             }
-            "/static/icon-scan.jpg" => Some(&include_bytes!("../../app/static/icon-scan.jpg")[..]),
-            "/static/icon-doc.jpg" => Some(&include_bytes!("../../app/static/icon-doc.jpg")[..]),
-            "/static/icon-card.jpg" => Some(&include_bytes!("../../app/static/icon-card.jpg")[..]),
-            "/static/icon-home.jpg" => Some(&include_bytes!("../../app/static/icon-home.jpg")[..]),
-            "/static/icon-chart.jpg" => {
-                Some(&include_bytes!("../../app/static/icon-chart.jpg")[..])
+            "/static/icon-scan.png" => Some(&include_bytes!("../../app/static/icon-scan.png")[..]),
+            "/static/icon-doc.png" => Some(&include_bytes!("../../app/static/icon-doc.png")[..]),
+            "/static/icon-card.png" => Some(&include_bytes!("../../app/static/icon-card.png")[..]),
+            "/static/icon-home.png" => Some(&include_bytes!("../../app/static/icon-home.png")[..]),
+            "/static/icon-chart.png" => {
+                Some(&include_bytes!("../../app/static/icon-chart.png")[..])
             }
-            "/static/icon-chat.jpg" => Some(&include_bytes!("../../app/static/icon-chat.jpg")[..]),
-            "/static/icon-spark.jpg" => {
-                Some(&include_bytes!("../../app/static/icon-spark.jpg")[..])
+            "/static/icon-chat.png" => Some(&include_bytes!("../../app/static/icon-chat.png")[..]),
+            "/static/icon-spark.png" => {
+                Some(&include_bytes!("../../app/static/icon-spark.png")[..])
             }
             _ => None,
         }
     {
-        return static_asset(icon_bytes, "image/jpeg");
+        return static_asset(icon_bytes, "image/png");
     }
 
     if *method == Method::GET && path == "/v1/attestation" {

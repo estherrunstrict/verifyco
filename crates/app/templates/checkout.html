@@ -3,20 +3,20 @@
 {% block scripts %}{% if widget_client_key.is_some() %}<script src="https://js.tosspayments.com/v2/standard" defer></script>{% endif %}{% endblock %}
 {% block body %}data-page="checkout" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-card.jpg" alt="" width="15" height="15"> 1 / 4</span></header>
+<header class="top"><span class="brand">FairProve</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 1 / 4</span></header>
 <div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1">
 <div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-active"></span><span class="stepper-bar"></span><span class="stepper-bar"></span><span class="stepper-bar"></span></div>
 </div>
 <div class="content flow-screen">
 <div class="flow-head">
-{% if is_fake || is_test_key %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 테스트 결제 · 청구 없음</span>{% else %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.jpg" alt="" width="15" height="15"> 1회 결제로 2인 참여</span>{% endif %}
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-card.jpg" alt="" width="27" height="27"> 간편인증 리포트 (2인)</h1>
+{% if is_fake || is_test_key %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 테스트 결제 · 청구 없음</span>{% else %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> 1회 결제로 2인 참여</span>{% endif %}
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-card.png" alt="" width="36" height="36"> <span>간편인증 리포트 (2인)</span></h1>
 </div>
 
 <div class="card glass-card gap-10">
-<div class="row-between"><span class="muted">결제 금액</span><span class="strong-lg tnum">{{ amount_display }}</span></div>
+<div class="row-between nowrap-row"><span class="muted">결제 금액</span><span class="strong-lg tnum">{{ amount_display }}</span></div>
 <div class="divider-flush"></div>
-<p class="sub"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 7일 안에 두 분이 모두 마치지 않으면 자동으로 환불돼요</p>
+<p class="sub one-line checkout-refund-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="18" height="18"> 7일 안에 두 분이 모두 마치지 않으면 자동으로 환불돼요</p>
 </div>
 
 {% if let Some(msg) = error_message %}
@@ -41,7 +41,7 @@
 <button type="submit" class="btn">결제</button>
 </form>
 {% else if widget_client_key.is_some() %}
-<button type="button" class="btn" data-action="toss-pay" disabled><img class="fp-emo" src="/static/icon-card.jpg" alt="" width="18" height="18"> {{ amount_display }} 결제하기</button>
+<button type="button" class="btn" data-action="toss-pay" disabled><img class="fp-emo" src="/static/icon-card.png" alt="" width="24" height="24"> {{ amount_display }} 결제하기</button>
 {% endif %}
 </div>
 </div>

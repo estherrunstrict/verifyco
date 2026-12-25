@@ -19,45 +19,45 @@
 <button type="submit" form="identity-form" class="top-submit-btn">완료 →</button>
 </header>
 <form id="identity-form" method="post" class="content flow-screen" data-form="identity" novalidate>
-<div class="row-between">
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-lock.jpg" alt="" width="27" height="27"> 본인 확인</h1>
-<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.jpg" alt="" width="15" height="15"> 즉시 소거</span>
+<div class="row-between nowrap-row">
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-lock.png" alt="" width="36" height="36"> <span>본인 확인</span></h1>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.png" alt="" width="20" height="20"> 원본 즉시 소거</span>
 </div>
 <div class="kakao-inapp-strip" data-kakao-inapp-banner hidden>
-<strong><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 카톡 인앱 연결됨 · 앱 전환 없이 지갑 서명</strong>
+<strong class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 카톡 인앱 연결됨 · 지갑에서 바로 서명</strong>
 </div>
 <div class="card glass-card gap-8">
 <div class="grid2">
 <div class="field" data-field="name">
-<label class="field-label" for="id-name"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 이름 <span class="field-ready" data-ready-for="name" hidden></span></label>
+<label class="field-label" for="id-name"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> <span>이름</span> <span class="field-ready" data-ready-for="name" hidden></span></label>
 <span class="input-wrap input-sm"><input id="id-name" name="name" type="text" autocomplete="name" enterkeyhint="next" placeholder="홍길동"></span>
 <p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
-<label class="field-label" for="id-birth"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.jpg" alt="" width="15" height="15"> 생년월일 <span class="field-ready" data-ready-for="birth_date" hidden></span></label>
+<label class="field-label" for="id-birth"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span>생년월일</span> <span class="field-ready" data-ready-for="birth_date" hidden></span></label>
 <span class="input-wrap input-sm"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" enterkeyhint="next" placeholder="19930417" maxlength="10"></span>
 <p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
 <div class="grid2">
 <div class="field" data-field="phone">
-<label class="field-label" for="id-phone"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"> 휴대폰 <span class="field-ready" data-ready-for="phone" hidden></span></label>
+<label class="field-label" for="id-phone"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> <span>휴대폰</span> <span class="field-ready" data-ready-for="phone" hidden></span></label>
 <span class="input-wrap input-sm"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" enterkeyhint="next" placeholder="01012345678" maxlength="13"></span>
 <p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="rrn_back">
-<label class="field-label" for="id-rrn-back"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.jpg" alt="" width="15" height="15"> 주민번호 뒤 7자리 <span class="field-ready" data-ready-for="rrn_back" hidden></span></label>
+<label class="field-label" for="id-rrn-back"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> <span>주민번호 뒷자리</span> <span class="field-ready" data-ready-for="rrn_back" hidden></span></label>
 <span class="input-wrap input-sm"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" enterkeyhint="done" placeholder="•••••••" maxlength="7"></span>
 <p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
 </div>
 </div>
 <fieldset class="choice" data-field="method">
-<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"> 인증 앱</legend>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> <span>인증 앱 선택</span></legend>
 <div class="pills pills-grid-4">
-<label class="pill pill-sm"><input type="radio" name="method" value="kakao" checked><img class="fp-emo fp-emo-xs" src="/static/icon-chat.jpg" alt="" width="15" height="15"> 카톡</label>
-<label class="pill pill-sm"><input type="radio" name="method" value="toss"><img class="fp-emo fp-emo-xs" src="/static/icon-card.jpg" alt="" width="15" height="15"> 토스</label>
-<label class="pill pill-sm"><input type="radio" name="method" value="naver"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.jpg" alt="" width="15" height="15"> 네이버</label>
-<label class="pill pill-sm"><input type="radio" name="method" value="pass"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.jpg" alt="" width="15" height="15"> PASS</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="kakao" checked><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 카톡</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="toss"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 토스</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="naver"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 네이버</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="pass"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> PASS</label>
 </div>
 <p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
 </fieldset>
@@ -69,13 +69,13 @@
 </div>
 <p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
-<label class="opt-check opt-compact"><input type="checkbox" name="include_wetax" value="1"><span><img class="fp-emo fp-emo-xs" src="/static/icon-home.jpg" alt="" width="15" height="15"> 주택 공시가격 구간도 함께 조회 (선택)</span></label>
+<label class="opt-check opt-compact"><input type="checkbox" name="include_wetax" value="1"><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-home.png" alt="" width="20" height="20"> 주택 공시가격 구간도 함께 조회 (선택)</span></label>
 </div>
 <div class="alert alert-compact" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>
 </div>
 <div class="flow-dock">
-<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-shield.jpg" alt="" width="18" height="18"> 본인확인 완료 · 인증 시작</button>
+<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-shield.png" alt="" width="24" height="24"> 본인확인 완료 · 인증 시작</button>
 </div>
 </form>
 </main>

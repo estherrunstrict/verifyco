@@ -1580,18 +1580,18 @@
 
     const decks = {
       return: [
-        { icon: "/static/icon-lock.jpg", chip: "암호화 구간 토큰 확인 중", sub: "1인 원본 금액 없이 봉인된 토큰만 전달하고 있어요" },
-        { icon: "/static/icon-wipe.jpg", chip: "원본 서류 · 숫자 소거 완료", sub: "서버에는 합산용 통계 구간만 안전하게 반영돼요" },
-        { icon: "/static/icon-spark.jpg", chip: "다음 단계로 자동 이동 중", sub: "잠시만 기다리면 화면이 바로 전환돼요" },
+        { icon: "/static/icon-lock.png", chip: "암호화 구간 토큰 확인 중", sub: "원본 금액 없이 봉인 토큰만 전달 중이에요" },
+        { icon: "/static/icon-wipe.png", chip: "원본 서류 · 숫자 소거 완료", sub: "서버에는 합산 통계 구간만 반영돼요" },
+        { icon: "/static/icon-spark.png", chip: "다음 단계로 자동 이동 중", sub: "잠시만 기다리면 자동으로 이동해요" },
       ],
       waiting: [
-        { icon: "/static/icon-pair.jpg", chip: "준비되면 자동으로 열려요", sub: "상대가 같은 단계를 마치면 새로고침 없이 바로 열려요" },
-        { icon: "/static/icon-lock.jpg", chip: "내 1인 숫자는 100% 비공개", sub: "두 분이 모두 완료하기 전까지 암호화 봉인 상태로 보호돼요" },
-        { icon: "/static/icon-scan.jpg", chip: "실시간 참여 상태 감지 중", sub: "7일 동안 유효해요 · 재촉 알림은 보내지 않아요" },
+        { icon: "/static/icon-pair.png", chip: "준비되면 자동으로 열려요", sub: "상대가 마치면 새로고침 없이 바로 열려요" },
+        { icon: "/static/icon-lock.png", chip: "내 1인 숫자는 100% 비공개", sub: "둘 다 마칠 때까지 암호화로 보호돼요" },
+        { icon: "/static/icon-scan.png", chip: "실시간 참여 감지 중", sub: "7일 동안 유효해요 · 재촉 알림 없음" },
       ],
       hold: [
-        { icon: "/static/icon-lock.jpg", chip: "비공개 보호 대기 중", sub: "준비되면 새로고침 없이 리포트가 자동으로 열려요" },
-        { icon: "/static/icon-scan.jpg", chip: "상태 변경 자동 감지 중", sub: "어느 쪽의 어떤 항목인지는 이 화면에 표시되지 않아요" },
+        { icon: "/static/icon-lock.png", chip: "비공개 보호 대기 중", sub: "어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요." },
+        { icon: "/static/icon-scan.png", chip: "상태 변경 자동 감지 중", sub: "어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요." },
       ],
     };
     const frames = decks[kind];
@@ -1824,22 +1824,22 @@
 
     const records = [
       {
-        icon: "/static/icon-lock.jpg",
+        icon: "/static/icon-lock.png",
         see: "최근 3개년 세후 소득 평균",
         wipe: "연도별 · 개인별 원본 금액",
       },
       {
-        icon: "/static/icon-wipe.jpg",
+        icon: "/static/icon-wipe.png",
         see: "연말정산 지출 · 건보료 기반 저축 여력",
         wipe: "개별 카드 · 현금영수증 내역",
       },
       {
-        icon: "/static/icon-shield.jpg",
+        icon: "/static/icon-shield.png",
         see: "국세 · 지방세 · 건보료 체납 여부",
         wipe: "민간 신용점수 · 대출 조회 없음",
       },
       {
-        icon: "/static/icon-pair.jpg",
+        icon: "/static/icon-pair.png",
         see: "보유 주택 여부 · 공시가격 구간",
         wipe: "상세 주소 · 등기 원본 정보",
       },

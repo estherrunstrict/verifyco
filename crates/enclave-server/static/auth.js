@@ -311,7 +311,9 @@
       if (returnWithError(data.return_url, data.reason || "provider_error")) return;
       const msg = res.status === 404 && data.error === "not_found"
         ? "입력한 본인 정보를 다시 확인해 주세요."
-        : "인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
+        : data.error === "service_hours"
+          ? "홈택스 발급 운영시간(08:00 오픈) 전이에요. 08:00 이후 다시 시작해 주세요."
+          : "인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
       showBox("[data-auth-error]", "[data-auth-error-text]", msg);
     } catch {
       showBox("[data-auth-error]", "[data-auth-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
@@ -1098,17 +1100,16 @@
       return;
     }
 
-    if (retries >= 2) {
-      if (card) card.hidden = false;
-      if (btn) btn.disabled = false;
-      if (btnText) btnText.textContent = "서명 마쳤다면 터치";
+    if (card) card.hidden = false;
+    if (btn) btn.disabled = false;
+    if (btnText) btnText.textContent = "서명 마쳤다면 터치";
+    if (retries >= 1) {
       if (retryBox && retryText) {
-        retryText.textContent = "앱에서 서명을 마친 뒤 위 버튼을 한 번만 눌러 주세요.";
+        retryText.textContent = "아직 서명 완료 신호가 확인되지 않았어요. 앱에서 서명을 마친 뒤 위 버튼을 한 번만 눌러 주세요.";
         retryBox.hidden = false;
       }
-    } else {
-      if (card) card.hidden = true;
-      if (retryBox) retryBox.hidden = true;
+    } else if (retryBox) {
+      retryBox.hidden = true;
     }
   }
 
@@ -1122,8 +1123,6 @@
     let timer = null;
     let ticker = null;
     let morphTimer = null;
-    let stepAutoTimer1 = null;
-    let stepAutoTimer2 = null;
     let reminderChimeTimer = null;
     const pageStartedAt = Date.now();
     let stepEnteredAt = Date.now();
@@ -1147,17 +1146,14 @@
 
     if (isFactOnly) {
       syncPushChannelGuide(false, false);
+      syncConfirmControl({ checking: false, retry_count: 0 });
       lastAlertedPushStep = 1;
       firePushArrivalSignal(1, false);
       armReminderChime(1);
     }
 
     function clearAutoTimers() {
-      if (stepAutoTimer1) window.clearTimeout(stepAutoTimer1);
-      if (stepAutoTimer2) window.clearTimeout(stepAutoTimer2);
       if (reminderChimeTimer) window.clearTimeout(reminderChimeTimer);
-      stepAutoTimer1 = null;
-      stepAutoTimer2 = null;
       reminderChimeTimer = null;
     }
 
@@ -1240,18 +1236,8 @@
     };
 
     function armStepAutoSense() {
-      clearAutoTimers();
-      if (!isFactOnly || stopped) return;
-      stepAutoTimer1 = window.setTimeout(() => {
-        if (!stopped && !document.hidden && !latestChecking && latestRetries === 0) {
-          safeAutoConfirm();
-        }
-      }, 24000);
-      stepAutoTimer2 = window.setTimeout(() => {
-        if (!stopped && !document.hidden && !latestChecking && latestRetries <= 1) {
-          safeAutoConfirm();
-        }
-      }, 46000);
+      // Intentionally do not fire blind wall-clock `simpleAuth="1"` timers while the user is still
+      // signing in KakaoTalk/Toss/PASS: premature confirmation triggers Hometax `CF-12100`.
     }
 
     function onLeaveScreen() {
@@ -1263,7 +1249,7 @@
       const now = Date.now();
       const awayMs = hiddenSince ? now - hiddenSince : 0;
       hiddenSince = null;
-      if (awayMs >= 1000 && now - stepEnteredAt >= 2000 && !latestChecking && latestRetries < 2) {
+      if (awayMs >= 4500 && now - stepEnteredAt >= 4500 && !latestChecking && latestRetries < 2) {
         const orbStage = one("[data-orb-stage]");
         if (orbStage) orbStage.dataset.phaseTone = "scanning";
         const iconEl = one("[data-approve-icon]");
@@ -1274,7 +1260,7 @@
         if (feedEl) feedEl.textContent = "인증 앱 복귀 감지 · 서명 완료 여부를 대조하고 있어요…";
         window.setTimeout(() => {
           if (!document.hidden) safeAutoConfirm();
-        }, 850);
+        }, 1400);
       }
     }
 
@@ -1372,7 +1358,13 @@
           finalizing = false;
           stopAllApproveTimers();
           if (returnWithError(data.return_url, data.reason || "provider_error")) return;
-          showBox("[data-approve-error]", "[data-approve-error-text]", "인증이 완료되지 않았어요. 처음 화면에서 다시 시도해 주세요.");
+          const failMsg =
+            data.reason === "service_hours"
+              ? "홈택스 발급 운영시간(08:00 오픈) 전이에요. 08:00 이후 다시 시도해 주세요."
+              : data.reason === "identity_mismatch"
+                ? "입력한 본인 정보와 인증서 정보가 일치하는지 확인 후 다시 시도해 주세요."
+                : "인증이 완료되지 않았어요. 처음 화면에서 다시 시도해 주세요.";
+          showBox("[data-approve-error]", "[data-approve-error-text]", failMsg);
           return;
         }
       } catch {

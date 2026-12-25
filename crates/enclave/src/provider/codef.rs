@@ -562,8 +562,9 @@ impl CodefProvider {
         label: &'static str,
         checking: bool,
     ) {
-        {
+        let step_changed = {
             let mut map = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = map.get(handle).is_none_or(|prev| prev.step != step);
             if map.len() < MAX_PENDING_SESSIONS || map.contains_key(handle) {
                 map.insert(
                     handle.clone(),
@@ -576,13 +577,16 @@ impl CodefProvider {
                     },
                 );
             }
-        }
-        let mut cmap = self
-            .confirm_by_handle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if cmap.len() < MAX_PENDING_SESSIONS || cmap.contains_key(handle) {
-            cmap.insert(handle.clone(), Arc::new(Notify::new()));
+            changed
+        };
+        if step_changed {
+            let mut cmap = self
+                .confirm_by_handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if cmap.len() < MAX_PENDING_SESSIONS || cmap.contains_key(handle) {
+                cmap.insert(handle.clone(), Arc::new(Notify::new()));
+            }
         }
     }
 
@@ -604,15 +608,19 @@ impl CodefProvider {
 
     async fn wait_two_way_slot(&self, handle: &Handle, _step: u8, attempt: usize) {
         let notify = {
-            let fresh = Arc::new(Notify::new());
             let mut cmap = self
                 .confirm_by_handle
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if cmap.len() < MAX_PENDING_SESSIONS || cmap.contains_key(handle) {
-                cmap.insert(handle.clone(), Arc::clone(&fresh));
+            if let Some(existing) = cmap.get(handle) {
+                Arc::clone(existing)
+            } else {
+                let fresh = Arc::new(Notify::new());
+                if cmap.len() < MAX_PENDING_SESSIONS {
+                    cmap.insert(handle.clone(), Arc::clone(&fresh));
+                }
+                fresh
             }
-            fresh
         };
         {
             let mut pmap = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
@@ -789,9 +797,11 @@ impl CodefProvider {
             let status = match &outcome {
                 Ok(CodefOutcome::Ok(_)) => "ok",
                 Ok(CodefOutcome::TwoWay(_)) => "two_way(CF-03002)",
+                Ok(CodefOutcome::RetryableNotSigned) => "retryable_not_signed",
                 Err(ProviderError::Cancelled) => "cancelled",
                 Err(ProviderError::TimedOut) => "timed_out",
                 Err(ProviderError::NotFound) => "not_found",
+                Err(ProviderError::ServiceHours) => "service_hours",
                 Err(ProviderError::Unavailable) => "unavailable",
                 Err(ProviderError::Malformed { .. }) => "malformed",
             };
@@ -877,6 +887,7 @@ impl CodefProvider {
                     parse_proof_income(data, default_years, self.config.allow_masked_sandbox)?;
                 (None, Some(parsed))
             }
+            CodefOutcome::RetryableNotSigned => return Err(ProviderError::Unavailable),
         };
 
         let handle = Handle::new(format!("codef-{}", Self::random_hex_16()));
@@ -971,7 +982,7 @@ impl CodefProvider {
         let prefetched_opt = session.prefetched_income.take();
         let identity = session.identity.expose();
         let method = session.method;
-        let hometax_batch_id = session.batch_id.clone();
+        let mut hometax_batch_id = session.batch_id.clone();
         let sandbox_enc =
             (self.config.env == CodefEnv::Sandbox).then_some(session.encrypted_identity.as_str());
 
@@ -986,7 +997,7 @@ impl CodefProvider {
                 "1단계 · 홈택스 소득 3개년 · 납세증명"
             };
             self.set_progress(handle, 1, total_steps, label, two_way_opt.is_none());
-            let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
+            let mut nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
             let debug_non_prod = cfg!(debug_assertions) && self.config.env != CodefEnv::Production;
 
             // Push 1 (홈택스 0001): once the user confirms Push 1, queue at most ONE `national_tax`
@@ -994,6 +1005,7 @@ impl CodefProvider {
             // serves `national_tax` without colliding with an earlier parked request (`CF-00016`).
             let (income_parsed, queued_nat_outcome) = if let Some(mut two_way) = two_way_opt {
                 let mut attempt = 0usize;
+                let mut reopen_count = 0usize;
                 let mut nat_waiter: Option<QueuedOutcomeTask> = None;
                 loop {
                     self.set_pending_cancel(
@@ -1066,6 +1078,44 @@ impl CodefProvider {
                             two_way = next;
                             attempt += 1;
                         }
+                        CodefOutcome::RetryableNotSigned => {
+                            if reopen_count >= 2 {
+                                return Err(ProviderError::TimedOut);
+                            }
+                            reopen_count += 1;
+                            nat_waiter = None;
+                            hometax_batch_id = format!("vc-{}", Self::random_hex_16());
+                            nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
+                            let mut fresh_body = build_proof_income_body(
+                                identity,
+                                method,
+                                &hometax_batch_id,
+                                years,
+                                sandbox_enc,
+                            );
+                            let fresh_res = self
+                                .post_product(PROOF_INCOME_PATH, &fresh_body, "proof_income")
+                                .await;
+                            scrub_json_value(&mut fresh_body);
+                            drop(fresh_body);
+                            match fresh_res? {
+                                CodefOutcome::Ok(data) => {
+                                    let parsed = parse_proof_income(
+                                        data,
+                                        years,
+                                        self.config.allow_masked_sandbox,
+                                    )?;
+                                    break (parsed, None);
+                                }
+                                CodefOutcome::TwoWay(next) => {
+                                    two_way = next;
+                                    attempt += 1;
+                                }
+                                CodefOutcome::RetryableNotSigned => {
+                                    return Err(ProviderError::TimedOut);
+                                }
+                            }
+                        }
                     }
                 }
             } else if let Some(prefetched) = prefetched_opt {
@@ -1086,6 +1136,7 @@ impl CodefProvider {
                 };
                 match first_nat_res {
                     Ok(CodefOutcome::Ok(data)) => Some(parse_national_tax_arrears(data)?),
+                    Ok(CodefOutcome::RetryableNotSigned) => None,
                     Ok(CodefOutcome::TwoWay(mut two_way)) => {
                         let mut attempt = 0usize;
                         let nat_data_opt = loop {
@@ -1109,7 +1160,10 @@ impl CodefProvider {
                                     two_way = next;
                                     attempt += 1;
                                 }
-                                Err(ProviderError::Unavailable) => break None,
+                                Ok(CodefOutcome::RetryableNotSigned)
+                                | Err(ProviderError::Unavailable | ProviderError::ServiceHours) => {
+                                    break None;
+                                }
                                 Err(err) => return Err(err),
                             }
                         };
@@ -1121,7 +1175,7 @@ impl CodefProvider {
                     // When Hometax `납세증명서` is in maintenance / outside 06:00~22:00 KST
                     // (`CF-12041`), degrade `national_tax` gracefully to `None` instead of
                     // firing a second unauthenticated 2-way push or aborting 3-year income fetch.
-                    Err(ProviderError::Unavailable) => None,
+                    Err(ProviderError::Unavailable | ProviderError::ServiceHours) => None,
                     Err(err) => return Err(err),
                 }
             };
@@ -1150,22 +1204,28 @@ impl CodefProvider {
                     CodefOutcome::Ok(data) => {
                         parse_year_end_tax(data, self.config.allow_masked_sandbox)
                     }
+                    CodefOutcome::RetryableNotSigned => Err(ProviderError::Unavailable),
                     CodefOutcome::TwoWay(mut two_way) => {
                         let mut attempt = 0usize;
+                        let mut reopen_count = 0usize;
+                        let mut active_body0 = body0.clone();
                         loop {
                             self.set_pending_cancel(
                                 handle,
                                 INCOME_TAX_CREDIT_PATH,
-                                body0.clone(),
+                                active_body0.clone(),
                                 &two_way,
                             );
                             self.wait_two_way_slot(handle, 2, attempt).await;
-                            let cont = build_two_way_continue_body(body0.clone(), &two_way, true);
-                            match self
+                            let mut cont =
+                                build_two_way_continue_body(active_body0.clone(), &two_way, true);
+                            let step_res = self
                                 .post_product(INCOME_TAX_CREDIT_PATH, &cont, "income_tax_credit")
-                                .await?
-                            {
+                                .await;
+                            scrub_json_value(&mut cont);
+                            match step_res? {
                                 CodefOutcome::Ok(data) => {
+                                    scrub_json_value(&mut active_body0);
                                     return parse_year_end_tax(
                                         data,
                                         self.config.allow_masked_sandbox,
@@ -1174,6 +1234,45 @@ impl CodefProvider {
                                 CodefOutcome::TwoWay(next) => {
                                     two_way = next;
                                     attempt += 1;
+                                }
+                                CodefOutcome::RetryableNotSigned => {
+                                    if reopen_count >= 2 {
+                                        scrub_json_value(&mut active_body0);
+                                        return Err(ProviderError::TimedOut);
+                                    }
+                                    reopen_count += 1;
+                                    let retry_batch = format!("vc-yt-{}", Self::random_hex_16());
+                                    scrub_json_value(&mut active_body0);
+                                    active_body0 = build_income_tax_credit_body(
+                                        identity,
+                                        method,
+                                        &retry_batch,
+                                        ys[0],
+                                    );
+                                    match self
+                                        .post_product(
+                                            INCOME_TAX_CREDIT_PATH,
+                                            &active_body0,
+                                            "income_tax_credit",
+                                        )
+                                        .await?
+                                    {
+                                        CodefOutcome::Ok(data) => {
+                                            scrub_json_value(&mut active_body0);
+                                            return parse_year_end_tax(
+                                                data,
+                                                self.config.allow_masked_sandbox,
+                                            );
+                                        }
+                                        CodefOutcome::TwoWay(next) => {
+                                            two_way = next;
+                                            attempt += 1;
+                                        }
+                                        CodefOutcome::RetryableNotSigned => {
+                                            scrub_json_value(&mut active_body0);
+                                            return Err(ProviderError::TimedOut);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1387,6 +1486,7 @@ impl CodefProvider {
         );
         let income_parsed = if let Some(mut two_way) = two_way_opt {
             let mut attempt = 0usize;
+            let mut reopen_count = 0usize;
             loop {
                 self.wait_two_way_slot(handle, 1, attempt).await;
                 let base = build_proof_income_body(
@@ -1396,17 +1496,52 @@ impl CodefProvider {
                     years,
                     sandbox_enc,
                 );
-                let cont = build_two_way_continue_body(base, &two_way, true);
-                match self
+                let mut cont = build_two_way_continue_body(base, &two_way, true);
+                let step_res = self
                     .post_product(PROOF_INCOME_PATH, &cont, "proof_income")
-                    .await?
-                {
+                    .await;
+                scrub_json_value(&mut cont);
+                match step_res? {
                     CodefOutcome::Ok(data) => {
                         break parse_proof_income(data, years, self.config.allow_masked_sandbox)?;
                     }
                     CodefOutcome::TwoWay(next) => {
                         two_way = next;
                         attempt += 1;
+                    }
+                    CodefOutcome::RetryableNotSigned => {
+                        if reopen_count >= 2 {
+                            return Err(ProviderError::TimedOut);
+                        }
+                        reopen_count += 1;
+                        hometax_batch_id = format!("vc-{}", Self::random_hex_16());
+                        let mut fresh = build_proof_income_body(
+                            identity,
+                            method,
+                            &hometax_batch_id,
+                            years,
+                            sandbox_enc,
+                        );
+                        let fresh_res = self
+                            .post_product(PROOF_INCOME_PATH, &fresh, "proof_income")
+                            .await;
+                        scrub_json_value(&mut fresh);
+                        match fresh_res? {
+                            CodefOutcome::Ok(data) => {
+                                break parse_proof_income(
+                                    data,
+                                    years,
+                                    self.config.allow_masked_sandbox,
+                                )?;
+                            }
+                            CodefOutcome::TwoWay(next) => {
+                                two_way = next;
+                                attempt += 1;
+                            }
+                            CodefOutcome::RetryableNotSigned => {
+                                return Err(ProviderError::TimedOut);
+                            }
+                        }
                     }
                 }
             }
@@ -1538,27 +1673,77 @@ impl CodefProvider {
         body: &Value,
         outcome: CodefOutcome,
     ) -> Result<ParsedYearEndTax, ProviderError> {
-        match outcome {
+        let mut current = match outcome {
+            CodefOutcome::RetryableNotSigned => {
+                self.post_product(INCOME_TAX_CREDIT_PATH, body, "income_tax_credit")
+                    .await?
+            }
+            other => other,
+        };
+        match current {
             CodefOutcome::Ok(data) => parse_year_end_tax(data, self.config.allow_masked_sandbox),
-            CodefOutcome::TwoWay(mut two_way) => {
+            CodefOutcome::RetryableNotSigned => Err(ProviderError::TimedOut),
+            CodefOutcome::TwoWay(ref mut two_way_ref) => {
+                let mut two_way = two_way_ref.clone();
                 let mut attempt = 0usize;
+                let mut reopen_count = 0usize;
+                let mut active_body = body.clone();
                 loop {
                     if attempt == 0 {
                         tokio::time::sleep(self.queued_settle_delay()).await;
                     } else {
                         self.wait_two_way_slot(handle, 2, attempt).await;
                     }
-                    let cont = build_two_way_continue_body(body.clone(), &two_way, true);
-                    match self
+                    let mut cont = build_two_way_continue_body(active_body.clone(), &two_way, true);
+                    let step_res = self
                         .post_product(INCOME_TAX_CREDIT_PATH, &cont, "income_tax_credit")
-                        .await?
-                    {
+                        .await;
+                    scrub_json_value(&mut cont);
+                    match step_res? {
                         CodefOutcome::Ok(data) => {
+                            scrub_json_value(&mut active_body);
                             return parse_year_end_tax(data, self.config.allow_masked_sandbox);
                         }
                         CodefOutcome::TwoWay(next) => {
                             two_way = next;
                             attempt += 1;
+                        }
+                        CodefOutcome::RetryableNotSigned => {
+                            if reopen_count >= 2 {
+                                scrub_json_value(&mut active_body);
+                                return Err(ProviderError::TimedOut);
+                            }
+                            reopen_count += 1;
+                            if let Some(obj) = active_body.as_object_mut() {
+                                obj.insert(
+                                    "id".into(),
+                                    Value::String(format!("vc-yt-{}", Self::random_hex_16())),
+                                );
+                            }
+                            match self
+                                .post_product(
+                                    INCOME_TAX_CREDIT_PATH,
+                                    &active_body,
+                                    "income_tax_credit",
+                                )
+                                .await?
+                            {
+                                CodefOutcome::Ok(data) => {
+                                    scrub_json_value(&mut active_body);
+                                    return parse_year_end_tax(
+                                        data,
+                                        self.config.allow_masked_sandbox,
+                                    );
+                                }
+                                CodefOutcome::TwoWay(next) => {
+                                    two_way = next;
+                                    attempt += 1;
+                                }
+                                CodefOutcome::RetryableNotSigned => {
+                                    scrub_json_value(&mut active_body);
+                                    return Err(ProviderError::TimedOut);
+                                }
+                            }
                         }
                     }
                 }
@@ -1586,16 +1771,51 @@ impl CodefProvider {
     ) -> Result<Value, ProviderError> {
         match self.post_product(path, body, field).await? {
             CodefOutcome::Ok(data) => Ok(data),
+            CodefOutcome::RetryableNotSigned => Err(ProviderError::Unavailable),
             CodefOutcome::TwoWay(mut two_way) => {
                 let mut attempt = 0usize;
+                let mut reopen_count = 0usize;
+                let mut active_body = body.clone();
                 loop {
                     self.wait_two_way_slot(handle, step, attempt).await;
-                    let cont = build_two_way_continue_body(body.clone(), &two_way, true);
-                    match self.post_product(path, &cont, field).await? {
-                        CodefOutcome::Ok(data) => return Ok(data),
+                    let mut cont = build_two_way_continue_body(active_body.clone(), &two_way, true);
+                    let step_res = self.post_product(path, &cont, field).await;
+                    scrub_json_value(&mut cont);
+                    match step_res? {
+                        CodefOutcome::Ok(data) => {
+                            scrub_json_value(&mut active_body);
+                            return Ok(data);
+                        }
                         CodefOutcome::TwoWay(next) => {
                             two_way = next;
                             attempt += 1;
+                        }
+                        CodefOutcome::RetryableNotSigned => {
+                            if reopen_count >= 2 {
+                                scrub_json_value(&mut active_body);
+                                return Err(ProviderError::TimedOut);
+                            }
+                            reopen_count += 1;
+                            if let Some(obj) = active_body.as_object_mut() {
+                                obj.insert(
+                                    "id".into(),
+                                    Value::String(format!("vc-re-{}", Self::random_hex_16())),
+                                );
+                            }
+                            match self.post_product(path, &active_body, field).await? {
+                                CodefOutcome::Ok(data) => {
+                                    scrub_json_value(&mut active_body);
+                                    return Ok(data);
+                                }
+                                CodefOutcome::TwoWay(next) => {
+                                    two_way = next;
+                                    attempt += 1;
+                                }
+                                CodefOutcome::RetryableNotSigned => {
+                                    scrub_json_value(&mut active_body);
+                                    return Err(ProviderError::TimedOut);
+                                }
+                            }
                         }
                     }
                 }

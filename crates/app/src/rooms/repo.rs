@@ -1345,6 +1345,51 @@ impl RoomStore {
         Ok(())
     }
 
+    /// Refunds the most recent unfailed `AUTH_STARTED` slot when an external public institution is
+    /// outside its daily operating hours (`service_hours`), returning the remaining attempt count.
+    pub async fn release_latest_unfailed_auth_started(
+        &self,
+        room_id: RoomId,
+        partner: Partner,
+    ) -> Result<i64, RoomError> {
+        let mut tx = self.pool.begin().await?;
+        let _ = lock_room(&mut tx, room_id).await?;
+        let started: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        let failed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM room_events
+             WHERE room_id = $1 AND event = 'AUTH_FAILED' AND partner = $2",
+        )
+        .bind(room_id.0)
+        .bind(partner.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if started > failed {
+            sqlx::query(
+                "DELETE FROM room_events
+                 WHERE id = (
+                     SELECT id FROM room_events
+                     WHERE room_id = $1 AND event = 'AUTH_STARTED' AND partner = $2
+                     ORDER BY id DESC
+                     LIMIT 1
+                 )",
+            )
+            .bind(room_id.0)
+            .bind(partner.as_str())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(started - 1);
+        }
+        Ok(started)
+    }
+
     pub async fn record_auth_started(
         &self,
         room_id: RoomId,

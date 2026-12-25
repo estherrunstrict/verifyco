@@ -57,6 +57,10 @@ impl fmt::Debug for TwoWayInfo {
 pub enum CodefOutcome {
     Ok(Value),
     TwoWay(TwoWayInfo),
+    /// Premature `is2Way=true, simpleAuth="1"` triggered an institution alert (`CF-12100` /
+    /// `CF-12872`) without returning a continuation `TwoWayInfo`; the caller can re-open a fresh
+    /// 2-way prompt instead of failing the session.
+    RetryableNotSigned,
 }
 
 /// Parsed 소득금액증명 output for one person across requested years.
@@ -403,6 +407,95 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AlertClass {
+    NotSignedYet,
+    ServiceHours,
+    IdentityMismatch,
+    Other,
+}
+
+fn classify_alert_str(msg: &str) -> AlertClass {
+    const HOURS_KEYWORDS: &[&str] = &[
+        "이용시간",
+        "이용 시간",
+        "서비스 시간",
+        "서비스시간",
+        "운영시간",
+        "운영 시간",
+        "발급시간",
+        "발급 시간",
+        "시스템 점검",
+        "점검시간",
+        "점검 시간",
+        "08:00",
+        "오전 8시",
+    ];
+    const NOT_SIGNED_KEYWORDS: &[&str] = &[
+        "완료되지",
+        "인증을 완료",
+        "서명을 완료",
+        "인증완료",
+        "서명완료",
+        "인증이 완료",
+        "서명이 완료",
+        "인증 후",
+        "서명 후",
+        "승인 후",
+        "인증요청",
+        "인증 요청",
+        "진행 중",
+        "진행중",
+    ];
+    const IDENTITY_KEYWORDS: &[&str] = &[
+        "일치하지",
+        "주민등록번호",
+        "성명",
+        "사용자 정보",
+        "인증서 정보",
+        "본인인증 정보",
+        "가입자 정보",
+        "등록되지 않은",
+    ];
+    if HOURS_KEYWORDS.iter().any(|kw| msg.contains(kw)) {
+        AlertClass::ServiceHours
+    } else if NOT_SIGNED_KEYWORDS.iter().any(|kw| msg.contains(kw)) {
+        AlertClass::NotSignedYet
+    } else if IDENTITY_KEYWORDS.iter().any(|kw| msg.contains(kw)) {
+        AlertClass::IdentityMismatch
+    } else {
+        AlertClass::Other
+    }
+}
+
+fn classify_institution_alert(parsed: &Value) -> AlertClass {
+    let candidates = [
+        parsed
+            .get("result")
+            .and_then(|r| r.get("extraMessage"))
+            .and_then(Value::as_str),
+        parsed
+            .get("result")
+            .and_then(|r| r.get("message"))
+            .and_then(Value::as_str),
+        parsed
+            .get("data")
+            .and_then(|d| d.get("resErrorMessage"))
+            .and_then(Value::as_str),
+        parsed
+            .get("data")
+            .and_then(|d| d.get("errMsg"))
+            .and_then(Value::as_str),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        let class = classify_alert_str(candidate);
+        if class != AlertClass::Other {
+            return class;
+        }
+    }
+    AlertClass::Other
+}
+
 /// Parses and classifies a CODEF `{ "result": { "code": ... }, "data": ... }` response, dropping
 /// the raw buffer before returning.
 pub fn parse_envelope(
@@ -410,42 +503,88 @@ pub fn parse_envelope(
     field: &'static str,
 ) -> Result<CodefOutcome, ProviderError> {
     let decoded = decode_codef_body(raw)?;
-    let parsed: Value =
+    let mut parsed: Value =
         serde_json::from_str(&decoded).map_err(|_| ProviderError::Malformed { field })?;
     drop(decoded);
 
-    let code = parsed
+    let Some(code_raw) = parsed
         .get("result")
         .and_then(|r| r.get("code"))
         .and_then(Value::as_str)
-        .ok_or(ProviderError::Malformed { field: "result" })?;
+    else {
+        scrub_json_value(&mut parsed);
+        return Err(ProviderError::Malformed { field: "result" });
+    };
+    let mut code_buf = [0u8; 16];
+    let code_bytes = code_raw.as_bytes();
+    let code_len = code_bytes.len().min(code_buf.len());
+    code_buf[..code_len].copy_from_slice(&code_bytes[..code_len]);
+    let code = std::str::from_utf8(&code_buf[..code_len]).unwrap_or("");
 
     if cfg!(debug_assertions) && code != "CF-00000" && code != "CF-03002" {
         eprintln!("codef-code: {field} -> {code}");
     }
 
-    match code {
+    let outcome = match code {
         "CF-00000" => {
             let data = parsed
-                .get("data")
-                .cloned()
-                .ok_or(ProviderError::Malformed { field })?;
-            Ok(CodefOutcome::Ok(data))
+                .get_mut("data")
+                .map(Value::take)
+                .ok_or(ProviderError::Malformed { field });
+            scrub_json_value(&mut parsed);
+            return data.map(CodefOutcome::Ok);
         }
         "CF-03002" => {
-            let data = parsed
-                .get("data")
-                .ok_or(ProviderError::Malformed { field: "two_way" })?;
-            let info: TwoWayInfo = serde_json::from_value(data.clone())
-                .map_err(|_| ProviderError::Malformed { field: "two_way" })?;
-            Ok(CodefOutcome::TwoWay(info))
+            let Some(data) = parsed.get("data").cloned() else {
+                scrub_json_value(&mut parsed);
+                return Err(ProviderError::Malformed { field: "two_way" });
+            };
+            let info: Result<TwoWayInfo, _> = serde_json::from_value(data);
+            scrub_json_value(&mut parsed);
+            return info
+                .map(CodefOutcome::TwoWay)
+                .map_err(|_| ProviderError::Malformed { field: "two_way" });
         }
         "CF-12801" | "CF-12802" | "CF-12805" => Err(ProviderError::Cancelled),
         "CF-12803" | "CF-03004" => Err(ProviderError::TimedOut),
         "CF-04004" | "CF-12001" | "CF-00003" => Err(ProviderError::NotFound),
         "CF-00001" | "CF-00002" => Err(ProviderError::Malformed { field }),
-        _ => Err(ProviderError::Unavailable),
-    }
+        "CF-12041" => Err(ProviderError::ServiceHours),
+        "CF-12100" | "CF-12872" | "CF-12040" | "CF-03003" => {
+            let class = classify_institution_alert(&parsed);
+            if cfg!(debug_assertions) {
+                let tag = match class {
+                    AlertClass::NotSignedYet => "not_signed_yet",
+                    AlertClass::ServiceHours => "service_hours",
+                    AlertClass::IdentityMismatch => "identity_mismatch",
+                    AlertClass::Other => "other",
+                };
+                eprintln!("codef-alert-class: {field} -> {tag}");
+            }
+            match class {
+                AlertClass::ServiceHours => Err(ProviderError::ServiceHours),
+                AlertClass::IdentityMismatch => Err(ProviderError::NotFound),
+                AlertClass::NotSignedYet => {
+                    let maybe_tw = parsed
+                        .get("data")
+                        .cloned()
+                        .and_then(|d| serde_json::from_value::<TwoWayInfo>(d).ok())
+                        .filter(|tw| !tw.jti.trim().is_empty());
+                    match maybe_tw {
+                        Some(tw) => Ok(CodefOutcome::TwoWay(tw)),
+                        None => Ok(CodefOutcome::RetryableNotSigned),
+                    }
+                }
+                AlertClass::Other => Err(ProviderError::Unavailable),
+            }
+        }
+        _ => match classify_institution_alert(&parsed) {
+            AlertClass::ServiceHours => Err(ProviderError::ServiceHours),
+            _ => Err(ProviderError::Unavailable),
+        },
+    };
+    scrub_json_value(&mut parsed);
+    outcome
 }
 
 fn is_masked_placeholder(s: &str) -> bool {

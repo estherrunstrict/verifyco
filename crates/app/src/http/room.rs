@@ -1658,6 +1658,32 @@ async fn return_page(
     let is_reverify = stage == Stage::Held;
 
     if let Some(raw_err) = query.e.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if raw_err == "service_hours" {
+            let attempts = match rooms
+                .store
+                .release_latest_unfailed_auth_started(seat.room_id, seat.partner)
+                .await
+            {
+                Ok(n) => n,
+                Err(err) => return failure_page(err.into()),
+            };
+            let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
+            return render(
+                ReturnPage {
+                    token: token.to_hex(),
+                    is_error: true,
+                    is_reverify,
+                    error_title: "홈택스 발급 운영시간(08:00 오픈) 전이에요",
+                    error_body: "공공기관 소득 증명 발급은 매일 오전 08:00부터 열려요. 08:00 이후 아래 버튼으로 바로 이어서 진행해 주세요.",
+                    can_retry: attempts < MAX_AUTH_SESSIONS_PER_PARTNER,
+                    remaining_attempts: remaining,
+                    max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
+                },
+                StatusCode::OK,
+            );
+        }
+
+        let is_identity_mismatch = raw_err == "identity_mismatch";
         let reason = AuthFailReason::parse(raw_err).unwrap_or(AuthFailReason::ProviderError);
         let attempts = match rooms
             .store
@@ -1667,23 +1693,30 @@ async fn return_page(
             Ok(n) => n,
             Err(err) => return failure_page(err.into()),
         };
-        let (error_title, error_body) = match reason {
-            AuthFailReason::Cancelled => (
-                "간편인증을 취소했어요",
-                "인증을 마쳐야 리포트에 참여할 수 있어요.",
-            ),
-            AuthFailReason::Timeout => (
-                "인증 시간이 지났어요",
-                "휴대폰 승인 시간이 지나 인증이 취소됐어요.",
-            ),
-            AuthFailReason::SessionExpired => (
-                "인증 세션이 끝났어요",
-                "시간이 지나 간편인증을 처음부터 다시 시작해야 해요.",
-            ),
-            AuthFailReason::ProviderError => (
-                "인증을 마치지 못했어요",
-                "공공기관 응답을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
-            ),
+        let (error_title, error_body) = if is_identity_mismatch {
+            (
+                "입력한 본인 정보를 다시 확인해 주세요",
+                "이름·생년월일·휴대폰 번호·주민등록번호 뒷자리가 인증서 정보와 일치하는지 확인 후 다시 시도해 주세요.",
+            )
+        } else {
+            match reason {
+                AuthFailReason::Cancelled => (
+                    "간편인증을 취소했어요",
+                    "인증을 마쳐야 리포트에 참여할 수 있어요.",
+                ),
+                AuthFailReason::Timeout => (
+                    "인증 시간이 지났어요",
+                    "휴대폰 승인 시간이 지나 인증이 취소됐어요.",
+                ),
+                AuthFailReason::SessionExpired => (
+                    "인증 세션이 끝났어요",
+                    "시간이 지나 간편인증을 처음부터 다시 시작해야 해요.",
+                ),
+                AuthFailReason::ProviderError => (
+                    "인증을 마치지 못했어요",
+                    "공공기관 응답을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
+                ),
+            }
         };
         let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
         return render(

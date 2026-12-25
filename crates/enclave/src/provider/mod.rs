@@ -110,6 +110,8 @@ pub enum ProviderError {
     TimedOut,
     /// The provider knows no such person or request.
     NotFound,
+    /// The target public institution is outside its daily operating or issuance hours.
+    ServiceHours,
     /// The provider or an institution behind it is down.
     Unavailable,
     /// A response lacked or garbled the named field.
@@ -122,6 +124,7 @@ impl ProviderError {
             ProviderError::Cancelled => "cancelled",
             ProviderError::TimedOut => "timed_out",
             ProviderError::NotFound => "not_found",
+            ProviderError::ServiceHours => "service_hours",
             ProviderError::Unavailable => "unavailable",
             ProviderError::Malformed { .. } => "malformed",
         }

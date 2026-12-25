@@ -166,6 +166,8 @@ struct MockCodefState {
     truncate_nhis: AtomicBool,
     fail_local_tax: AtomicBool,
     fail_national_tax_cf12041: AtomicBool,
+    fail_proof_income_cf12100_not_signed: AtomicBool,
+    fail_proof_income_cf12100_hours: AtomicBool,
     percent_encode_responses: AtomicBool,
     // Maps jti -> PhoneState, plus FIFO queue of active jtis for approve/cancel from Harness.
     phones: Mutex<HashMap<String, PhoneState>>,
@@ -322,19 +324,50 @@ async fn spawn_mock_codef(state: Arc<MockCodefState>) -> String {
                                 .unwrap_or(PhoneState::Pending);
                             match phone {
                                 PhoneState::Pending => {
-                                    let prompt = json!({
-                                        "result": { "code": "CF-03002", "message": "waiting" },
-                                        "data": {
-                                            "continue2Way": true,
-                                            "method": "simpleAuth",
-                                            "jobIndex": 0,
-                                            "threadIndex": 0,
-                                            "jti": jti,
-                                            "twoWayTimestamp": 1797400000000i64
-                                        }
-                                    })
-                                    .to_string();
-                                    write_http_response(&mut stream, 200, &enc(&prompt)).await;
+                                    if state
+                                        .fail_proof_income_cf12100_hours
+                                        .load(Ordering::Relaxed)
+                                    {
+                                        let closed = json!({
+                                            "result": {
+                                                "code": "CF-12100",
+                                                "message": "해당 기관 오류 메시지가 있습니다",
+                                                "extraMessage": "소득금액증명 서비스 이용시간(08:00~22:00)이 아닙니다."
+                                            },
+                                            "data": {}
+                                        })
+                                        .to_string();
+                                        write_http_response(&mut stream, 200, &enc(&closed)).await;
+                                    } else if state
+                                        .fail_proof_income_cf12100_not_signed
+                                        .swap(false, Ordering::Relaxed)
+                                    {
+                                        let premature = json!({
+                                            "result": {
+                                                "code": "CF-12100",
+                                                "message": "해당 기관 오류 메시지가 있습니다",
+                                                "extraMessage": "인증을 완료한 후 다시 시도해 주세요."
+                                            },
+                                            "data": {}
+                                        })
+                                        .to_string();
+                                        write_http_response(&mut stream, 200, &enc(&premature))
+                                            .await;
+                                    } else {
+                                        let prompt = json!({
+                                            "result": { "code": "CF-03002", "message": "waiting" },
+                                            "data": {
+                                                "continue2Way": true,
+                                                "method": "simpleAuth",
+                                                "jobIndex": 0,
+                                                "threadIndex": 0,
+                                                "jti": jti,
+                                                "twoWayTimestamp": 1797400000000i64
+                                            }
+                                        })
+                                        .to_string();
+                                        write_http_response(&mut stream, 200, &enc(&prompt)).await;
+                                    }
                                 }
                                 PhoneState::Cancelled => {
                                     write_http_response(&mut stream, 200, &enc(FIX_TWO_WAY_CANCEL))
@@ -671,6 +704,104 @@ async fn codef_one_shot_hometax_degrades_gracefully_when_national_tax_returns_cf
     assert_eq!(scrape.arrears.national_tax, None);
     // 1 initial proof_income + 1 continuation proof_income + 1 national_tax (no extra retry spam) + 3 yeartax = 6 calls
     assert_eq!(provider.call_count(), 6);
+}
+
+#[tokio::test]
+async fn codef_one_shot_hometax_recovers_premature_cf12100_and_classifies_service_hours() {
+    let h = CodefHarness::new(false).await;
+    h.state
+        .fail_proof_income_cf12100_not_signed
+        .store(true, Ordering::Relaxed);
+    let cfg = CodefConfig::new(
+        CodefEnv::Sandbox,
+        CodefCredentials {
+            client_id: "sandbox-cid".into(),
+            client_secret: "sandbox-csec".into(),
+            public_key: test_spki_b64(),
+        },
+        Some(h.base_url.clone()),
+        Some(h.base_url.clone()),
+        false,
+    )
+    .unwrap()
+    .with_one_shot_hometax(true)
+    .with_allow_masked_sandbox(false);
+    let provider = Arc::new(CodefProvider::new(cfg).unwrap());
+
+    let known = Secret::new(h.known());
+    let pending = provider.start(&known, AuthMethod::Kakao).await.unwrap();
+    let handle_str = pending.handle().to_string();
+
+    let p_clone = Arc::clone(&provider);
+    let fetch_task = tokio::spawn(async move { p_clone.fetch(pending, years()).await });
+
+    for _ in 0..60 {
+        if provider
+            .step_progress_for(&handle_str)
+            .is_some_and(|p| p.step == 1 && !p.checking)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    // Premature confirm BEFORE signing triggers `CF-12100` ("인증을 완료한 후 다시 시도해 주세요"),
+    // which must re-open a fresh JTI and stay on Step 1 instead of crashing with `Unavailable`.
+    provider.confirm_for(Some(&handle_str));
+    for _ in 0..80 {
+        if provider
+            .step_progress_for(&handle_str)
+            .is_some_and(|p| p.step == 1 && !p.checking && p.retry_count == 1)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let p_after = provider.step_progress_for(&handle_str).unwrap();
+    assert_eq!(p_after.step, 1);
+    assert!(!p_after.checking);
+    assert_eq!(p_after.retry_count, 1);
+
+    // Approve the freshly re-opened JTI and confirm -> succeeds end-to-end.
+    let fresh_jti = h.state.last_jti.lock().unwrap().clone().unwrap();
+    h.state
+        .phones
+        .lock()
+        .unwrap()
+        .insert(fresh_jti, PhoneState::Approved);
+    provider.confirm_for(Some(&handle_str));
+    let scrape = tokio::time::timeout(Duration::from_secs(5), fetch_task)
+        .await
+        .expect("recovered fetch completes")
+        .unwrap()
+        .unwrap();
+    assert_eq!(scrape.years.len(), 3);
+
+    // Next, simulate pre-08:00 KST Hometax `CF-12100` ("서비스 이용시간(08:00~22:00)이 아닙니다.")
+    // -> classified cleanly as `ProviderError::ServiceHours`.
+    h.state
+        .fail_proof_income_cf12100_hours
+        .store(true, Ordering::Relaxed);
+    let pending2 = provider.start(&known, AuthMethod::Kakao).await.unwrap();
+    let handle2_str = pending2.handle().to_string();
+    let p_clone2 = Arc::clone(&provider);
+    let fetch_task2 = tokio::spawn(async move { p_clone2.fetch(pending2, years()).await });
+    for _ in 0..60 {
+        if provider
+            .step_progress_for(&handle2_str)
+            .is_some_and(|p| p.step == 1 && !p.checking)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    provider.confirm_for(Some(&handle2_str));
+    let err = tokio::time::timeout(Duration::from_secs(5), fetch_task2)
+        .await
+        .expect("service hours error returns promptly")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(err, ProviderError::ServiceHours);
+    assert_eq!(err.code(), "service_hours");
 }
 
 #[tokio::test]

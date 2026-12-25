@@ -1026,6 +1026,8 @@ fn session_error_reason(err: SessionError) -> &'static str {
     match err {
         SessionError::Provider(ProviderError::Cancelled) => "cancelled",
         SessionError::Provider(ProviderError::TimedOut) => "timeout",
+        SessionError::Provider(ProviderError::ServiceHours) => "service_hours",
+        SessionError::Provider(ProviderError::NotFound) => "identity_mismatch",
         SessionError::Expired | SessionError::RoomExpired | SessionError::NotFound => {
             "session_expired"
         }
@@ -1149,7 +1151,9 @@ fn session_error_reply(err: SessionError, return_url: Option<String>) -> Respons
         SessionError::Provider(ProviderError::Cancelled) => StatusCode::CONFLICT,
         SessionError::Provider(ProviderError::TimedOut) => StatusCode::REQUEST_TIMEOUT,
         SessionError::Provider(ProviderError::NotFound) => StatusCode::NOT_FOUND,
-        SessionError::Provider(ProviderError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
+        SessionError::Provider(ProviderError::ServiceHours | ProviderError::Unavailable) => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
         SessionError::Provider(ProviderError::Malformed { .. }) => StatusCode::BAD_GATEWAY,
         SessionError::Convert(_) | SessionError::Coarse(_) | SessionError::MissingSegment => {
             StatusCode::UNPROCESSABLE_ENTITY

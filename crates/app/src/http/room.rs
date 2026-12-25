@@ -146,6 +146,10 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/fairprove-hero.jpg", get(fairprove_hero))
         .route("/static/fairprove-pack.jpg", get(fairprove_pack))
         .route("/static/fairprove-couple.jpg", get(fairprove_couple))
+        .route("/static/icon-wipe.jpg", get(icon_wipe))
+        .route("/static/icon-lock.jpg", get(icon_lock))
+        .route("/static/icon-pair.jpg", get(icon_pair))
+        .route("/static/icon-shield.jpg", get(icon_shield))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
             "/api/rooms",
@@ -2309,6 +2313,38 @@ async fn fairprove_pack() -> Response {
 async fn fairprove_couple() -> Response {
     asset(
         include_bytes!("../../static/fairprove-couple.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
+    )
+}
+
+async fn icon_wipe() -> Response {
+    asset(
+        include_bytes!("../../static/icon-wipe.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
+    )
+}
+
+async fn icon_lock() -> Response {
+    asset(
+        include_bytes!("../../static/icon-lock.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
+    )
+}
+
+async fn icon_pair() -> Response {
+    asset(
+        include_bytes!("../../static/icon-pair.jpg"),
+        "image/jpeg",
+        "public, max-age=604800",
+    )
+}
+
+async fn icon_shield() -> Response {
+    asset(
+        include_bytes!("../../static/icon-shield.jpg"),
         "image/jpeg",
         "public, max-age=604800",
     )

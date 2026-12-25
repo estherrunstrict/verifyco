@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block meta_robots %}<meta name="description" content="결혼을 준비하는 두 사람이 서로의 연봉과 잔고는 비공개로 두고, 국세청·건보·위택스 공적자료 실측으로 신혼 합산 저축 여력과 클린 패스만 품격 있게 확인하는 FairProve.">{% endblock %}
-{% block title %}FairProve · 결혼을 약속한 두 사람, 숫자는 비공개로 확신은 공적자료로{% endblock %}
-{% block og_title %}FairProve · 결혼 전 가장 조심스러운 재무 대화, 공적자료로 품격 있게{% endblock %}
-{% block og_description %}서로의 연봉과 통장 잔고는 비공개로 두고, 국세청·위택스 공적자료 실측으로 두 사람의 합산 저축 여력과 클린 패스만 동시에 열어요.{% endblock %}
+{% block meta_robots %}<meta name="description" content="서로의 연봉과 잔고는 비공개로, 공적자료로 합산 저축 여력과 클린 패스만 함께 확인하는 FairProve.">{% endblock %}
+{% block title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
+{% block og_title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
+{% block og_description %}연봉·잔고 없이 공적자료로 두 사람의 합산 저축 여력과 클린 패스만 함께 열어요.{% endblock %}
 {% block stylesheet %}<link rel="stylesheet" href="/static/home.css">{% endblock %}
 {% block body %}class="wp-canvas" data-page="home"{% endblock %}
 {% block shell %}
 <div class="wp-frame">
-  <div class="wp-announce" role="region" aria-label="결혼 준비 재무 리포트 안내">
-    <span class="wp-announce-tag">WEDDING READY</span>
-    <span>결혼 전 재무 대화 · 국세청 3개년 공적자료 실측 · 원본 즉시 소거 · 7일 미완료 100% 자동 환불</span>
+  <div class="wp-announce" role="region" aria-label="안내">
+    <span class="wp-announce-tag">WEDDING</span>
+    <span>3개년 공적 실측 · 원본 즉시 소거 · 7일 자동 환불</span>
   </div>
 
   <header class="wp-header">
     <nav class="wp-nav-left" aria-label="주요 섹션">
-      <a href="#pricing">리포트 구성</a>
-      <a href="#trust">신뢰 · 보안</a>
-      <a href="#inside">공적자료 항목</a>
-      <a href="#milestones">진행 순서</a>
+      <a href="#preview">미리보기</a>
+      <a href="#trust">원칙</a>
+      <a href="#inside">항목</a>
+      <a href="#milestones">순서</a>
     </nav>
     <a class="wp-wordmark" href="/home" aria-label="FairProve 홈">fairprove</a>
     <div class="wp-nav-right">
@@ -27,254 +27,311 @@
   </header>
 
   <main class="wp-main">
-    <section class="wp-hero" aria-label="FairProve 웨딩 재무 리포트 소개">
-      <img class="wp-hero-media" src="/static/fairprove-hero.jpg" alt="따뜻한 조명 아래 마주 앉아 결혼과 미래 계획을 함께 확인하는 예비 부부" width="1400" height="1045">
+    <section class="wp-hero" aria-label="FairProve 소개">
+      <img class="wp-hero-media" src="/static/fairprove-hero.jpg" alt="마주 앉아 대화하는 예비 부부" width="1400" height="1045">
       <div class="wp-hero-scrim" aria-hidden="true"></div>
       <div class="wp-hero-grid">
         <div class="wp-hero-left">
-          <span class="wp-hero-kicker">FOR COUPLES PREPARING A LIFE TOGETHER</span>
+          <span class="wp-hero-kicker">FOR COUPLES</span>
           <h1 class="wp-hero-h1">
-            <span>결혼을 약속한 두 사람,</span>
             <span>숫자는 비공개로.</span>
             <span>확신은 공적자료로.</span>
           </h1>
         </div>
         <div class="wp-hero-aside">
-          <p class="wp-hero-copy">신혼집 예산부터 결혼 후 매달 함께 모을 저축 여력까지. 급여명세서나 통장 잔고를 직접 보여줄 필요 없이, 국세청·건보·위택스 공적자료 실측만으로 두 사람의 합산 구간과 클린 패스만 품격 있게 확인하세요.</p>
+          <p class="wp-hero-copy">연봉과 잔고는 보여줄 필요 없어요.<br>함께 모을 힘과 클린 패스만 열어요.</p>
           <div class="wp-hero-actions">
-            <a class="wp-btn wp-btn-orange" href="/?mode=verified">간편인증 리포트 시작</a>
-            <a class="wp-btn wp-btn-glass" href="/?mode=free">무료 계산 먼저 해보기</a>
+            <a class="wp-btn wp-btn-orange" href="/?mode=verified">간편인증 시작</a>
+            <a class="wp-btn wp-btn-glass" href="/?mode=free">무료 계산</a>
           </div>
-          <div class="wp-cred-pills" aria-label="공적자료 및 보안 기준">
-            <span>국세청 홈택스 3개년</span>
-            <span>위택스 재산세 기준</span>
-            <span>Zeroize 무저장 보안</span>
+          <div class="wp-cred-pills" aria-label="핵심 기준">
+            <span>
+              <svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+              홈택스 3개년
+            </span>
+            <span>
+              <svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5a7 7 0 0 1 7 7"/><path d="M12 19a7 7 0 0 1-7-7"/></svg>
+              원본 즉시 소거
+            </span>
+            <span>
+              <svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+              신용조회 없음
+            </span>
           </div>
         </div>
       </div>
       <div class="wp-hero-giant" aria-hidden="true">fairprove</div>
     </section>
 
-    <div class="wp-marquee" aria-label="공적자료 신뢰 및 보안 원칙">
+    <div class="wp-marquee" aria-hidden="true">
       <div class="wp-marquee-track">
-        <span>예비 부부 신혼 재무 설계</span>
-        <strong>국세청·위택스 공식 공적자료 실측</strong>
-        <span>원본 연봉·잔고 즉시 메모리 소거</span>
-        <strong>1인 금액 · 연도별 수치 역산 불가</strong>
-        <span>국세·지방세·건보 클린 패스</span>
-        <strong>민간 신용정보 조회 없음</strong>
-        <span>두 사람 대칭 인증 완료 시 동시 공개</span>
-        <strong>국가데이터처 가계금융복지조사 기준</strong>
-        <span aria-hidden="true">예비 부부 신혼 재무 설계</span>
-        <strong aria-hidden="true">국세청·위택스 공식 공적자료 실측</strong>
-        <span aria-hidden="true">원본 연봉·잔고 즉시 메모리 소거</span>
-        <strong aria-hidden="true">1인 금액 · 연도별 수치 역산 불가</strong>
-        <span aria-hidden="true">국세·지방세·건보 클린 패스</span>
-        <strong aria-hidden="true">민간 신용정보 조회 없음</strong>
+        <span>3개년 공적 실측</span>
+        <strong>1인 금액 비공개</strong>
+        <span>원본 즉시 소거</span>
+        <strong>역산 불가 구간</strong>
+        <span>클린 패스</span>
+        <strong>대칭 동시 공개</strong>
+        <span>7일 자동 환불</span>
+        <strong>신용조회 없음</strong>
+        <span>3개년 공적 실측</span>
+        <strong>1인 금액 비공개</strong>
+        <span>원본 즉시 소거</span>
+        <strong>역산 불가 구간</strong>
+        <span>클린 패스</span>
+        <strong>대칭 동시 공개</strong>
+        <span>7일 자동 환불</span>
+        <strong>신용조회 없음</strong>
       </div>
     </div>
 
-    <section class="wp-split" id="pricing" aria-label="예비 부부 간편인증 실측 리포트">
+    <section class="fp-sim" id="preview" aria-label="합산 리포트 미리보기">
+      <div class="fp-sim-head">
+        <div>
+          <p class="wp-eyebrow">INTERACTIVE PREVIEW</p>
+          <h2 class="fp-section-title">움직여 보세요.<br>이렇게 가려져요.</h2>
+        </div>
+        <div class="fp-seg" role="tablist" aria-label="리포트 시점 선택">
+          <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-home-view="couple">둘이 보는 화면</button>
+          <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-home-view="mine">나만 보는 화면</button>
+        </div>
+      </div>
+
+      <div class="fp-sim-grid">
+        <div class="fp-sim-controls">
+          <div class="fp-control-group">
+            <div class="fp-control-top">
+              <label for="sim-me">내 월 실수령</label>
+              <strong class="tnum" data-sim-out="me">420만 원</strong>
+            </div>
+            <input id="sim-me" class="fp-range" type="range" min="200" max="1000" step="20" value="420" data-sim-input="me">
+          </div>
+
+          <div class="fp-control-group">
+            <div class="fp-control-top">
+              <label for="sim-partner">상대 월 실수령</label>
+              <strong class="tnum" data-sim-out="partner">380만 원</strong>
+            </div>
+            <input id="sim-partner" class="fp-range" type="range" min="200" max="1000" step="20" value="380" data-sim-input="partner">
+          </div>
+
+          <div class="fp-control-group">
+            <div class="fp-control-top">
+              <label for="sim-rate">예상 저축률</label>
+              <strong class="tnum" data-sim-out="rate">40%</strong>
+            </div>
+            <input id="sim-rate" class="fp-range" type="range" min="10" max="70" step="5" value="40" data-sim-input="rate">
+          </div>
+
+          <div class="fp-mode-row" role="group" aria-label="상품 비교">
+            <button type="button" class="fp-chip-btn is-active" data-home-mode="verified">간편인증 · {{ verified_price_display }}</button>
+            <button type="button" class="fp-chip-btn" data-home-mode="free">무료 계산 · 0원</button>
+          </div>
+
+          <p class="fp-sim-note" data-sim-note>내 숫자를 빼도 상대 금액은 알 수 없어요.</p>
+          <a class="wp-btn wp-btn-orange wp-btn-full" href="/?mode=verified" data-sim-cta>간편인증 시작 · {{ verified_price_display }}</a>
+        </div>
+
+        <div class="fp-preview-stage">
+          <div class="fp-preview-card" data-view-panel="couple">
+            <div class="fp-preview-top">
+              <span class="fp-badge-soft" data-sim-badge>3개년 실측 예시</span>
+              <span class="fp-badge-green">동시 공개</span>
+            </div>
+            <div class="fp-preview-hero">
+              <span class="fp-preview-kicker">둘이 함께 모을 힘</span>
+              <strong class="fp-preview-val tnum" data-sim-band>월 250만~400만 원</strong>
+              <span class="fp-preview-meta" data-sim-meta>저축률 35~45% 구간 · 안정 상승</span>
+            </div>
+            <div class="fp-preview-rows">
+              <div class="fp-preview-row">
+                <span>내 월 실수령</span>
+                <strong class="is-locked" data-sim-lock-me>비공개 · 소거됨</strong>
+              </div>
+              <div class="fp-preview-row">
+                <span>상대 월 실수령</span>
+                <strong class="is-locked" data-sim-lock-partner>비공개 · 소거됨</strong>
+              </div>
+              <div class="fp-preview-row">
+                <span>클린 패스</span>
+                <strong class="is-ok" data-sim-clean>두 분 모두 이상 없음</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="fp-preview-card is-mine" data-view-panel="mine" hidden>
+            <div class="fp-preview-top">
+              <span class="fp-badge-soft">내 화면 전용</span>
+              <span class="fp-badge-orange">봉인 전 확인</span>
+            </div>
+            <div class="fp-preview-hero">
+              <span class="fp-preview-kicker">내 월 실수령 (3년 평균)</span>
+              <strong class="fp-preview-val tnum" data-sim-mine-val>420만 원</strong>
+              <span class="fp-preview-meta">나만 보고 구간 토큰으로 봉인해요</span>
+            </div>
+            <div class="fp-preview-rows">
+              <div class="fp-preview-row">
+                <span>국세 · 지방세 · 건보</span>
+                <strong class="is-ok">이상 없음</strong>
+              </div>
+              <div class="fp-preview-row">
+                <span>상대방에게 노출</span>
+                <strong class="is-locked">없음 · 구간만 반영</strong>
+              </div>
+              <div class="fp-preview-row">
+                <span>원본 파일 · 주소</span>
+                <strong class="is-locked">즉시 삭제</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wp-split" id="pricing" aria-label="리포트 선택">
       <div class="wp-split-visual wp-split-visual-terracotta">
-        <img class="wp-split-img" src="/static/fairprove-pack.jpg" alt="결혼 반지와 반투명 보안 유리 봉인 오브제가 놓인 에디토리얼 스틸라이프" width="1200" height="895">
+        <img class="wp-split-img" src="/static/fairprove-pack.jpg" alt="결혼 반지와 봉인 유리 오브제" width="1200" height="895">
         <div class="wp-split-overlay">
-          <span class="wp-overlay-kicker">OFFICIAL PUBLIC RECORDS · ENCLAVE SEALED</span>
-          <span class="wp-overlay-title">Wedding-Ready<br>Verified Report</span>
+          <span class="wp-overlay-kicker">OFFICIAL PUBLIC RECORDS</span>
+          <span class="wp-overlay-title">Wedding-Ready<br>Report</span>
         </div>
-        <div class="wp-starburst" aria-label="핵심 보증">
-          <span>결혼 준비 필수</span>
-          <strong>3개년 공적실측<br>+ 클린 패스<br>+ 신혼 주거구간</strong>
-        </div>
-      </div>
-
-      <article class="wp-split-panel">
-        <div class="wp-panel-top">
-          <span class="wp-eyebrow">INSTITUTIONAL GRADE · 3-YEAR FACT</span>
-          <span class="wp-tag-dark">예비 부부 추천 · 2인 합산</span>
-        </div>
-        <h2 class="wp-panel-title">간편인증 실측 리포트 <span class="wp-panel-sub">({{ verified_price_display }} / 2인 방)</span></h2>
-        <p class="wp-panel-body">결혼 전 꼭 맞춰봐야 할 신혼 살림 현금흐름과 공공 기록 신뢰도를 서류 교환 없이 확인해요. 카카오·토스·PASS 간편인증으로 최근 3년 홈택스 소득금액증명과 연말정산 실측 지출, 납부 상태를 독립 보안 영역에서 정밀하게 합산합니다.</p>
-        <p class="wp-panel-body">초대장만 먼저 보내지 않아요. <strong>개설자가 먼저 본인 간편인증과 나만 보는 3개년 리포트 봉인</strong>을 마쳐야 초대 링크가 열리고, 파트너도 동일한 인증을 마쳐야만 두 사람의 합산 리포트가 동시에 공개됩니다.</p>
-        <ul class="wp-spec-list" aria-label="공적자료 신뢰 명세">
-          <li><span>공적자료 출처</span><strong>국세청 홈택스 · 국민건강보험 · 위택스</strong></li>
-          <li><span>신혼 현금흐름</span><strong>최근 3개년 세후 실수령 · 실측 지출 합산</strong></li>
-          <li><span>상호 신뢰 보증</span><strong>국세 · 지방세 · 건강보험료 클린 패스</strong></li>
-          <li><span>보안 · 환불 보증</span><strong>원본 Zeroize 즉시 파기 · 7일 미완료 자동 환불</strong></li>
-        </ul>
-        <div class="wp-panel-cta">
-          <a class="wp-btn wp-btn-orange wp-btn-full" href="/?mode=verified">간편인증 리포트 시작하기 · {{ verified_price_display }}</a>
-        </div>
-      </article>
-    </section>
-
-    <section class="wp-split" aria-label="신혼 설계 미리보기 및 무료 계산 리포트">
-      <div class="wp-split-visual wp-split-visual-couple">
-        <img class="wp-split-img wp-split-img-couple" src="/static/fairprove-couple.jpg" alt="함께 신혼집 도면과 미래 계획을 살펴보는 커플" width="1200" height="895">
-        <div class="wp-couple-scrim" aria-hidden="true"></div>
-        <div class="wp-mock-card" aria-label="예비 부부 합산 리포트 예시">
-          <div class="wp-mock-head">
-            <span class="wp-mock-pill">OFFICIAL COUPLE REPORT · 예시</span>
-            <span class="wp-mock-ok">두 분 대칭 인증 완료</span>
-          </div>
-          <div class="wp-mock-hero">
-            <span class="wp-mock-kicker">결혼 후 합산 월 저축 여력 (최근 3년 실측)</span>
-            <strong class="wp-mock-val">월 400만~600만 원</strong>
-            <span class="wp-mock-meta">합산 실수령액 대비 저축률 30~40% · 3개년 흐름 안정 상승</span>
-          </div>
-          <div class="wp-mock-rows">
-            <div class="wp-mock-row"><span>클린 패스 (국세·지방세·건보)</span><strong class="is-ok">두 분 모두 이상 없음</strong></div>
-            <div class="wp-mock-row"><span>보유 주택 (위택스 재산세)</span><strong>주소 소거 · 공시가 구간</strong></div>
-            <div class="wp-mock-row"><span>개인별 연봉 · 잔고 · 연도별 금액</span><strong class="is-muted">비공개 · 즉시 파기</strong></div>
-          </div>
+        <div class="wp-starburst" aria-hidden="true">
+          <span>2인 방 1회 결제</span>
+          <strong>7일 미완료<br>100% 자동 환불</strong>
         </div>
       </div>
 
       <article class="wp-split-panel">
-        <div class="wp-panel-top">
-          <span class="wp-eyebrow">PUBLISHED KOSIS · FIRST CONVERSATION</span>
-          <span class="wp-tag-dark">무료 예상치</span>
+        <div class="fp-plan-card is-primary">
+          <div class="fp-plan-top">
+            <span class="fp-badge-orange">추천 · 2인 합산</span>
+            <strong class="tnum">{{ verified_price_display }}</strong>
+          </div>
+          <h2>간편인증 리포트</h2>
+          <p>홈택스 3개년 · 연말정산 · 건보 · 위택스 실측과 클린 패스.</p>
+          <a class="wp-btn wp-btn-orange wp-btn-full" href="/?mode=verified">간편인증 시작</a>
         </div>
-        <h2 class="wp-panel-title">무료 계산 리포트 <span class="wp-panel-sub">(0원)</span></h2>
-        <p class="wp-panel-body">본격적인 결혼 준비 대화를 가볍게 시작해 보고 싶다면, 각자 숫자를 비공개로 입력해 두 사람이 합쳤을 때의 출발선을 먼저 그려보세요.</p>
-        <p class="wp-panel-body">국가데이터처·금융감독원·한국은행 「가계금융복지조사」 공표통계 분포와 비교해, 같은 연령대 가구 중 우리 두 사람의 합산 순자산 구간과 매달 함께 모을 수 있는 속도를 깔끔하게 보여 드려요.</p>
-        <ul class="wp-spec-list">
-          <li><span>비교 기준</span><strong>국가데이터처 가계금융복지조사 공표통계</strong></li>
-          <li><span>신혼 출발선 확인</span><strong>합산 순자산 4단계 등급 · 월 저축 예상치</strong></li>
-          <li><span>프라이버시</span><strong>상대에게 내 입력 금액 비공개 · 가입 불필요</strong></li>
-        </ul>
-        <div class="wp-panel-cta">
-          <a class="wp-btn wp-btn-dark wp-btn-full" href="/?mode=free">무료 계산으로 가볍게 맞춰보기 · 0원</a>
+
+        <div class="fp-plan-card">
+          <div class="fp-plan-top">
+            <span class="fp-badge-soft">가벼운 첫 대화</span>
+            <strong class="tnum">0원</strong>
+          </div>
+          <h2>무료 계산</h2>
+          <p>가계금융복지조사 공표통계로 순자산 구간을 먼저 봐요.</p>
+          <a class="wp-btn wp-btn-dark wp-btn-full" href="/?mode=free">무료 계산 시작</a>
         </div>
       </article>
     </section>
 
-    <section class="wp-manifesto" id="trust" aria-label="신뢰와 프라이버시 원칙">
-      <p class="wp-manifesto-kicker">DIGNIFIED MARRIAGE PREPARATION · ZERO RAW STORAGE</p>
-      <h2 class="wp-manifesto-h2">사랑하는 사이일수록,<br>돈 이야기는 더 섬세하고 정확해야 하니까.</h2>
-      <p class="wp-manifesto-lead">서로의 통장을 열어 보이며 시험받는 기분을 만들지 마세요. FairProve는 국가 공적자료의 객관적 신뢰도는 그대로 담고, 개인의 민감한 숫자는 완벽하게 보호합니다.</p>
+    <section class="wp-manifesto" id="trust" aria-label="신뢰와 보안 원칙">
+      <p class="wp-manifesto-kicker">ZERO RAW STORAGE</p>
+      <h2 class="wp-manifesto-h2">가까울수록,<br>돈 이야기는 가볍고 정확하게.</h2>
       <div class="wp-manifesto-grid">
         <article class="wp-manifesto-card">
-          <span class="wp-manifesto-num">01 · ZERO RAW PERSISTENCE</span>
-          <h3>원본 자료는 계산 직후 즉시 소거</h3>
-          <p>홈택스·위택스 응답과 주소는 독립 보안 메모리에서 구간으로 변환된 직후 Zeroize로 완전 삭제됩니다. 디스크나 DB에 남지 않아요.</p>
+          <img class="fp-3d-icon" src="/static/icon-wipe.jpg" alt="" width="76" height="76">
+          <h3>즉시 소거</h3>
+          <p>계산 직후 메모리에서 완전히 지워요.</p>
         </article>
         <article class="wp-manifesto-card">
-          <span class="wp-manifesto-num">02 · NO PARTNER INVERSION</span>
-          <h3>내 숫자를 빼도 상대 연봉 역산 불가</h3>
-          <p>1인 백분위, 개인별 금액, 연도별 개별 수치는 합산 리포트에 절대 포함되지 않아요. 결혼 계획에 꼭 필요한 넓은 합산 구간만 공유합니다.</p>
+          <img class="fp-3d-icon" src="/static/icon-lock.jpg" alt="" width="76" height="76">
+          <h3>역산 불가</h3>
+          <p>1인 금액과 연도별 수치는 빼고 열어요.</p>
         </article>
         <article class="wp-manifesto-card">
-          <span class="wp-manifesto-num">03 · SYMMETRIC RESPECT</span>
-          <h3>두 사람이 같은 단계로 마쳐야 동시 공개</h3>
-          <p>한쪽만 상대를 확인하는 비대칭 조회는 불가능해요. 두 사람이 똑같은 공적자료 단계를 마쳤을 때만 약속처럼 동시에 열립니다.</p>
+          <img class="fp-3d-icon" src="/static/icon-pair.jpg" alt="" width="76" height="76">
+          <h3>동시 공개</h3>
+          <p>둘 다 같은 단계를 마쳐야 열려요.</p>
         </article>
       </div>
     </section>
 
-    <section class="wp-inside" id="inside" aria-label="결혼 전 확인하는 4가지 공적자료">
+    <section class="wp-inside" id="inside" aria-label="확인하는 공적자료 항목">
       <div class="wp-inside-head">
         <div>
-          <h2 class="wp-inside-title">결혼 전, 무엇을 맞추나요?</h2>
-          <p class="wp-inside-kicker">OFFICIAL PUBLIC RECORDS ONLY · NOTHING TO HIDE.</p>
+          <p class="wp-eyebrow">PUBLIC RECORDS ONLY</p>
+          <h2 class="wp-inside-title">딱 4가지만 봐요.</h2>
         </div>
-        <p class="wp-inside-desc">국세청 홈택스·건보·위택스 공적자료만 투명하게 확인하며, 신용점수·카드론·현금서비스·대출 연체 같은 민간 신용정보는 조회하지 않아요.</p>
+        <p class="wp-inside-desc">신용점수·카드론·현금서비스·연체는<br>조회하지 않아요.</p>
       </div>
 
-      <div class="wp-inside-grid">
-        <article class="wp-inside-card">
-          <div class="wp-inside-art is-art-1">
-            <span class="wp-art-code">01 · HOMETAX 3-YEAR</span>
-            <strong class="wp-art-big">3개년 실수령</strong>
-            <span class="wp-art-sub">결혼 후 안정적인 소득 기반</span>
-          </div>
-          <details class="wp-inside-more">
-            <summary><span>최근 3년 소득금액증명</span><span class="wp-plus" aria-hidden="true">+</span></summary>
-            <p>한 해의 이직이나 상여금으로 왜곡되지 않도록 최근 3개 귀속연도의 세전 소득과 결정세액을 실측해 두 사람의 평균 현금 유입을 봅니다.</p>
-          </details>
-        </article>
+      <div class="fp-record-tabs" role="tablist" aria-label="공적자료 4가지">
+        <button type="button" class="fp-record-tab is-active" role="tab" aria-selected="true" data-record-tab="0">
+          <span class="fp-rec-num">01</span>
+          <strong>3개년 실수령</strong>
+          <small>국세청 홈택스</small>
+        </button>
+        <button type="button" class="fp-record-tab" role="tab" aria-selected="false" data-record-tab="1">
+          <span class="fp-rec-num">02</span>
+          <strong>저축 여력</strong>
+          <small>연말정산 지출</small>
+        </button>
+        <button type="button" class="fp-record-tab" role="tab" aria-selected="false" data-record-tab="2">
+          <span class="fp-rec-num">03</span>
+          <strong>클린 패스</strong>
+          <small>국세·지방세·건보</small>
+        </button>
+        <button type="button" class="fp-record-tab" role="tab" aria-selected="false" data-record-tab="3">
+          <span class="fp-rec-num">04</span>
+          <strong>주거 구간</strong>
+          <small>위택스 · 선택</small>
+        </button>
+      </div>
 
-        <article class="wp-inside-card">
-          <div class="wp-inside-art is-art-2">
-            <span class="wp-art-code">02 · YEAR-END TAX</span>
-            <strong class="wp-art-big">신혼 저축 여력</strong>
-            <span class="wp-art-sub">연말정산 실측 소비 · 보험료</span>
+      <div class="fp-record-detail" data-record-panel aria-live="polite">
+        <img class="fp-detail-icon" src="/static/icon-shield.jpg" alt="" width="64" height="64" data-record-icon>
+        <div class="fp-detail-pair">
+          <div>
+            <span>보는 것</span>
+            <strong data-record-see>최근 3개년 세후 소득 평균</strong>
           </div>
-          <details class="wp-inside-more">
-            <summary><span>연말정산 카드 · 현금 지출</span><span class="wp-plus" aria-hidden="true">+</span></summary>
-            <p>추측성 지출 설문 대신 연말정산 카드·체크·현금영수증 합계와 건강보험 납부액으로 결혼 후 매달 실제로 모을 수 있는 금액 구간을 계산해요.</p>
-          </details>
-        </article>
-
-        <article class="wp-inside-card">
-          <div class="wp-inside-art is-art-3">
-            <span class="wp-art-code">03 · CLEAN PASS</span>
-            <strong class="wp-art-big">상호 안심 기록</strong>
-            <span class="wp-art-sub">국세 · 지방세 · 건보 납부 상태</span>
+          <div>
+            <span>지우는 것</span>
+            <strong class="is-muted" data-record-wipe>연도별 · 개인별 원본 금액</strong>
           </div>
-          <details class="wp-inside-more">
-            <summary><span>공공 기록 클린 패스</span><span class="wp-plus" aria-hidden="true">+</span></summary>
-            <p>살림을 합치기 전 꼭 알아야 할 국세·지방세·건강보험료 납부 상태를 확인해요. 확인이 필요한 내역이 있으면 본인에게만 먼저 비공개로 안내해요.</p>
-          </details>
-        </article>
-
-        <article class="wp-inside-card">
-          <div class="wp-inside-art is-art-4">
-            <span class="wp-art-code">04 · WETAX HOUSING</span>
-            <strong class="wp-art-big">신혼 주거 기반</strong>
-            <span class="wp-art-sub">위택스 재산세 공시가격 구간</span>
-          </div>
-          <details class="wp-inside-more">
-            <summary><span>위택스 보유 주택 구간 (선택)</span><span class="wp-plus" aria-hidden="true">+</span></summary>
-            <p>주소나 등기 서류 입력 없이 위택스 재산세 과세 사실로 자가 보유 여부와 공시가격 구간만 확인하며, 원본 주소는 즉시 소거돼요.</p>
-          </details>
-        </article>
+        </div>
       </div>
     </section>
 
-    <section class="wp-milestones" id="milestones" aria-label="두 사람의 진행 순서">
+    <section class="wp-milestones" id="milestones" aria-label="진행 순서">
       <div class="wp-milestones-top">
         <div>
-          <p class="wp-eyebrow">OUR PROMISE · 4 VERIFIED STEPS</p>
-          <h2 class="wp-milestones-title">내가 먼저 투명하게 인증하고,<br>파트너를 정중하게 초대합니다.</h2>
+          <p class="wp-eyebrow">4 STEPS</p>
+          <h2 class="wp-milestones-title">내가 먼저 마치고,<br>파트너를 초대해요.</h2>
         </div>
-        <p class="wp-milestones-copy">빈 초대장만 보내 상대에게 부담을 주지 않아요. 내가 먼저 간편인증과 개인 리포트 봉인을 마친 뒤에만 파트너 초대 링크가 열립니다.</p>
+        <p class="wp-milestones-copy">빈 초대장은 보내지 않아요.</p>
       </div>
 
-      <div class="wp-step-grid">
-        <article class="wp-step-card">
-          <span class="wp-step-tag">Step <em>01</em></span>
-          <h3>2인 방 개설 · 조회 동의</h3>
-          <p>1회 결제로 두 사람 자리를 열고(7일 미완료 전액 자동 환불), 조회할 공적자료 항목과 무저장 원칙에 동의해요.</p>
-        </article>
-        <article class="wp-step-card">
-          <span class="wp-step-tag">Step <em>02</em></span>
-          <h3>본인 확인 · 휴대폰 승인</h3>
-          <p>독립 보안 화면에서 본인 정보를 입력하고 카카오·토스·PASS 앱으로 도착한 공적자료 서명 요청을 직접 승인해요.</p>
-        </article>
-        <article class="wp-step-card">
-          <span class="wp-step-tag">Step <em>03</em></span>
-          <h3>나만 보는 3개년 리포트 봉인</h3>
-          <p>원본 소거 직후 내 화면에서만 3개년 저축 여력과 클린 체크 결과를 먼저 확인하고, 합산용 구간 토큰으로 봉인해요.</p>
-        </article>
-        <article class="wp-step-card">
-          <span class="wp-step-tag">Step <em>04</em></span>
-          <h3>카톡 초대 · 합산 리포트 열람</h3>
-          <p>파트너에게 카카오톡 초대 카드를 보내고, 파트너도 같은 인증을 마치면 두 사람의 합산 리포트가 동시에 열려요.</p>
-        </article>
+      <div class="fp-stepper" role="tablist" aria-label="진행 단계">
+        <button type="button" class="fp-step-btn is-active" role="tab" aria-selected="true" data-step-tab="0">
+          <em>01</em>
+          <strong>방 열기 · 동의</strong>
+        </button>
+        <button type="button" class="fp-step-btn" role="tab" aria-selected="false" data-step-tab="1">
+          <em>02</em>
+          <strong>휴대폰 승인</strong>
+        </button>
+        <button type="button" class="fp-step-btn" role="tab" aria-selected="false" data-step-tab="2">
+          <em>03</em>
+          <strong>내 결과 봉인</strong>
+        </button>
+        <button type="button" class="fp-step-btn" role="tab" aria-selected="false" data-step-tab="3">
+          <em>04</em>
+          <strong>카톡 초대 · 공개</strong>
+        </button>
       </div>
 
-      <div class="wp-ruler" aria-hidden="true">
-        <span class="wp-ruler-label">STEP 01 · 나의 인증과 봉인</span>
-        <span class="wp-ruler-mark">
-          <img src="/static/fairprove-logo.jpg" alt="" width="24" height="24">
-        </span>
-        <span class="wp-ruler-ticks"></span>
-        <span class="wp-ruler-label">STEP 04 · 우리 둘의 미래 리포트</span>
+      <div class="fp-step-bar" aria-hidden="true">
+        <div class="fp-step-bar-fill" data-step-fill data-step="0"></div>
+      </div>
+
+      <div class="fp-step-caption" aria-live="polite">
+        <strong data-step-title>01 · 방 열기 · 동의</strong>
+        <p data-step-desc>1회 결제로 두 자리를 열고 조회 항목에 동의해요.</p>
       </div>
     </section>
 
     <aside class="cookie-banner wp-cookie" role="region" aria-label="쿠키 안내" data-cookie-notice hidden>
-      <p class="cookie-text"><code>vc_client</code> 쿠키는 한 브라우저에서 두 자리를 모두 채웠는지 통계로 확인하는 데만 쓰이며 8일간 유지돼요. 다른 추적은 하지 않아요.</p>
+      <p class="cookie-text"><code>vc_client</code> 쿠키는 통계 확인에만 쓰여요. (8일 보관)</p>
       <button type="button" class="cookie-btn" data-action="ack-cookie">확인</button>
     </aside>
   </main>
@@ -282,22 +339,22 @@
   <footer class="wp-footer">
     <div class="wp-footer-top">
       <div class="wp-footer-cta">
-        <p class="wp-footer-kicker">WEDDING-READY CLARITY · ZERO RAW STORAGE</p>
-        <h2 class="wp-footer-h2">함께할 미래의 첫 대화,<br>가장 믿음직하게 시작해 보세요.</h2>
+        <p class="wp-footer-kicker">FAIRPROVE</p>
+        <h2 class="wp-footer-h2">첫 재무 대화,<br>가볍게 시작해요.</h2>
         <div class="wp-hero-actions">
-          <a class="wp-btn wp-btn-white" href="/?mode=verified">간편인증 리포트 시작</a>
-          <a class="wp-btn wp-btn-outline-white" href="/?mode=free">무료 계산 시작</a>
+          <a class="wp-btn wp-btn-white" href="/?mode=verified">간편인증 시작</a>
+          <a class="wp-btn wp-btn-outline-white" href="/?mode=free">무료 계산</a>
         </div>
       </div>
       <nav class="wp-footer-links" aria-label="정책 및 약관">
         <a href="/privacy">개인정보처리방침</a>
         <a href="/terms">이용약관</a>
         <a href="/refund">환불정책</a>
-        <a href="/">서비스 바로가기</a>
+        <a href="/">시작하기</a>
       </nav>
     </div>
     <div class="wp-footer-brand" aria-hidden="true">fairprove</div>
-    <p class="wp-footer-copy">© 2026 FairProve (fairprove.com). 국세청·건보·위택스 공적자료 원본은 계산 직후 메모리에서 즉시 소거되며 저장되지 않습니다.</p>
+    <p class="wp-footer-copy">© 2026 FairProve · 공적자료 원본은 저장하지 않아요.</p>
   </footer>
 </div>
 {% endblock %}

@@ -1627,16 +1627,81 @@
     return parts.join(" ") + " 원";
   }
 
+  function formatShortEokSim(man) {
+    const abs = Math.abs(Math.round(Number(man || 0)));
+    if (abs >= 10000) {
+      const eok = abs / 10000;
+      return (Number.isInteger(eok) ? String(eok) : eok.toFixed(1).replace(/\.0$/, "")) + "억";
+    }
+    return abs.toLocaleString("ko-KR") + "만";
+  }
+
+  const COUPLE_REGIONS_2026 = {
+    mapo: { name: "서울 마포·성동", jeonse: 65000, buy: 135000 },
+    seoul: { name: "서울 평균(24평)", jeonse: 54000, buy: 108000 },
+    metro: { name: "수도권 주요 역세권", jeonse: 40000, buy: 74000 },
+  };
+
   function initReportSimulator() {
     const wrap = one("[data-marriage-sim]");
-    if (!wrap) return;
-    const tierMid = Number(wrap.dataset.tierMid || 20000);
-    const giftInp = one("[data-sim-gift-input]", wrap);
-    const wedInp = one("[data-sim-wed-input]", wrap);
-    const giftVal = one("[data-sim-gift-val]", wrap);
-    const giftNote = one("[data-sim-gift-note]", wrap);
-    const wedVal = one("[data-sim-wed-val]", wrap);
-    const wedNote = one("[data-sim-wed-note]", wrap);
+    const housingBox = one("[data-couple-housing]");
+    if (!wrap && !housingBox) return;
+    const tierMid = Number((wrap && wrap.dataset.tierMid) || (housingBox && housingBox.dataset.tierMid) || 20000);
+    const dsrMid = Number((housingBox && housingBox.dataset.dsrMid) || 40000);
+    let activeRegion = "mapo";
+
+    const giftInp = wrap ? one("[data-sim-gift-input]", wrap) : null;
+    const wedInp = wrap ? one("[data-sim-wed-input]", wrap) : null;
+    const giftVal = wrap ? one("[data-sim-gift-val]", wrap) : null;
+    const giftNote = wrap ? one("[data-sim-gift-note]", wrap) : null;
+    const wedVal = wrap ? one("[data-sim-wed-val]", wrap) : null;
+    const wedNote = wrap ? one("[data-sim-wed-note]", wrap) : null;
+
+    const syncHousing = (giftMan, wedMan) => {
+      if (!housingBox) return;
+      const reg = COUPLE_REGIONS_2026[activeRegion] || COUPLE_REGIONS_2026.mapo;
+      const wedDelta = 5900 - wedMan;
+      const ownCap = Math.max(1500, Math.round((tierMid + giftMan) * 0.85 + wedDelta));
+      const jeonseLoanCap = Math.min(35000, Math.max(15000, dsrMid));
+      const buyLoanCap = Math.max(20000, dsrMid);
+
+      const jPct = Math.min(100, Math.max(6, Math.round((ownCap / reg.jeonse) * 100)));
+      const bPct = Math.min(100, Math.max(4, Math.round((ownCap / reg.buy) * 100)));
+      const jNeed = Math.max(0, reg.jeonse - ownCap);
+      const bNeed = Math.max(0, reg.buy - ownCap);
+
+      const hEl = one("[data-r2-housing-headline]", housingBox);
+      if (hEl) {
+        if (ownCap + buyLoanCap >= reg.buy && ownCap >= Math.round(reg.buy * 0.28)) {
+          hEl.innerHTML = reg.name + "에서<br>24평 매매·전세 모두 사정권이에요";
+        } else if (ownCap + jeonseLoanCap >= reg.jeonse) {
+          hEl.innerHTML = reg.name + "에서<br>전세 24평까지 바로 가능해요";
+        } else {
+          hEl.innerHTML = reg.name + " 진입을 위해<br>전세대출·종잣돈 보강을 병행해요";
+        }
+      }
+      const jmEl = one("[data-r2-jeonse-meta]", housingBox);
+      const jpEl = one("[data-r2-jeonse-pct]", housingBox);
+      const jbEl = one("[data-r2-jeonse-bar]", housingBox);
+      if (jmEl) {
+        jmEl.textContent = jNeed === 0
+          ? "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 대출 없이 자기자본 충당 가능"
+          : "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 전세대출 ~" + formatShortEokSim(jNeed) + " 필요";
+      }
+      if (jpEl) jpEl.textContent = jPct + "% 준비됨";
+      if (jbEl) jbEl.setAttribute("width", String(Math.round((320 * jPct) / 100)));
+
+      const bmEl = one("[data-r2-buy-meta]", housingBox);
+      const bpEl = one("[data-r2-buy-pct]", housingBox);
+      const bbEl = one("[data-r2-buy-bar]", housingBox);
+      if (bmEl) {
+        bmEl.textContent = bNeed <= buyLoanCap
+          ? "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 주기형 주담대 ~" + formatShortEokSim(bNeed) + " 활용 가능"
+          : "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 대출 외 추가 자금 ~" + formatShortEokSim(bNeed - buyLoanCap) + " 필요";
+      }
+      if (bpEl) bpEl.textContent = bPct + "% 준비됨";
+      if (bbEl) bbEl.setAttribute("width", String(Math.round((320 * bPct) / 100)));
+    };
 
     const sync = () => {
       const giftMan = Number((giftInp && giftInp.value) || 0);
@@ -1658,25 +1723,31 @@
           (taxMan === 0 ? "양가 3억 한도 내 비과세 (증여세 0원)" : "3억 초과분 예상 증여세 약 " + taxMan.toLocaleString("ko-KR") + "만 원") +
           " · " + capWarn;
       }
-
-      if (wedVal) {
-        const tag = wedMan <= 3500 ? " (절약형)" : wedMan <= 6500 ? " (평균권)" : " (여유형)";
-        wedVal.textContent = formatSimMan(wedMan) + tag;
-      }
+      if (wedVal) wedVal.textContent = formatSimMan(wedMan) + (wedMan === 5900 ? " (평균)" : "");
       if (wedNote) {
         const diff = 5900 - wedMan;
         if (diff > 0) {
-          const monthlySave = Math.round((diff * 6738) / 100000 / 12 * 10) / 10;
-          wedNote.textContent =
-            "평균(5,900만) 대비 +" + formatSimMan(diff) + "을 신혼집 자기자본으로 전환 (주담대 월 원리금 약 -" + monthlySave + "만 원 절감)";
+          wedNote.textContent = "평균 대비 +" + formatSimMan(diff) + " 절감 → 위 주거 현실 진단의 자기자본에 즉시 반영됨";
         } else if (diff < 0) {
-          wedNote.textContent =
-            "평균 대비 예식·혼수 예산이 +" + formatSimMan(Math.abs(diff)) + " 높아요 · 신혼집 자기자본 침범 여부를 확인하세요";
+          wedNote.textContent = "평균 대비 " + formatSimMan(Math.abs(diff)) + " 추가 지출 → 주거 자기자본 감소분 반영됨";
         } else {
-          wedNote.textContent = "2026 신혼 평균(주택 외 5,912만 원) 기준이에요 · 슬라이더로 주거 전환 효과를 확인해 보세요";
+          wedNote.textContent = "2026 평균(5,912만 원) 대비 절감분은 신혼집 자기자본으로 바로 전환돼요";
         }
       }
+      syncHousing(giftMan, wedMan);
     };
+
+    if (housingBox) {
+      for (const btn of all("[data-r2-region]", housingBox)) {
+        btn.addEventListener("click", () => {
+          activeRegion = btn.dataset.r2Region || "mapo";
+          for (const b of all("[data-r2-region]", housingBox)) {
+            b.classList.toggle("is-on", b === btn);
+          }
+          sync();
+        });
+      }
+    }
 
     if (giftInp) giftInp.addEventListener("input", sync);
     if (wedInp) wedInp.addEventListener("input", sync);

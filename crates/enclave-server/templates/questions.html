@@ -106,6 +106,17 @@
 </div>
 <div class="gift-preview-strip">
   <div class="row-between nowrap-row">
+    <span class="quick-lbl">부모님 노후 준비 · 향후 부양 전망 (리포트 진단 반영)</span>
+    <span class="quick-lbl" data-parent-plan-out>연금·노후 자립</span>
+  </div>
+  <div class="quick-chips" role="group" aria-label="부모님 노후 준비 전망 선택">
+    <button type="button" class="quick-chip is-on" data-parent-plan="self_sufficient">연금·노후 자립</button>
+    <button type="button" class="quick-chip" data-parent-plan="partial_support">일부 생활·의료 보조</button>
+    <button type="button" class="quick-chip" data-parent-plan="full_care">집중 부양·주거 대비</button>
+  </div>
+</div>
+<div class="gift-preview-strip">
+  <div class="row-between nowrap-row">
     <span class="quick-lbl">본인 측 결혼 지원 예정 (선택 · 증여세 비과세 시뮬레이션)</span>
     <span class="quick-lbl tnum" data-gift-tax-out>1.5억까지 비과세</span>
   </div>
@@ -122,30 +133,140 @@
 <div><p class="alert-title" data-questions-error-text></p></div>
 </div>
 <div class="flow-dock">
-<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 결과 보기</button>
+<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 내 결혼 준비 리포트 열기</button>
 </div>
 </form>
 
 <div class="ed-main" data-view="preview" hidden>
+  <!-- STEP 1. [Hero] 나의 현재 순자산 위치 -->
   <section class="ed-section" aria-label="나의 현재 위치">
     <div class="ed-pill-row">
-      <span class="ed-eyebrow-pill" data-preview-segment>1인 가구 기준</span>
-      <span class="ed-eyebrow-pill ed-pill-blue" data-focus-target tabindex="-1"><span data-preview-years>3</span>개년 공적자료 실측 · 원본 무저장</span>
+      <span class="ed-eyebrow-pill" data-preview-segment>30대 직장인 · 서울 마포·성동 기준</span>
+      <span class="ed-eyebrow-pill ed-pill-blue" data-focus-target tabindex="-1"><span data-preview-years>3</span>개년 공적실측 · 원본 무저장</span>
     </div>
 
-    <h1 class="ed-h1" data-ed-enc-headline>{% if fact_only %}나의 3년 예상 축적 자산은{% else %}나의 현재 순자산 위치는{% endif %}</h1>
-    <p class="ed-hero-num tnum" data-ed-enc-hero-val>{% if fact_only %}<span data-pf-accum-hero>계산 중...</span>{% else %}상위 <span data-preview-top>-</span>%{% endif %}</p>
+    <h1 class="ed-h1" data-ed-enc-headline>나의 현재 순자산은</h1>
+    <p class="ed-hero-num tnum" data-ed-enc-hero-val><span data-pf-accum-hero>계산 중...</span></p>
 
     <p class="ed-hero-sub">
-      <span data-ed-enc-hero-lead>월 실측 순저축 <strong data-pf-avg-savings>-</strong> · </span><strong class="ed-blue-strong" data-pf-hero-delta>직접 입력 0개</strong>
+      <span data-ed-enc-hero-lead>상위 <strong data-preview-top>-</strong>% 수준이에요 · 또래 평균(1.66억)보다 </span><strong class="ed-blue-strong" data-pf-hero-delta>계산 중</strong>
     </p>
-    <p class="ed-pub-note" data-preview-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
+    <p class="ed-pub-note" data-preview-published hidden>추정(공표통계 기반) · KOSIS 가계금융복지조사 기준</p>
+    <span data-pf-avg-savings hidden></span>
 
     <div class="ed-gauge-wrap" data-pf-hero-bullet></div>
   </section>
 
   <div class="ed-divider"></div>
 
+  <!-- STEP 2. [Housing Reality] 주거 현실 진단 -->
+  <section class="ed-section" aria-label="주거 현실 진단">
+    <div class="ed-head-split">
+      <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
+      <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거지 기준">
+        <button type="button" class="ed-seg-chip is-on" data-enc-region="mapo">서울 마포·성동</button>
+        <button type="button" class="ed-seg-chip" data-enc-region="seoul">서울 평균</button>
+        <button type="button" class="ed-seg-chip" data-enc-region="metro">수도권 역세권</button>
+      </div>
+    </div>
+    <h2 class="ed-h2" data-enc-housing-headline>서울 마포·성동에서<br>전세 24평 진입 여력을 분석했어요</h2>
+    <p class="ed-sec-sub" data-enc-housing-sub>순자산과 2026 정책자금·주기형 주담대 조달 한도를 합산한 단독 기준선이에요.</p>
+
+    <div class="ed-ready-stack">
+      <div class="ed-ready-card">
+        <div class="ed-ready-top">
+          <div>
+            <p class="ed-ready-title">신혼 전세 <span class="ed-ready-unit">(24평 평균)</span></p>
+            <p class="ed-ready-meta tnum" data-enc-jeonse-meta>예상 필요 자금 ~6.5억 원 · 대출 활용 분석 중</p>
+          </div>
+          <span class="ed-ready-badge is-blue tnum" data-enc-jeonse-pct>- 준비됨</span>
+        </div>
+        <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="0" height="6" rx="3" class="ed-gauge-fill" data-enc-jeonse-bar/></svg>
+      </div>
+
+      <div class="ed-ready-card">
+        <div class="ed-ready-top">
+          <div>
+            <p class="ed-ready-title">아파트 매매 <span class="ed-ready-unit">(24평 평균)</span></p>
+            <p class="ed-ready-meta tnum" data-enc-buy-meta>예상 필요 자금 ~12.5억 원 · 주담대 한도 분석 중</p>
+          </div>
+          <span class="ed-ready-badge tnum" data-enc-buy-pct>- 준비됨</span>
+        </div>
+        <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="0" height="6" rx="3" class="ed-bar-peer" data-enc-buy-bar/></svg>
+      </div>
+    </div>
+    <p class="ed-pub-note ed-mt8" data-enc-wetax-inline hidden></p>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <!-- STEP 3. [Asset Composition] 자산 성격 및 유동성 구성 -->
+  <section class="ed-section" aria-label="자산 성격 및 구성">
+    <p class="ed-sec-kicker">자산 성격 · 유동성</p>
+    <h2 class="ed-h2" data-enc-comp-headline>바로 쓸 수 있는<br>현금·금융 비중을 점검했어요</h2>
+    <p class="ed-sec-sub" data-enc-comp-sub>결혼식과 신혼집 계약금·잔금 일정에 맞춰 바로 활용 가능한 자산 구조예요.</p>
+
+    <div class="ed-comp-bar-wrap" data-enc-comp-bar></div>
+
+    <ul class="ed-comp-list">
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">현금·예적금·투자</span>
+            <span class="ed-comp-tag">(주식·채권·코인)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong data-enc-comp-fin-amt>-</strong>
+          <span class="ed-flow-pct-blue" data-enc-comp-fin-pct>-</span>
+        </div>
+      </li>
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-teal" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">청약·연금·보증금</span>
+            <span class="ed-comp-tag">(홈택스 납입 실측)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong data-enc-comp-inst-amt>-</strong>
+          <span class="ed-flow-pct-muted" data-enc-comp-inst-pct>-</span>
+        </div>
+      </li>
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-slate" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">보유 부동산</span>
+            <span class="ed-comp-tag" data-enc-comp-re-tag>(위택스 과세표준 실측)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong data-enc-comp-re-amt>-</strong>
+          <span class="ed-flow-pct-muted" data-enc-comp-re-pct>-</span>
+        </div>
+      </li>
+      <li class="ed-comp-row is-debt" data-enc-comp-debt-row hidden>
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">차감 대출 원금</span>
+            <span class="ed-comp-tag" data-enc-comp-debt-tag>(순자산 차감 반영)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong data-enc-comp-debt-amt>-</strong>
+          <span class="ed-flow-pct-muted" data-enc-comp-debt-ratio>-</span>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <!-- STEP 4. [Cash Flow] 월 현금흐름 및 저축률 비교 -->
   <section class="ed-section" aria-label="월 현금흐름 및 저축률 비교">
     <p class="ed-sec-kicker">월 현금흐름 · 저축 체력 (<span data-preview-years-inline>3</span>년 실측)</p>
     <h2 class="ed-h2">월 소득의 <span data-pf-rate>-</span><span data-ed-enc-rate-josa>를</span><br>저축하고 있어요</h2>
@@ -155,7 +276,7 @@
 
     <div class="ed-split-block">
       <div class="ed-split-meta tnum">
-        <span>내 월 세후 실수령 구간</span>
+        <span>내 월 세후 실수령</span>
         <span class="ed-split-meta-val" data-ed-enc-takehome>-</span>
       </div>
       <div data-pf-flow-split></div>
@@ -163,30 +284,30 @@
 
     <ul class="ed-flow-list">
       <li class="ed-flow-item">
-        <div class="ed-flow-left">
-          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
-          <div>
+        <div class="ed-flow-top-line">
+          <div class="ed-flow-title-wrap">
+            <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
             <p class="ed-flow-title">월 저축·투자</p>
-            <p class="ed-flow-sub" data-ed-enc-sav-note>현재 속도 기준 1년 축적 계산 중</p>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt" data-ed-enc-sav-amt>-</span>
+            <span class="ed-flow-pct-blue" data-ed-enc-sav-pct>-</span>
           </div>
         </div>
-        <div class="ed-flow-right tnum">
-          <span class="ed-flow-amt" data-ed-enc-sav-amt>-</span>
-          <span class="ed-flow-pct-blue" data-ed-enc-sav-pct>-</span>
-        </div>
+        <p class="ed-flow-sub ed-flow-sub-indent" data-ed-enc-sav-note>현재 속도 기준 1년 축적 계산 중</p>
       </li>
       <li class="ed-flow-item">
-        <div class="ed-flow-left">
-          <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
-          <div>
+        <div class="ed-flow-top-line">
+          <div class="ed-flow-title-wrap">
+            <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
             <p class="ed-flow-title">월 소비·지출</p>
-            <p class="ed-flow-sub" data-ed-enc-spend-note>연말정산 카드·현금영수증 실측</p>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt" data-ed-enc-spend-amt>-</span>
+            <span class="ed-flow-pct-muted" data-ed-enc-spend-pct>-</span>
           </div>
         </div>
-        <div class="ed-flow-right tnum">
-          <span class="ed-flow-amt" data-ed-enc-spend-amt>-</span>
-          <span class="ed-flow-pct-muted" data-ed-enc-spend-pct>-</span>
-        </div>
+        <p class="ed-flow-sub ed-flow-sub-indent" data-ed-enc-spend-note>연말정산 카드·현금영수증 · 고정 이체 합산</p>
       </li>
     </ul>
 
@@ -218,11 +339,11 @@
     </div>
 
     <div class="ed-compare-box ed-mt12" data-tasis-box hidden>
-      <div class="row-between nowrap-row">
-        <p class="ed-compare-title ed-m0">공식 근로소득 통계(TASIS) 분위 위치</p>
-        <div class="quick-chips" role="group" aria-label="근로소득 비교 모수 전환">
-          <button type="button" class="quick-chip is-on" data-tasis-mode="full">1년 만근(1,423만명)</button>
-          <button type="button" class="quick-chip" data-tasis-mode="all">전체(2,107만명)</button>
+      <div class="ed-head-split">
+        <p class="ed-compare-title ed-m0">근로소득 공식 분위 (TASIS)</p>
+        <div class="ed-seg-mini" role="group" aria-label="근로소득 비교 모수 전환">
+          <button type="button" class="ed-seg-chip is-on" data-tasis-mode="full">1년 만근</button>
+          <button type="button" class="ed-seg-chip" data-tasis-mode="all">전체 근로자</button>
         </div>
       </div>
       <p class="ed-sec-sub ed-mt8" data-tasis-summary>-</p>
@@ -232,8 +353,51 @@
 
   <div class="ed-divider"></div>
 
+  <!-- STEP 5. [Parental Support & Family Finance] 부모 부양 정보 및 가족 재무 진단 -->
+  <section class="ed-section" aria-label="부모 부양 정보 및 가족 재무 진단">
+    <div class="ed-pill-row">
+      <span class="ed-sec-kicker ed-m0">부모 부양 · 가족 재무 진단</span>
+      <span class="ed-tint-badge" data-enc-fam-badge>독립 현금흐름</span>
+    </div>
+    <h2 class="ed-h2" data-enc-fam-headline>부모 부양 지출을 반영해도<br>신혼 실질 저축 여력이 탄탄해요</h2>
+    <p class="ed-sec-sub" data-enc-fam-sub>홈택스 부양가족 인적공제 실측과 월 정기 가족 지원액, 향후 노후·육아 완충력을 함께 진단했어요.</p>
+
+    <div class="ed-compare-box ed-mt14">
+      <div class="ed-fam-grid">
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">세무상 부양가족 공제 (홈택스 실측)</span>
+          <strong class="ed-fam-val" data-enc-fam-deps>본인 외 부양공제 0명 (독립 생계)</strong>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">월 정기 부모님 용돈·생활비 지원</span>
+          <strong class="ed-fam-val tnum" data-enc-fam-allowance>없음 (연 0원 · 소득 대비 0%)</strong>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">부모님 노후 전망 &amp; 육아·외벌이 스트레스 테스트</span>
+          <strong class="ed-fam-val" data-enc-fam-stress>연금·노후 자립 · 소득 35% 감소 시에도 흑자 유지</strong>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">혼인 증여 비과세(1.5억) &amp; 정책자금 자산상한</span>
+          <strong class="ed-fam-val tnum" data-enc-fam-gift>지원 미반영 · 1인 1.5억까지 증여세 0원</strong>
+        </div>
+      </div>
+
+      <div class="ed-fam-checklist">
+        <p class="ed-fam-check-title">혼전 부모 부양 · 가족 재무 필수 체크포인트</p>
+        <ul class="ed-fam-check-ul">
+          <li><strong>노후 연금·실손보험</strong> — 부모님 국민·퇴직·주택연금 및 실손의료보험 유지 여부 사전 확인</li>
+          <li><strong>정기 vs 비정기 지원선</strong> — 매월 고정 용돈과 명절·생신 경조사비 연간 한도를 결혼 전 합의</li>
+          <li><strong>의료·간병 비상계정</strong> — 돌발 의료비 발생 시 형제 분담 원칙 및 신혼 생활비 계좌와 분리</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <!-- STEP 6. [Allocation & Loan] 권장 예산 배분 및 2026 대출 전략 -->
   <section class="ed-section" aria-label="권장 예산 배분">
-    <p class="ed-sec-kicker" data-ed-enc-alloc-basis>3년 예상 축적 자금 기준</p>
+    <p class="ed-sec-kicker" data-ed-enc-alloc-basis>내 가용 순자산 기준</p>
     <h2 class="ed-h2">비상금까지 지키는<br>가장 안전한 배분이에요</h2>
 
     <div class="ed-alloc-list">
@@ -252,7 +416,7 @@
         </div>
         <div class="ed-alloc-body">
           <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10a>-</span> <span class="ed-alloc-pct">(10%)</span></p></div>
-          <p class="ed-alloc-desc">주거 자금을 지키는 무리 없는 예식·혼수 기준선이에요.</p>
+          <p class="ed-alloc-desc">또래 평균 결혼 비용을 고려해 주거 자금을 침범하지 않는 선이에요.</p>
         </div>
       </div>
       <div class="ed-alloc-item">
@@ -261,9 +425,24 @@
         </div>
         <div class="ed-alloc-body">
           <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10b>-</span> <span class="ed-alloc-pct">(10%)</span></p></div>
-          <p class="ed-alloc-desc">입주 후 6개월치 생활비로 남겨두는 돈이에요.</p>
+          <p class="ed-alloc-desc">입주 후 6개월치 생활비·가족 예비비로 남겨두는 안전판이에요.</p>
         </div>
       </div>
+    </div>
+
+    <div class="ed-compare-box ed-mt14">
+      <p class="ed-compare-title">2026 단독 소득 기준 정책자금 · 스트레스 DSR 3단계</p>
+      <div class="ed-dsr-grid">
+        <div class="ed-dsr-cell is-best">
+          <span>5년 주기형 주담대 (+1.2%p)</span>
+          <strong class="tnum" data-enc-dsr-periodic>-</strong>
+        </div>
+        <div class="ed-dsr-cell">
+          <span>변동형 주담대 (+3.0%p)</span>
+          <strong class="tnum" data-enc-dsr-variable>-</strong>
+        </div>
+      </div>
+      <p class="ed-compare-insight ed-mt10" data-enc-policy-note>2026.10 시행 1인 소득 특례(내 세전 소득 7,500만/8,500만 원 이하 시 상대 고소득이어도 합산 1억까지 버팀목·디딤돌 허용) 적용 여부를 2인 리포트에서 자동 판정해 드려요.</p>
     </div>
   </section>
 
@@ -274,15 +453,15 @@
         <div class="ed-action-row">
           <span class="ed-action-num">1</span>
           <div>
-            <p class="ed-action-title">2인 합산으로 신혼 주거 정책자금 조건 맞추기</p>
-            <p class="ed-action-desc">내 실측 구간을 암호화 토큰으로 봉인해 상대와 합산 한도를 확인해 보세요.</p>
+            <p class="ed-action-title" data-ed-enc-action1-title>2인 합산으로 신혼 주거 정책자금·특례 대조하기</p>
+            <p class="ed-action-desc" data-ed-enc-action1>내 개인 금액은 비공개로 봉인하고, 두 사람 합산 순자산·주거 현실 진단·양가 부양 여력만 함께 맞춰 보세요.</p>
           </div>
         </div>
         <div class="ed-action-row">
           <span class="ed-action-num">2</span>
           <div>
-            <p class="ed-action-title">결혼 자금 통장 분리</p>
-            <p class="ed-action-desc" data-ed-enc-action2>실측 순저축 흐름에서 주거용과 예식·비상금 계좌를 나누면 예산 초과를 막을 수 있어요.</p>
+            <p class="ed-action-title">주거용(80%) · 예식용(10%) · 비상금(10%) 통장 분리</p>
+            <p class="ed-action-desc" data-ed-enc-action2>실측 순저축 흐름에서 주거용과 예식·가족 예비비 계좌를 나누면 예산 초과를 막을 수 있어요.</p>
           </div>
         </div>
       </div>

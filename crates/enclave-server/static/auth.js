@@ -1362,31 +1362,6 @@
             syncPushChannelGuide(true, true);
             applyApproveStep(totalSteps + 1, totalSteps);
             stepApproveMorph(true);
-            const ansRes = await fetch("/v1/sessions/" + sessionId() + "/answers", {
-              method: "POST",
-              cache: "no-store",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                allowance_to_parents: "none",
-                rent_by_transfer: "none",
-                other_transfers: "none",
-                net_assets: 0,
-              }),
-            });
-            if (ansRes.ok) {
-              const finRes = await fetch("/v1/sessions/" + sessionId() + "/finish", {
-                method: "POST",
-                cache: "no-store",
-              });
-              if (finRes.ok) {
-                const preview = await finRes.json().catch(() => ({}));
-                stopAllApproveTimers();
-                if (preview.requires_disclosure) {
-                  window.location.replace("/s/" + sessionId() + "/notice");
-                  return;
-                }
-              }
-            }
           }
           stopAllApproveTimers();
           window.location.replace("/s/" + sessionId() + "/questions");
@@ -1494,10 +1469,18 @@
     el.append(wrap);
   }
 
-  function segmentLabel(segment, method) {
-    if (method === "published_scaled") return "1인 가구";
-    const sex = segment.sex === "female" ? "여성" : "남성";
-    return segment.age_from + "~" + segment.age_to + "세 " + sex + " 1인 가구";
+  function isPublishedMethod(method) {
+    return method === "published_scaled" || method === "published-scaled";
+  }
+
+  function segmentLabel(segment, method, ageCohort) {
+    if (ageCohort) return ageCohort;
+    if (isPublishedMethod(method)) return "1인 가구";
+    const sex = segment && segment.sex === "female" ? "여성" : "남성";
+    if (!segment || (segment.age_from <= 20 && segment.age_to >= 100)) {
+      return "성인 " + sex + " 1인";
+    }
+    return segment.age_from + "~" + segment.age_to + "세 " + sex + " 1인";
   }
 
   function svgEl(tag, attrs) {
@@ -2304,6 +2287,399 @@
     }
   }
 
+    let latestPreviewPayload = null;
+
+    function formatEditorialMan(man) {
+      const rounded = Math.round(Number(man || 0));
+      if (rounded === 0) return "0원";
+      const sign = rounded < 0 ? "-" : "";
+      const abs = Math.abs(rounded);
+      const eok = Math.floor(abs / 10000);
+      const rem = Math.round((abs % 10000) / 10) * 10;
+      if (eok > 0 && rem > 0) {
+        return sign + eok.toLocaleString("ko-KR") + "억 " + rem.toLocaleString("ko-KR") + "만 원";
+      }
+      if (eok > 0) {
+        return sign + eok.toLocaleString("ko-KR") + "억 원";
+      }
+      return sign + abs.toLocaleString("ko-KR") + "만 원";
+    }
+
+    function formatShortEokMan(man) {
+      const abs = Math.abs(Math.round(Number(man || 0)));
+      const sign = man < 0 ? "-" : "";
+      if (abs >= 10000) {
+        const eok = abs / 10000;
+        const txt = Number.isInteger(eok) ? String(eok) : eok.toFixed(1).replace(/\.0$/, "");
+        return sign + txt + "억";
+      }
+      return sign + abs.toLocaleString("ko-KR") + "만";
+    }
+
+    function allowanceManFromCode(code) {
+      switch (code) {
+        case "under_300k": return 15;
+        case "300k_to_700k": return 50;
+        case "700k_to_1500k": return 110;
+        case "1500k_or_more": return 180;
+        default: return 0;
+      }
+    }
+
+    function allowanceLabelFromCode(code) {
+      switch (code) {
+        case "under_300k": return "월 ~30만 원";
+        case "300k_to_700k": return "월 30만~70만 원";
+        case "700k_to_1500k": return "월 70만~150만 원";
+        case "1500k_or_more": return "월 150만 원 이상";
+        default: return "없음";
+      }
+    }
+
+    function estimateMortgageLimitMan(annualGrossMan, ratePct, existingDebtMan) {
+      if (annualGrossMan <= 0) return 0;
+      const existingService = Math.max(0, existingDebtMan) * 0.085;
+      const availAnnualService = Math.max(0, annualGrossMan * 0.4 - existingService);
+      const r = ratePct / 100 / 12;
+      const n = 360;
+      const factor = (r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+      return Math.max(0, Math.round((availAnnualService / 12) / factor / 100) * 100);
+    }
+
+    const REGION_BENCH_2026 = {
+      mapo: { name: "서울 마포·성동", jeonseMan: 65000, buyMan: 135000 },
+      seoul: { name: "서울 평균(24평)", jeonseMan: 54000, buyMan: 108000 },
+      metro: { name: "수도권 주요 역세권", jeonseMan: 40000, buyMan: 74000 },
+    };
+
+    function renderEditorialDeepSections(preview) {
+      latestPreviewPayload = preview;
+      const pf = preview && preview.personal_facts;
+      if (!pf) return;
+      const pr = preview.private_result || {};
+
+      // Resolve net assets: exact in-session RAM value if submitted on this tab, else banded midpoint
+      const netBandMid = pf.net_assets_band ? bandRangeMan(pf.net_assets_band, 16600).mid : 0;
+      const baseNetMan = sessionDraft.hasExact ? sessionDraft.netMan : netBandMid;
+      const giftMan = sessionDraft.giftMan || 0;
+      const effectiveCapitalMan = Math.max(0, baseNetMan + giftMan);
+      const prefixApprox = sessionDraft.hasExact ? "" : "약 ";
+
+      // 1. Hero Net Worth & Gauge vs KOSIS single mean (1.66억 = 16,600만)
+      const reg = REGION_BENCH_2026[activeEncRegion] || REGION_BENCH_2026.mapo;
+      const segEl = one("[data-preview-segment]");
+      const cohort = pf.age_cohort_label || segmentLabel(pr.segment, pr.method, null);
+      if (segEl) segEl.textContent = cohort + " · " + reg.name + " 기준";
+
+      const headlineEl = one("[data-ed-enc-headline]");
+      const heroValEl = one("[data-pf-accum-hero]");
+      const heroLeadEl = one("[data-ed-enc-hero-lead]");
+      const heroDeltaEl = one("[data-pf-hero-delta]");
+      const a3Mid = bandRangeMan(pf.accum_3y, 3600).mid;
+
+      if (headlineEl) headlineEl.textContent = "나의 현재 순자산은";
+      if (heroValEl) heroValEl.textContent = prefixApprox + formatEditorialMan(baseNetMan);
+
+      const topPct = typeof pr.top_percent === "number" ? pr.top_percent : 50;
+      const diffPeerMan = baseNetMan - 16600;
+      if (heroLeadEl) {
+        heroLeadEl.innerHTML =
+          "상위 <strong>" + topPct + "%</strong> 수준이에요 · 1인 평균(1.66억)보다 ";
+      }
+      if (heroDeltaEl) {
+        heroDeltaEl.textContent =
+          diffPeerMan >= 0
+            ? "+" + formatEditorialMan(diffPeerMan) + " 많아요"
+            : formatEditorialMan(Math.abs(diffPeerMan)) + " 차이나요";
+      }
+
+      // Render crisp Toss position gauge (peer 1.66억 at 52%, user at 100 - topPct)
+      const gaugeBox = one("[data-pf-hero-bullet]");
+      if (gaugeBox) {
+        gaugeBox.textContent = "";
+        const trackW = 344;
+        const uPct = Math.max(8, Math.min(94, 100 - topPct));
+        const pPct = 52;
+        const fillW = Math.round((trackW * uPct) / 100);
+        const userX = 8 + fillW;
+        const peerX = 8 + Math.round((trackW * pPct) / 100);
+        let peerLblX = peerX;
+        let userLblX = userX;
+        if (Math.abs(userLblX - peerLblX) < 92) {
+          if (userX >= peerX) {
+            peerLblX = Math.max(54, userX - 94);
+            userLblX = Math.min(308, peerLblX + 94);
+          } else {
+            userLblX = Math.max(54, peerX - 94);
+            peerLblX = Math.min(308, userLblX + 94);
+          }
+        }
+        const gSvg = svgEl("svg", {
+          viewBox: "0 0 360 46",
+          class: "ed-gauge-svg",
+          role: "img",
+          "aria-label": "1인 가구 순자산 위치 게이지",
+        });
+        gSvg.append(
+          svgEl("rect", { x: 8, y: 10, width: 344, height: 6, rx: 3, class: "ed-gauge-track" }),
+          svgEl("rect", { x: 8, y: 10, width: fillW, height: 6, rx: 3, class: "ed-gauge-fill" }),
+          svgEl("rect", { x: peerX, y: 5, width: 2, height: 16, rx: 1, class: "ed-gauge-tick" }),
+          svgEl("circle", { cx: userX, cy: 13, r: 7, class: "ed-gauge-dot" })
+        );
+        const pTxt = svgEl("text", { x: peerLblX, y: 38, "text-anchor": "middle", class: "ed-gauge-peer-lbl" });
+        pTxt.textContent = "1인 평균 1.66억";
+        const uTxt = svgEl("text", { x: userLblX, y: 38, "text-anchor": "middle", class: "ed-gauge-user-lbl" });
+        uTxt.textContent = "나 " + formatShortEokMan(baseNetMan);
+        gSvg.append(pTxt, uTxt);
+        gaugeBox.append(gSvg);
+      }
+
+      // 2. Housing Reality Diagnosis (전세 24평 & 매매 24평)
+      const grossMidMan = pf.gross && pf.gross.annual_gross
+        ? bandRangeMan(pf.gross.annual_gross, 4800).mid
+        : Math.round(bandRangeMan(pf.average_take_home, 350).mid * 12 * 1.18);
+      const debtMan = sessionDraft.hasExact ? sessionDraft.debtMan : 0;
+      const dsrPeriodicMan = estimateMortgageLimitMan(grossMidMan, 4.1 + 1.2, debtMan);
+      const dsrVariableMan = estimateMortgageLimitMan(grossMidMan, 4.1 + 3.0, debtMan);
+      const policyBuyMan = grossMidMan <= 8500 && baseNetMan <= 51100 ? 40000 : 0;
+      const maxBuyLoanMan = Math.max(dsrPeriodicMan, policyBuyMan);
+      const maxJeonseLoanMan = grossMidMan <= 7500 && baseNetMan <= 34500 ? 30000 : Math.min(30000, Math.round(grossMidMan * 3.5));
+
+      const housingOwnCapital = Math.max(0, Math.round(effectiveCapitalMan * 0.85));
+      const jeonseNeedLoan = Math.max(0, reg.jeonseMan - housingOwnCapital);
+      const jeonseReadyPct = Math.min(100, Math.max(5, Math.round((Math.max(housingOwnCapital, a3Mid) / reg.jeonseMan) * 100)));
+      const buyReadyPct = Math.min(100, Math.max(4, Math.round((Math.max(housingOwnCapital, a3Mid) / reg.buyMan) * 100)));
+
+      const hHead = one("[data-enc-housing-headline]");
+      const hSub = one("[data-enc-housing-sub]");
+      if (hHead) {
+        if (housingOwnCapital + maxBuyLoanMan >= reg.buyMan && housingOwnCapital >= Math.round(reg.buyMan * 0.3)) {
+          hHead.innerHTML = reg.name + "에서<br>24평 매매·전세 모두 사정권이에요";
+        } else if (housingOwnCapital + maxJeonseLoanMan >= reg.jeonseMan) {
+          hHead.innerHTML = reg.name + "에서<br>전세 24평까지 바로 가능해요";
+        } else {
+          hHead.innerHTML = reg.name + " 진입은<br>2인 합산 시 전세 24평이 열려요";
+        }
+      }
+      if (hSub) {
+        hSub.textContent =
+          "단독 가용 주거자금(" + formatShortEokMan(housingOwnCapital) + ")과 대출 여력(전세 ~" +
+          formatShortEokMan(maxJeonseLoanMan) + " · 매매 ~" + formatShortEokMan(maxBuyLoanMan) + ")을 대조했어요.";
+      }
+
+      const jMeta = one("[data-enc-jeonse-meta]");
+      const jPct = one("[data-enc-jeonse-pct]");
+      const jBar = one("[data-enc-jeonse-bar]");
+      if (jMeta) {
+        jMeta.textContent =
+          jeonseNeedLoan === 0
+            ? "예상 필요 ~" + formatShortEokMan(reg.jeonseMan) + " 원 · 대출 없이 자기자본 충당 가능"
+            : "예상 필요 ~" + formatShortEokMan(reg.jeonseMan) + " 원 · 전세대출 ~" + formatShortEokMan(jeonseNeedLoan) + " 필요";
+      }
+      if (jPct) jPct.textContent = jeonseReadyPct + "% 준비됨";
+      if (jBar) jBar.setAttribute("width", String(Math.round((320 * jeonseReadyPct) / 100)));
+
+      const bMeta = one("[data-enc-buy-meta]");
+      const bPct = one("[data-enc-buy-pct]");
+      const bBar = one("[data-enc-buy-bar]");
+      const buyNeedLoan = Math.max(0, reg.buyMan - housingOwnCapital);
+      if (bMeta) {
+        bMeta.textContent =
+          buyNeedLoan <= maxBuyLoanMan
+            ? "예상 필요 ~" + formatShortEokMan(reg.buyMan) + " 원 · 주담대 ~" + formatShortEokMan(buyNeedLoan) + " 범위 내 가능"
+            : "예상 필요 ~" + formatShortEokMan(reg.buyMan) + " 원 · 2인 합산·추가 자금 약 " + formatShortEokMan(buyNeedLoan - maxBuyLoanMan) + " 필요";
+      }
+      if (bPct) bPct.textContent = buyReadyPct + "% 준비됨";
+      if (bBar) bBar.setAttribute("width", String(Math.round((320 * buyReadyPct) / 100)));
+
+      const wetaxInline = one("[data-enc-wetax-inline]");
+      if (wetaxInline && pf.housing) {
+        wetaxInline.hidden = false;
+        wetaxInline.textContent = pf.housing.owned
+          ? "✓ 위택스 재산세 실측 자가 " + pf.housing.property_count + "채(시세 참고 " + formatCompactBand(pf.housing.market_ref, "") + ")가 순자산에 반영되었어요 · 전세 레버리지 또는 처분 후 갈아타기 가능"
+          : "✓ 위택스 재산세 기준 무주택 확인 · 생애최초 LTV 우대 및 신혼 특별공급·정책모기지 무주택 요건 충족";
+      }
+
+      // 3. Asset Composition & Liquidity Breakdown
+      const reMan = pf.housing && pf.housing.owned
+        ? (prefillHousingRefMan > 0 ? prefillHousingRefMan : bandRangeMan(pf.housing.market_ref, 30000).mid)
+        : 0;
+      const instMan = pf.gross && pf.gross.institutional_savings_3y
+        ? bandRangeMan(pf.gross.institutional_savings_3y, 1500).mid
+        : prefillInst3yMan;
+      const grossAssetTotal = sessionDraft.hasExact
+        ? Math.max(0, reMan + sessionDraft.finMan)
+        : Math.max(0, baseNetMan + debtMan);
+      const finLiquidMan = Math.max(0, grossAssetTotal - reMan - Math.min(instMan, Math.max(0, grossAssetTotal - reMan)));
+      const instPartMan = Math.max(0, grossAssetTotal - reMan - finLiquidMan);
+      const denomAsset = Math.max(1, finLiquidMan + instPartMan + reMan);
+      const finShare = grossAssetTotal > 0 ? Math.round((finLiquidMan / denomAsset) * 100) : 0;
+      const instShare = grossAssetTotal > 0 ? Math.round((instPartMan / denomAsset) * 100) : 0;
+      const reShare = grossAssetTotal > 0 ? Math.max(0, 100 - finShare - instShare) : 0;
+      const liquidTotalPct = Math.min(100, finShare + instShare);
+
+      const compHead = one("[data-enc-comp-headline]");
+      const compSub = one("[data-enc-comp-sub]");
+      if (compHead && compSub) {
+        if (grossAssetTotal <= 0) {
+          compHead.innerHTML = "실측 현금흐름으로<br>유동 종잣돈을 쌓아가는 단계예요";
+          compSub.textContent = "향후 3년간 예상 축적액(" + formatCompactBand(pf.accum_3y, "+") + ")을 계약금·비상금 순으로 채워가세요.";
+        } else if (reShare >= 50) {
+          compHead.innerHTML = "실물 부동산 " + reShare + "% ·<br>가용 금융자산 " + liquidTotalPct + "% 구조예요";
+          compSub.textContent = "예식비와 이사·취득세 현금 유동성이 부족하지 않도록 금융 비상금을 별도 확보해 두세요.";
+        } else {
+          compHead.innerHTML = "바로 쓸 수 있는<br>금융·현금성 비중이 " + liquidTotalPct + "%예요";
+          compSub.textContent = "결혼식과 신혼집 계약금·잔금으로 즉시 투입하기 좋은 높은 유동성 구조예요.";
+        }
+      }
+
+      const compBar = one("[data-enc-comp-bar]");
+      if (compBar) {
+        compBar.textContent = "";
+        const cSvg = svgEl("svg", { viewBox: "0 0 360 12", class: "ed-split-svg", "aria-hidden": "true" });
+        let curX = 0;
+        const segs = [
+          { pct: finShare, cls: "ed-split-blue" },
+          { pct: instShare, cls: "ed-split-teal" },
+          { pct: reShare, cls: "ed-split-slate" },
+        ].filter((s) => s.pct > 0);
+        if (segs.length === 0) {
+          cSvg.append(svgEl("rect", { x: 0, y: 0, width: 360, height: 12, rx: 5, class: "ed-split-gray" }));
+        } else {
+          segs.forEach((s, i) => {
+            const w = i === segs.length - 1 ? Math.max(8, 360 - curX) : Math.max(8, Math.round((354 * s.pct) / 100));
+            cSvg.append(svgEl("rect", { x: curX, y: 0, width: w, height: 12, rx: 4, class: s.cls }));
+            curX += w + 3;
+          });
+        }
+        compBar.append(cSvg);
+      }
+
+      const setTxt = (sel, txt) => { const el = one(sel); if (el) el.textContent = txt; };
+      setTxt("[data-enc-comp-fin-amt]", formatEditorialMan(finLiquidMan));
+      setTxt("[data-enc-comp-fin-pct]", finShare + "%");
+      setTxt("[data-enc-comp-inst-amt]", formatEditorialMan(instPartMan));
+      setTxt("[data-enc-comp-inst-pct]", instShare + "%");
+      setTxt("[data-enc-comp-re-amt]", reMan > 0 ? formatEditorialMan(reMan) : "0원 (무주택)");
+      setTxt("[data-enc-comp-re-pct]", reShare + "%");
+
+      const debtRow = one("[data-enc-comp-debt-row]");
+      if (debtRow) {
+        const hasLoanSignal = debtMan > 0 || Boolean(pf.gross && pf.gross.has_housing_loan_deduction);
+        debtRow.hidden = !hasLoanSignal;
+        if (hasLoanSignal) {
+          setTxt("[data-enc-comp-debt-amt]", debtMan > 0 ? "-" + formatEditorialMan(debtMan) : "상환 공제 감지");
+          const debtRatio = grossAssetTotal > 0 && debtMan > 0 ? Math.round((debtMan / grossAssetTotal) * 100) : 0;
+          setTxt("[data-enc-comp-debt-ratio]", debtMan > 0 ? "자산 대비 " + debtRatio + "%" : "원금 확인 권장");
+        }
+      }
+
+      // 4. Clean Single-Figure Cash Flow Display (eliminating narrow multi-line range wrap)
+      const thMid = bandRangeMan(pf.average_take_home, 420).mid;
+      const savMid = bandRangeMan(pf.average_savings, 180).mid;
+      const spMid = Math.max(0, thMid - savMid);
+      const rateMid = Math.max(0, Math.min(92, Math.round((savMid / Math.max(1, thMid)) * 100)));
+      setTxt("[data-ed-enc-takehome]", "약 " + formatEditorialMan(thMid));
+      setTxt("[data-ed-enc-sav-amt]", "약 " + formatEditorialMan(savMid));
+      setTxt("[data-ed-enc-sav-pct]", rateMid + "%");
+      setTxt("[data-ed-enc-sav-note]", "현재 속도면 1년간 약 +" + formatEditorialMan(Math.max(0, savMid * 12)) + " 추가 축적");
+      setTxt("[data-ed-enc-spend-amt]", "약 " + formatEditorialMan(spMid));
+      setTxt("[data-ed-enc-spend-pct]", Math.max(0, 100 - rateMid) + "%");
+      setTxt("[data-pf-rate]", rateMid + "%");
+      setTxt("[data-ed-enc-rate-josa]", "를");
+      setTxt("[data-ed-enc-cmp-rate]", rateMid + "%");
+      setTxt("[data-ed-enc-insight]", "지금의 실측 저축 속도를 유지하면 3년간 약 +" + formatEditorialMan(Math.max(0, savMid * 36)) + " 규모의 결혼·주거 자금을 추가로 쌓을 수 있어요.");
+
+      // 5. Parental Support & Family Finance Deep Diagnosis (부모 부양 정보)
+      const depCount = Number((pf.gross && pf.gross.detected_dependents) || 0);
+      const allowCode = pf.allowance_to_parents || sessionDraft.allowanceCode || "none";
+      const allowMan = allowanceManFromCode(allowCode);
+      const allowPct = thMid > 0 ? ((allowMan / thMid) * 100).toFixed(1).replace(/\.0$/, "") : "0";
+      const parentPlan = sessionDraft.parentPlan || "self_sufficient";
+
+      // Stress test: if household income drops 35% (parental leave / single-earner shock), does th*0.65 cover spending?
+      const shockedBufferMan = Math.round(thMid * 0.65) - spMid;
+      const famBadge = one("[data-enc-fam-badge]");
+      const famHead = one("[data-enc-fam-headline]");
+      if (allowMan === 0 && depCount === 0 && parentPlan === "self_sufficient") {
+        if (famBadge) famBadge.textContent = "노후 자립 · 독립 가구";
+        if (famHead) famHead.innerHTML = "정기 부모 부양 지출 없이<br>신혼 자산 형성에 집중할 수 있어요";
+      } else if (shockedBufferMan >= 0) {
+        if (famBadge) famBadge.textContent = "부양 반영 후 안정";
+        if (famHead) famHead.innerHTML = "부모 부양 흐름을 반영해도<br>신혼 실질 저축 체력이 탄탄해요";
+      } else {
+        if (famBadge) famBadge.textContent = "부양·고정비 점검 권장";
+        if (famHead) famHead.innerHTML = "부모 부양과 고정 지출 비중을<br>결혼 전 미리 조율해 두면 안전해요";
+      }
+
+      setTxt(
+        "[data-enc-fam-deps]",
+        depCount > 0
+          ? "연말정산 부양가족 인적공제 " + depCount + "명 실측 감지 (건보 피부양·부양 분담 확인)"
+          : "본인 외 부양가족 인적공제 0명 (세무상 독립 생계)"
+      );
+      setTxt(
+        "[data-enc-fam-allowance]",
+        allowMan > 0
+          ? allowanceLabelFromCode(allowCode) + " (연 약 " + formatEditorialMan(allowMan * 12) + " · 실수령의 " + allowPct + "%)"
+          : "정기 송금 없음 (명절·경조사 비정기 예산만 별도 편성 권장)"
+      );
+
+      const planLabelMap = {
+        self_sufficient: "부모님 연금·노후 자립",
+        partial_support: "향후 일부 생활·의료비 보조 예상",
+        full_care: "향후 집중 부양·주거 지원 대비 필요",
+      };
+      const stressText = shockedBufferMan >= 30
+        ? "육아휴직·소득 35% 감소 시에도 월 +" + formatEditorialMan(shockedBufferMan) + " 흑자 유지 (안전)"
+        : shockedBufferMan >= 0
+          ? "육아휴직·소득 35% 감소 시 수지 균형권 (예비 비상금 6개월치 권장)"
+          : "육아기 외벌이 전환 시 월 " + formatEditorialMan(Math.abs(shockedBufferMan)) + " 부족 예상 (부양·고정비 사전 조율 권장)";
+      setTxt("[data-enc-fam-stress]", (planLabelMap[parentPlan] || planLabelMap.self_sufficient) + " · " + stressText);
+
+      const afterGiftNet = baseNetMan + giftMan;
+      const capStatus = afterGiftNet > 51100
+        ? "디딤돌 자산상한(5.11억) 초과 구간(대출 실행 시점 조율)"
+        : afterGiftNet > 34500
+          ? "버팀목 상한(3.45억) 초과 · 디딤돌(5.11억) 적격"
+          : "버팀목(3.45억)·디딤돌(5.11억) 자산상한 모두 충족";
+      if (giftMan <= 0) {
+        setTxt("[data-enc-fam-gift]", "1인 최대 1.5억(혼인 1억+기본 5천만) 비과세 가능 · 현재 " + capStatus);
+      } else if (giftMan <= 15000) {
+        setTxt("[data-enc-fam-gift]", "지원 " + formatEditorialMan(giftMan) + " 전액 비과세(증여세 0원) · " + capStatus);
+      } else {
+        const tx = giftMan - 15000;
+        const estTax = Math.round((tx <= 10000 ? tx * 0.1 : tx * 0.2 - 1000) * 0.97);
+        setTxt("[data-enc-fam-gift]", "지원 " + formatEditorialMan(giftMan) + " 중 예상 증여세 약 " + formatEditorialMan(estTax) + " · " + capStatus);
+      }
+
+      // 6. Allocation (80 / 10 / 10) on Actual Capital & 2026 DSR
+      const allocBase = effectiveCapitalMan > 0 ? effectiveCapitalMan : Math.max(2000, a3Mid);
+      setTxt(
+        "[data-ed-enc-alloc-basis]",
+        effectiveCapitalMan > 0
+          ? "내 가용 순자산 " + prefixApprox + formatEditorialMan(effectiveCapitalMan) + (giftMan > 0 ? " (지원 예정 포함)" : "") + " 기준"
+          : "3년 예상 축적 종잣돈 " + formatEditorialMan(allocBase) + " 기준"
+      );
+      setTxt("[data-ed-enc-alloc-80]", formatEditorialMan(Math.round(allocBase * 0.8)));
+      setTxt("[data-ed-enc-alloc-10a]", formatEditorialMan(Math.round(allocBase * 0.1)));
+      setTxt("[data-ed-enc-alloc-10b]", formatEditorialMan(Math.round(allocBase * 0.1)));
+
+      setTxt("[data-enc-dsr-periodic]", "최대 약 " + formatShortEokMan(dsrPeriodicMan));
+      setTxt("[data-enc-dsr-variable]", "최대 약 " + formatShortEokMan(dsrVariableMan));
+      const polNote = one("[data-enc-policy-note]");
+      if (polNote) {
+        if (grossMidMan <= 7500) {
+          polNote.textContent = "✓ 내 세전 소득이 7,500만 원 이하 구간이므로 2026.10 시행 [1인 소득 특례] 요건을 충족해요! 배우자 소득이 높아도 두 분 합산 1억 원 이하라면 신혼 버팀목·디딤돌 저금리 대상이 열려요.";
+        } else if (grossMidMan <= 8500) {
+          polNote.textContent = "✓ 내 세전 소득이 8,500만 원 이하 구간이므로 신혼전용 디딤돌 [1인 소득 특례] 기준선에 들어와요. 상대와 합산해 최종 적격 여부를 확인해 보세요.";
+        } else {
+          polNote.textContent = "내 단독 소득이 일반 정책모기지 기준보다 높더라도, 배우자 소득이 7,500만/8,500만 원 이하이고 합산 1억 이하라면 2026 [1인 소득 특례]가 작동해요. 2인 리포트에서 자동 판정해 드려요.";
+        }
+      }
+      setTxt("[data-ed-enc-action2]", "월 약 " + formatEditorialMan(savMid) + " 저축 흐름에서 주거용(80%)과 예식·가족 예비비(20%) 통장을 분리해 보세요.");
+    }
+
   function switchPreviewTab(tabKey) {
     for (const btn of document.querySelectorAll("[data-tab-btn]")) {
       const active = btn.dataset.tabBtn === tabKey;
@@ -2344,8 +2720,10 @@
     const meterLbl = one("[data-preview-meter-label]");
     if (meterLbl) meterLbl.textContent = "상위 " + pr.top_percent + "%";
     const pub = one("[data-preview-published]");
-    if (pub) pub.hidden = pr.method !== "published_scaled";
+    if (pub) pub.hidden = !isPublishedMethod(pr.method);
     renderSourceBox(one("[data-preview-source]"), pr.source, pr.citation);
+
+    renderEditorialDeepSections(preview);
 
     let checks = [];
     try {
@@ -2416,6 +2794,12 @@
     setError(form, "net_assets", assetMsg);
     if (assetMsg) ok = false;
     else payload.net_assets = man * 10000;
+
+    sessionDraft.hasExact = man !== null;
+    sessionDraft.netMan = man || 0;
+    sessionDraft.finMan = readNumber((one("[data-fin-input]") && one("[data-fin-input]").value.trim()) || "0") || 0;
+    sessionDraft.debtMan = readNumber((one("[data-debt-input]") && one("[data-debt-input]").value.trim()) || "0") || 0;
+    sessionDraft.allowanceCode = payload.allowance_to_parents || "none";
 
     if (!ok) {
       const first = one(".has-error", form);
@@ -2580,12 +2964,37 @@
       if (latestGrossSummary) renderTasisWageCard(latestGrossSummary);
       return;
     }
+    const encRegBtn = event.target.closest("[data-enc-region]");
+    if (encRegBtn) {
+      activeEncRegion = encRegBtn.dataset.encRegion || "mapo";
+      for (const b of document.querySelectorAll("[data-enc-region]")) {
+        b.classList.toggle("is-on", b === encRegBtn);
+      }
+      if (latestPreviewPayload) renderEditorialDeepSections(latestPreviewPayload);
+      return;
+    }
+    const parentPlanBtn = event.target.closest("[data-parent-plan]");
+    if (parentPlanBtn) {
+      sessionDraft.parentPlan = parentPlanBtn.dataset.parentPlan || "self_sufficient";
+      for (const b of document.querySelectorAll("[data-parent-plan]")) {
+        b.classList.toggle("is-on", b === parentPlanBtn);
+      }
+      const out = one("[data-parent-plan-out]");
+      const labels = {
+        self_sufficient: "연금·노후 자립",
+        partial_support: "일부 생활·의료 보조",
+        full_care: "집중 부양·주거 대비",
+      };
+      if (out) out.textContent = labels[sessionDraft.parentPlan] || "연금·노후 자립";
+      return;
+    }
     const giftBtn = event.target.closest("[data-gift-man]");
     if (giftBtn) {
       for (const b of document.querySelectorAll("[data-gift-man]")) {
         b.classList.toggle("is-on", b === giftBtn);
       }
-      updateSingleGiftTaxPreview(Number(giftBtn.dataset.giftMan || 0));
+      sessionDraft.giftMan = Number(giftBtn.dataset.giftMan || 0);
+      updateSingleGiftTaxPreview(sessionDraft.giftMan);
       return;
     }
     const quickBtn = event.target.closest("[data-quick-target]");
@@ -2762,8 +3171,19 @@
   ];
   let latestGrossSummary = null;
   let activeTasisMode = "full";
+  let activeEncRegion = "mapo";
   let prefillHousingRefMan = 0;
   let prefillSavings3yMan = 0;
+  let prefillInst3yMan = 0;
+  const sessionDraft = {
+    hasExact: false,
+    netMan: 0,
+    finMan: 0,
+    debtMan: 0,
+    giftMan: 0,
+    allowanceCode: "none",
+    parentPlan: "self_sufficient",
+  };
 
   function estimateTasisTopPct(grossMan, mode) {
     const curve = mode === "all" ? TASIS_ALL_WORKERS : TASIS_FULL_YEAR;
@@ -2951,6 +3371,7 @@
 
       prefillHousingRefMan = Number(pf.housing_market_ref_manwon || 0);
       prefillSavings3yMan = Number(pf.savings_3y_floor_manwon || 0);
+      prefillInst3yMan = Number(pf.institutional_savings_3y_manwon || 0);
 
       const bar = one("[data-prefill-bar]");
       const chips = [];

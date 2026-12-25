@@ -1987,6 +1987,7 @@ body[data-page="questions"][data-ready="true"] .top {
   letter-spacing: -0.025em;
   color: #191f28;
   font-variant-numeric: tabular-nums;
+  word-break: keep-all;
 }
 .ed-hero-sub { margin: 12px 0 0; font-size: 15px; line-height: 1.52; color: #4e5968; }
 .ed-blue-strong { font-weight: 700; color: #3182f6; }
@@ -2014,13 +2015,20 @@ body[data-page="questions"][data-ready="true"] .top {
 .ed-split-gray { fill: #e5e8eb; }
 
 .ed-flow-list { list-style: none; margin: 20px 0 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
-.ed-flow-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ed-flow-item { display: flex; flex-direction: column; gap: 3px; }
+.ed-flow-top-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; }
+.ed-flow-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ed-flow-left { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.ed-dot { width: 10px; height: 10px; border-radius: 999px; flex: none; margin-top: 5px; }
+.ed-dot { width: 10px; height: 10px; border-radius: 999px; flex: none; margin-top: 2px; }
 .ed-dot-blue { background: #3182f6; }
+.ed-dot-teal { background: #0d9488; }
+.ed-dot-slate { background: #475569; }
 .ed-dot-gray { background: #d1d6db; }
-.ed-flow-title { margin: 0; font-size: 15px; font-weight: 600; color: #191f28; line-height: 1.38; }
-.ed-flow-sub { margin: 2px 0 0; font-size: 12px; color: #8b95a1; line-height: 1.45; }
+.ed-split-teal { fill: #0d9488; }
+.ed-split-slate { fill: #64748b; }
+.ed-flow-title { margin: 0; font-size: 15px; font-weight: 600; color: #191f28; line-height: 1.38; white-space: nowrap; }
+.ed-flow-sub { margin: 2px 0 0; font-size: 12.5px; color: #8b95a1; line-height: 1.48; word-break: keep-all; }
+.ed-flow-sub-indent { padding-left: 20px; }
 .ed-flow-right { text-align: right; flex: none; white-space: nowrap; }
 .ed-flow-amt { font-size: 15px; font-weight: 700; color: #191f28; }
 .ed-flow-pct-blue { font-size: 13px; font-weight: 600; color: #3182f6; margin-left: 4px; }
@@ -2140,4 +2148,203 @@ body[data-page="questions"][data-ready="true"] .top {
 .ed-m0 { margin: 0; }
 .ed-mt4 { margin-top: 4px; }
 .ed-mt8 { margin-top: 8px; }
+.ed-mt10 { margin-top: 10px; }
 .ed-mt12 { margin-top: 12px; }
+.ed-mt14 { margin-top: 14px; }
+
+.ed-head-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.ed-seg-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f2f4f6;
+}
+.ed-seg-chip {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  color: #6b7684;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ed-seg-chip.is-on {
+  background: #ffffff;
+  color: #191f28;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.ed-ready-stack {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ed-ready-card {
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: #f9fafb;
+  border: 1px solid #edf0f4;
+}
+.ed-ready-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ed-ready-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #191f28;
+}
+.ed-ready-unit {
+  font-size: 13px;
+  font-weight: 500;
+  color: #8b95a1;
+}
+.ed-ready-meta {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #4e5968;
+  word-break: keep-all;
+}
+.ed-ready-badge {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eef1f4;
+  color: #4e5968;
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.ed-ready-badge.is-blue {
+  background: #e8f3ff;
+  color: #3182f6;
+}
+
+.ed-comp-bar-wrap { margin-top: 16px; }
+.ed-comp-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.ed-comp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ed-comp-row.is-debt {
+  padding-top: 10px;
+  border-top: 1px dashed #e5e8eb;
+}
+.ed-comp-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.ed-comp-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #191f28;
+}
+.ed-comp-tag {
+  font-size: 12px;
+  color: #8b95a1;
+  margin-left: 3px;
+}
+.ed-comp-right {
+  flex: none;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 14.5px;
+  color: #191f28;
+}
+
+.ed-dsr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.ed-dsr-cell { padding: 12px; border-radius: 14px; background: #ffffff; border: 1px solid #e5e8eb; display: flex; flex-direction: column; gap: 4px; }
+.ed-dsr-cell.is-best { border-color: rgba(49, 130, 246, 0.35); background: #f4f9ff; }
+.ed-dsr-cell span { font-size: 11.5px; font-weight: 600; color: #4e5968; }
+.ed-dsr-cell strong { font-size: 14.5px; font-weight: 750; color: #191f28; }
+
+.ed-fam-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ed-fam-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #edf0f4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ed-fam-kicker {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #8b95a1;
+}
+.ed-fam-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #191f28;
+  word-break: keep-all;
+}
+.ed-fam-note {
+  font-size: 12px;
+  color: #6b7684;
+  line-height: 1.42;
+}
+.ed-fam-checklist {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e5e8eb;
+}
+.ed-fam-checklist.ed-m0 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.ed-fam-check-title {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #191f28;
+}
+.ed-fam-check-ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #4e5968;
+  word-break: keep-all;
+}
+.ed-fam-check-ul strong {
+  color: #191f28;
+  font-weight: 700;
+}

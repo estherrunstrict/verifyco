@@ -848,8 +848,21 @@ struct PlanCardView {
     loans: Vec<PolicyLoanRowView>,
     dsr_periodic_band: String,
     dsr_variable_band: String,
+    dsr_periodic_mid_manwon: i64,
     dsr_boost_note: Option<String>,
+    housing_headline_line1: &'static str,
+    housing_headline_line2: &'static str,
+    housing_jeonse_meta: String,
+    housing_jeonse_pct: u8,
+    housing_jeonse_bar_w: u16,
+    housing_buy_meta: String,
+    housing_buy_pct: u8,
+    housing_buy_bar_w: u16,
+    family_badge: &'static str,
+    family_headline_line1: &'static str,
+    family_headline_line2: &'static str,
     family_support_band: String,
+    family_annual_note: String,
     single_earner_note: &'static str,
     beotimmok_cap_note: &'static str,
     didimdol_cap_note: &'static str,
@@ -4125,8 +4138,77 @@ fn format_bp_rate(min_bp: u16, max_bp: u16) -> String {
     )
 }
 
+fn money_band_mid_manwon(band: &MoneyBand, fallback_man: i64) -> i64 {
+    match (band.from(), band.to()) {
+        (Some(lo), Some(hi)) => ((lo.0 + hi.0) / 2) / 10_000,
+        (Some(lo), None) => (lo.0 / 10_000).saturating_add(5_000),
+        (None, Some(hi)) => (hi.0 / 10_000) / 2,
+        (None, None) => fallback_man,
+    }
+}
+
+fn build_housing_reality_fields(
+    tier_mid_manwon: i64,
+    dsr_periodic_mid_manwon: i64,
+) -> (&'static str, &'static str, String, u8, u16, String, u8, u16) {
+    let mapo_jeonse = 65_000_i64;
+    let mapo_buy = 135_000_i64;
+    let own_cap = ((tier_mid_manwon.max(0) * 85) / 100).max(1_500);
+    let jeonse_loan_cap = dsr_periodic_mid_manwon.clamp(15_000, 35_000);
+    let buy_loan_cap = dsr_periodic_mid_manwon.max(20_000);
+
+    let jeonse_pct = ((own_cap * 100) / mapo_jeonse).clamp(6, 100) as u8;
+    let buy_pct = ((own_cap * 100) / mapo_buy).clamp(4, 100) as u8;
+    let jeonse_bar_w = ((320 * u32::from(jeonse_pct)) / 100) as u16;
+    let buy_bar_w = ((320 * u32::from(buy_pct)) / 100) as u16;
+
+    let jeonse_need = (mapo_jeonse - own_cap).max(0);
+    let jeonse_meta = if jeonse_need == 0 {
+        "예상 필요 ~6.5억 원 · 대출 없이 자기자본 충당 가능".to_owned()
+    } else {
+        format!(
+            "예상 필요 ~6.5억 원 · 전세대출 ~{} 필요",
+            format_eok(jeonse_need)
+        )
+    };
+
+    let buy_need = (mapo_buy - own_cap).max(0);
+    let buy_meta = if buy_need <= buy_loan_cap {
+        format!(
+            "예상 필요 ~13.5억 원 · 주기형 주담대 ~{} 활용 가능",
+            format_eok(buy_need)
+        )
+    } else {
+        format!(
+            "예상 필요 ~13.5억 원 · 대출 외 추가 자금 ~{} 필요",
+            format_eok(buy_need - buy_loan_cap)
+        )
+    };
+
+    let (h1, h2) = if own_cap + buy_loan_cap >= mapo_buy && own_cap >= 38_000 {
+        ("서울 마포·성동에서", "24평 매매·전세 모두 사정권이에요")
+    } else if own_cap + jeonse_loan_cap >= mapo_jeonse {
+        ("서울 마포·성동에서", "전세 24평까지 바로 가능해요")
+    } else {
+        ("서울 평균·수도권 역세권", "신혼 전세 24평부터 안정적이에요")
+    };
+
+    (
+        h1,
+        h2,
+        jeonse_meta,
+        jeonse_pct,
+        jeonse_bar_w,
+        buy_meta,
+        buy_pct,
+        buy_bar_w,
+    )
+}
+
 fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -> PlanCardView {
     let Some(p) = plan_opt else {
+        let (h1, h2, jm, jp, jw, bm, bp, bw) =
+            build_housing_reality_fields(tier_mid_manwon, 35_000);
         return PlanCardView {
             combined_gross_band: "산출 중".to_owned(),
             solo_special_unlocked: false,
@@ -4135,8 +4217,21 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
             loans: Vec::new(),
             dsr_periodic_band: "-".to_owned(),
             dsr_variable_band: "-".to_owned(),
+            dsr_periodic_mid_manwon: 35_000,
             dsr_boost_note: None,
+            housing_headline_line1: h1,
+            housing_headline_line2: h2,
+            housing_jeonse_meta: jm,
+            housing_jeonse_pct: jp,
+            housing_jeonse_bar_w: jw,
+            housing_buy_meta: bm,
+            housing_buy_pct: bp,
+            housing_buy_bar_w: bw,
+            family_badge: "양가 재무 점검",
+            family_headline_line1: "양가 부모 부양과 지원 일정을",
+            family_headline_line2: "결혼 예산표에 함께 맞춰 보세요",
             family_support_band: "없음~소액".to_owned(),
+            family_annual_note: "개인별 송금액은 비공개 · 합산 유출만 반영".to_owned(),
             single_earner_note: "육아휴직·금리 변동 대비 6개월 비상예비자금을 유지하세요",
             beotimmok_cap_note: "순자산 상한 3.45억 기준",
             didimdol_cap_note: "순자산 상한 5.11억 기준",
@@ -4235,6 +4330,39 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         AssetCapStatus::AboveCap => "디딤돌 순자산 상한(5.11억) 상회 → 보금자리론·시중은행 권장",
     };
 
+    let dsr_periodic_mid_manwon =
+        money_band_mid_manwon(&p.stress_dsr.periodic_limit, 40_000).max(15_000);
+    let (h1, h2, jm, jp, jw, bm, bp, bw) =
+        build_housing_reality_fields(tier_mid_manwon, dsr_periodic_mid_manwon);
+    let fam_mid_man = money_band_mid_manwon(&p.family.monthly_family_support, 0);
+    let (family_badge, family_headline_line1, family_headline_line2) = if fam_mid_man <= 15 {
+        (
+            "독립 현금흐름",
+            "양가 정기 부양 부담이 낮아",
+            "신혼 초기 종잣돈 축적에 유리해요",
+        )
+    } else if p.family.single_earner_buffer_ok {
+        (
+            "부양 반영 후 안정",
+            "양가 정기 부모 지원을 반영해도",
+            "신혼 실질 저축 체력이 안정적이에요",
+        )
+    } else {
+        (
+            "부양·고정비 조율 권장",
+            "양가 정기 지원과 주거 고정비를",
+            "결혼 전 미리 조율해 두면 안전해요",
+        )
+    };
+    let family_annual_note = if fam_mid_man <= 5 {
+        "정기 송금 없음~소액 · 명절·생신 경조사 예산만 별도 편성 권장".to_owned()
+    } else {
+        format!(
+            "연간 약 {} 규모 고정 유출 반영 완료 (개인별 내역 비공개)",
+            format_eok(fam_mid_man * 12)
+        )
+    };
+
     PlanCardView {
         combined_gross_band: money_band(&p.combined_annual_gross),
         solo_special_unlocked: p.solo_special_unlocked,
@@ -4243,12 +4371,25 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         loans,
         dsr_periodic_band: money_band(&p.stress_dsr.periodic_limit),
         dsr_variable_band: money_band(&p.stress_dsr.variable_limit),
+        dsr_periodic_mid_manwon,
         dsr_boost_note,
+        housing_headline_line1: h1,
+        housing_headline_line2: h2,
+        housing_jeonse_meta: jm,
+        housing_jeonse_pct: jp,
+        housing_jeonse_bar_w: jw,
+        housing_buy_meta: bm,
+        housing_buy_pct: bp,
+        housing_buy_bar_w: bw,
+        family_badge,
+        family_headline_line1,
+        family_headline_line2,
         family_support_band: money_band(&p.family.monthly_family_support),
+        family_annual_note,
         single_earner_note: if p.family.single_earner_buffer_ok {
-            "육아휴직(1인 소득 전환) 시에도 기초 지출·가족 지원비 방어 가능"
+            "육아휴직(1인 소득 전환)·부모 부양 동시 발생 시에도 기초 지출 방어 가능"
         } else {
-            "1인 소득 전환·금리 상승에 대비해 월 고정 원리금을 보수적으로 잡으세요"
+            "1인 소득 전환·돌발 부양비 대비 월 고정 원리금을 보수적으로 잡으세요"
         },
         beotimmok_cap_note,
         didimdol_cap_note,

@@ -62,6 +62,102 @@
 
   <div class="ed-divider"></div>
 
+  <section class="ed-section" aria-label="주거 현실 진단" data-couple-housing data-tier-mid="{{ view.plan.tier_mid_manwon }}" data-dsr-mid="{{ view.plan.dsr_periodic_mid_manwon }}">
+    <div class="ed-head-split">
+      <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
+      <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거 지역 선택">
+        <button type="button" class="ed-seg-chip is-on" data-r2-region="mapo">서울 마포·성동</button>
+        <button type="button" class="ed-seg-chip" data-r2-region="seoul">서울 평균</button>
+        <button type="button" class="ed-seg-chip" data-r2-region="metro">수도권 역세권</button>
+      </div>
+    </div>
+    <h2 class="ed-h2" data-r2-housing-headline>{{ view.plan.housing_headline_line1 }}<br>{{ view.plan.housing_headline_line2 }}</h2>
+    <p class="ed-sec-sub" data-r2-housing-sub>두 사람 합산 순자산 구간과 2026 정책자금·주기형 주담대 한도를 함께 반영한 진단이에요.</p>
+
+    <div class="ed-ready-stack">
+      <div class="ed-ready-card">
+        <div class="ed-ready-top">
+          <div>
+            <p class="ed-ready-title">신혼 전세 <span class="ed-ready-unit">(24평 평균)</span></p>
+            <p class="ed-ready-meta tnum" data-r2-jeonse-meta>{{ view.plan.housing_jeonse_meta }}</p>
+          </div>
+          <span class="ed-ready-badge is-blue tnum" data-r2-jeonse-pct>{{ view.plan.housing_jeonse_pct }}% 준비됨</span>
+        </div>
+        <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="{{ view.plan.housing_jeonse_bar_w }}" height="6" rx="3" class="ed-gauge-fill" data-r2-jeonse-bar/></svg>
+      </div>
+
+      <div class="ed-ready-card">
+        <div class="ed-ready-top">
+          <div>
+            <p class="ed-ready-title">아파트 매매 <span class="ed-ready-unit">(24평 평균)</span></p>
+            <p class="ed-ready-meta tnum" data-r2-buy-meta>{{ view.plan.housing_buy_meta }}</p>
+          </div>
+          <span class="ed-ready-badge tnum" data-r2-buy-pct>{{ view.plan.housing_buy_pct }}% 준비됨</span>
+        </div>
+        <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="{{ view.plan.housing_buy_bar_w }}" height="6" rx="3" class="ed-bar-peer" data-r2-buy-bar/></svg>
+      </div>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-section" aria-label="합산 자산 성격 및 유동성 배분">
+    <p class="ed-sec-kicker">자산 성격 · 유동성 구조</p>
+    <h2 class="ed-h2">신혼집 계약금과 예식비를<br>침범 없이 나누는 구조예요</h2>
+    <p class="ed-sec-sub">각자의 계좌·종목·부동산 원본은 비공개로 보호하며, 합산 가용 자금의 최적 유동성 비중을 제안해요.</p>
+
+    <svg class="ed-split-svg ed-mt14" viewBox="0 0 360 12" role="img" aria-label="주거·예식·비상 유동성 비중 바">
+      <rect x="0" y="0" width="282" height="12" rx="4" class="ed-split-blue"/>
+      <rect x="286" y="0" width="35" height="12" rx="4" class="ed-split-teal"/>
+      <rect x="325" y="0" width="35" height="12" rx="4" class="ed-split-slate"/>
+    </svg>
+
+    <ul class="ed-comp-list">
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">주거 계약·잔금 가용분</span>
+            <span class="ed-comp-tag">(전세보증금·매매 자기자본)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong>{{ view.ed.alloc_housing }}</strong>
+          <span class="ed-flow-pct-blue">80%</span>
+        </div>
+      </li>
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-teal" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">예식·혼수 즉시 현금분</span>
+            <span class="ed-comp-tag">(단기 CMA·예적금 권장)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong>{{ view.ed.alloc_wedding }}</strong>
+          <span class="ed-flow-pct-muted">10%</span>
+        </div>
+      </li>
+      <li class="ed-comp-row">
+        <div class="ed-comp-left">
+          <span class="ed-dot ed-dot-slate" aria-hidden="true"></span>
+          <div>
+            <span class="ed-comp-name">입주·가족 안전 예비금</span>
+            <span class="ed-comp-tag">(6개월 생활·의료 완충)</span>
+          </div>
+        </div>
+        <div class="ed-comp-right tnum">
+          <strong>{{ view.ed.alloc_reserve }}</strong>
+          <span class="ed-flow-pct-muted">10%</span>
+        </div>
+      </li>
+    </ul>
+    <p class="ed-pub-note ed-mt8">원본 금액은 비공개로 합산되었어요 · 누구의 자산이 얼마인지는 서로에게 절대 공개되지 않아요</p>
+  </section>
+
+  <div class="ed-divider"></div>
+
   <section class="ed-section" aria-label="월 현금흐름 및 저축률 비교">
     <p class="ed-sec-kicker">월 현금흐름 · 저축 체력</p>
     <h2 class="ed-h2">월 소득의 {{ view.ed.cf_rate_obj }}<br>저축하고 있어요</h2>
@@ -82,29 +178,29 @@
 
     <ul class="ed-flow-list">
       <li class="ed-flow-item">
-        <div class="ed-flow-left">
-          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
-          <div>
+        <div class="ed-flow-top-line">
+          <div class="ed-flow-title-wrap">
+            <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
             <p class="ed-flow-title">월 저축·투자</p>
-            <p class="ed-flow-sub">{{ view.ed.cf_accum_1y_note }}</p>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt">{{ view.ed.cf_monthly_savings }}</span>
+            <span class="ed-flow-pct-blue">{{ view.ed.cf_rate }}</span>
           </div>
         </div>
-        <div class="ed-flow-right tnum">
-          <span class="ed-flow-amt">{{ view.ed.cf_monthly_savings }}</span>
-          <span class="ed-flow-pct-blue">{{ view.ed.cf_rate }}</span>
-        </div>
+        <p class="ed-flow-sub ed-flow-sub-indent">{{ view.ed.cf_accum_1y_note }}</p>
       </li>
       <li class="ed-flow-item">
-        <div class="ed-flow-left">
-          <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
-          <div>
+        <div class="ed-flow-top-line">
+          <div class="ed-flow-title-wrap">
+            <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
             <p class="ed-flow-title">월 소비·지출</p>
-            <p class="ed-flow-sub">{{ view.ed.cf_spend_sub }}</p>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt">{{ view.ed.cf_spend_share }}</span>
           </div>
         </div>
-        <div class="ed-flow-right tnum">
-          <span class="ed-flow-amt">{{ view.ed.cf_spend_share }}</span>
-        </div>
+        <p class="ed-flow-sub ed-flow-sub-indent">{{ view.ed.cf_spend_sub }}</p>
       </li>
     </ul>
 
@@ -242,15 +338,34 @@
       <p class="ed-compare-insight ed-mt10"><strong class="ed-blue-strong">{{ boost }}</strong></p>
       {% endif %}
     </div>
+  </section>
 
-    <div class="ed-compare-box ed-mt12" data-marriage-sim data-tier-mid="{{ view.plan.tier_mid_manwon }}">
-      <p class="ed-compare-title">가족 재무 &amp; 결혼·증여세 실시간 시뮬레이터</p>
-      <div class="ed-fam-summary">
-        <div class="ed-fam-line"><span>월 합산 고정 가족 지원</span><strong class="tnum">{{ view.plan.family_support_band }}</strong></div>
-        <div class="ed-fam-line"><span>자산 상한 진단 (전세)</span><span>{{ view.plan.beotimmok_cap_note }}</span></div>
-        <div class="ed-fam-line"><span>자산 상한 진단 (매매)</span><span>{{ view.plan.didimdol_cap_note }}</span></div>
+  <div class="ed-divider"></div>
+
+  <section class="ed-section" aria-label="부모 부양 정보 및 양가 재무 진단">
+    <div class="ed-pill-row">
+      <span class="ed-sec-kicker ed-m0">부모 부양 · 양가 재무 진단</span>
+      <span class="ed-tint-badge">{{ view.plan.family_badge }}</span>
+    </div>
+    <h2 class="ed-h2">{{ view.plan.family_headline_line1 }}<br>{{ view.plan.family_headline_line2 }}</h2>
+    <p class="ed-sec-sub">어느 쪽의 부모 부양 지출인지는 비공개로 보호하며, 두 사람의 합산 현금흐름 완충력과 혼인 증여 비과세 한도만 함께 점검해요.</p>
+
+    <div class="ed-compare-box ed-mt14" data-marriage-sim data-tier-mid="{{ view.plan.tier_mid_manwon }}">
+      <div class="ed-fam-grid">
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">양가 합산 월 정기 부모님 지원</span>
+          <strong class="ed-fam-val tnum">{{ view.plan.family_support_band }}</strong>
+          <span class="ed-fam-note">{{ view.plan.family_annual_note }}</span>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">육아·외벌이 전환 &amp; 부모 부양 동시 완충력</span>
+          <strong class="ed-fam-val">{{ view.plan.single_earner_note }}</strong>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">정책자금 순자산 상한 대조 (증여 전 기준)</span>
+          <strong class="ed-fam-val">전세: {{ view.plan.beotimmok_cap_note }}<br>매매: {{ view.plan.didimdol_cap_note }}</strong>
+        </div>
       </div>
-      <p class="ed-pub-note ed-mt6">{{ view.plan.single_earner_note }}</p>
 
       <div class="ed-sim-sliders">
         <div class="ed-sim-row">
@@ -270,6 +385,15 @@
           <input id="sim-wedding-cost" type="range" min="2000" max="10000" step="500" value="5900" class="ed-range" data-sim-wed-input>
           <p class="ed-sim-hint" data-sim-wed-note>2026 평균(5,912만 원) 대비 절감분은 신혼집 자기자본으로 바로 전환돼요</p>
         </div>
+      </div>
+
+      <div class="ed-fam-checklist">
+        <p class="ed-fam-check-title">혼전 양가 부모 부양 · 재무 합의 3대 체크포인트</p>
+        <ul class="ed-fam-check-ul">
+          <li><strong>양가 노후연금·실손보험</strong> — 부모님 국민·퇴직·주택연금 및 실손의료보험 유지 여부 상호 확인</li>
+          <li><strong>정기 용돈 vs 경조사 한도</strong> — 매월 고정 지원금과 명절·생신 비정기 예산의 연간 기준선 합의</li>
+          <li><strong>돌발 의료·간병비 원칙</strong> — 의료비 발생 시 형제간 분담 기준 및 신혼 생활비 계좌와의 분리</li>
+        </ul>
       </div>
     </div>
   </section>

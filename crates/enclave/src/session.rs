@@ -218,6 +218,16 @@ pub struct PersonalFactSummary {
     pub years: Vec<PersonalYearSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub housing: Option<PersonalHousingSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_assets_band: Option<PersonalBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance_to_parents: Option<AllowanceToParents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rent_by_transfer: Option<RentByTransfer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_transfers: Option<OtherTransfers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_cohort_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +291,38 @@ const PERSONAL_ACCUM_EDGES: [i64; 10] = [
     35_000 * PERSONAL_MAN,
     50_000 * PERSONAL_MAN,
 ];
+const PERSONAL_NET_ASSET_EDGES: [i64; 17] = [
+    -5_000 * PERSONAL_MAN,
+    0,
+    2_000 * PERSONAL_MAN,
+    5_000 * PERSONAL_MAN,
+    8_000 * PERSONAL_MAN,
+    12_000 * PERSONAL_MAN,
+    16_000 * PERSONAL_MAN,
+    20_000 * PERSONAL_MAN,
+    25_000 * PERSONAL_MAN,
+    30_000 * PERSONAL_MAN,
+    35_000 * PERSONAL_MAN,
+    42_000 * PERSONAL_MAN,
+    50_000 * PERSONAL_MAN,
+    65_000 * PERSONAL_MAN,
+    80_000 * PERSONAL_MAN,
+    100_000 * PERSONAL_MAN,
+    150_000 * PERSONAL_MAN,
+];
+
+fn age_cohort_label_2026(birth_year: i64) -> String {
+    let age = (2026_i64).saturating_sub(birth_year);
+    match age {
+        ..=24 => "20대 초반".to_owned(),
+        25..=29 => "20대 후반".to_owned(),
+        30..=34 => "30대 초반".to_owned(),
+        35..=39 => "30대 후반".to_owned(),
+        40..=44 => "40대 초반".to_owned(),
+        45..=49 => "40대 후반".to_owned(),
+        _ => "50대 이상".to_owned(),
+    }
+}
 const PERSONAL_SCALE: i64 = 6;
 
 fn band_from_edges(edges: &[i64], won: i64) -> PersonalBand {
@@ -605,6 +647,14 @@ fn summarize_personal_facts(
         variation,
         years,
         housing,
+        net_assets_band: Some(band_from_edges(
+            &PERSONAL_NET_ASSET_EDGES,
+            v.net_assets.won().0,
+        )),
+        allowance_to_parents: Some(v.allowance_to_parents),
+        rent_by_transfer: Some(v.rent_by_transfer),
+        other_transfers: Some(v.other_transfers),
+        age_cohort_label: Some(age_cohort_label_2026(i64::from(v.birth_year.get()))),
     }
 }
 

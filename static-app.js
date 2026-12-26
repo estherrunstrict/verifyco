@@ -373,7 +373,7 @@
     if (counter) counter.textContent = count === 3 ? "READY ✓" : count + " / 3";
   }
 
-  function bucketNet(man) { return Math.round(man / 5000) * 5000; }
+  function bucketNet(man) { return Math.round(man / 1000) * 1000; }
   function bucketFlow(man) { return Math.max(0, Math.round(man / 50) * 50); }
 
   function encodePayload(obj) {
@@ -420,26 +420,49 @@
     return "1,000만 원 이상";
   }
 
+  const DENSE_NET_EDGES_MAN = [
+    -10000, -5000, -2000, 0,
+    3000, 6000, 9000, 12000, 15000, 18000, 21000, 24000, 27000, 30000,
+    35000, 40000, 45000, 50000, 55000, 60000, 65000, 70000, 75000, 80000, 85000, 90000, 95000, 100000,
+    110000, 120000, 130000, 140000, 150000, 160000, 170000, 180000, 190000, 200000,
+    225000, 250000, 275000, 300000, 350000, 400000, 500000,
+  ];
+
+  function findDenseAssetBounds(man) {
+    if (man < DENSE_NET_EDGES_MAN[0]) return [null, DENSE_NET_EDGES_MAN[0]];
+    for (let i = 0; i < DENSE_NET_EDGES_MAN.length - 1; i++) {
+      if (man < DENSE_NET_EDGES_MAN[i + 1]) {
+        return [DENSE_NET_EDGES_MAN[i], DENSE_NET_EDGES_MAN[i + 1]];
+      }
+    }
+    return [DENSE_NET_EDGES_MAN[DENSE_NET_EDGES_MAN.length - 1], null];
+  }
+
+  function formatBandEdge(man) {
+    if (man === 0) return "0원";
+    const neg = man < 0;
+    const abs = Math.round(Math.abs(man));
+    const sign = neg ? "-" : "";
+    if (abs >= 10000) {
+      if (abs % 10000 === 0) return sign + (abs / 10000).toLocaleString("ko-KR") + "억";
+      if (abs % 1000 === 0) return sign + (abs / 10000).toFixed(1) + "억";
+      return sign + (abs / 10000).toFixed(2) + "억";
+    }
+    return sign + abs.toLocaleString("ko-KR") + "만";
+  }
+
   function formatAssetBand(man) {
-    if (man < 0) return "0원 미만";
-    if (man < 5000) return "5,000만 원 미만";
-    if (man < 10000) return "5,000만~1억 원";
-    if (man < 20000) return "1억~2억 원";
-    if (man < 30000) return "2억~3억 원";
-    if (man < 50000) return "3억~5억 원";
-    if (man < 100000) return "5억~10억 원";
-    return "10억 원 이상";
+    const [lo, hi] = findDenseAssetBounds(man);
+    if (lo === null && hi !== null) return formatBandEdge(hi) + " 원 미만";
+    if (lo !== null && hi === null) return formatBandEdge(lo) + " 원 이상";
+    return formatBandEdge(lo) + "~" + formatBandEdge(hi) + " 원";
   }
 
   function assetBandMidpoint(man) {
-    if (man < 0) return 1000;
-    if (man < 5000) return 3000;
-    if (man < 10000) return 7500;
-    if (man < 20000) return 15000;
-    if (man < 30000) return 25000;
-    if (man < 50000) return 40000;
-    if (man < 100000) return 75000;
-    return 120000;
+    const [lo, hi] = findDenseAssetBounds(man);
+    if (lo !== null && hi !== null) return Math.round((lo + hi) / 2);
+    if (lo !== null) return lo + 25000;
+    return Math.max(500, (hi || 0) - 2000);
   }
 
   function assetTierLabel(man) {

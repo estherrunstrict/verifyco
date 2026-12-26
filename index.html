@@ -29,7 +29,7 @@
     <nav class="wp-nav-left" aria-label="주요 섹션">
       <a href="#preview">미리보기</a>
       <a href="#inside">항목</a>
-      <a href="#trust">원칙</a>
+      <a href="#dataflow">보안 흐름</a>
       <a href="#milestones">순서</a>
     </nav>
     <a class="wp-wordmark" href="./" aria-label="FairProve 홈">fairprove</a>
@@ -224,6 +224,83 @@
           <h3>동시 공개</h3>
           <p>둘 다 마쳐야 함께 열려요.</p>
         </button>
+      </div>
+    </section>
+
+        <section class="fp-flow" id="dataflow" aria-label="개인정보 무저장 데이터 흐름">
+      <div class="fp-flow-head">
+        <div>
+          <p class="wp-eyebrow">DATA FLOW · ZERO STORAGE</p>
+          <h2 class="fp-section-title">내 정보는 어디로 갈까요?</h2>
+          <p class="fp-flow-sub">원본은 보안 메모리에서 한 번만 지나가고, 합산 구간만 남아요.</p>
+        </div>
+        <div class="fp-seg" role="tablist" aria-label="데이터 흐름 방식 선택">
+          <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-flow-mode="verified">간편인증 흐름</button>
+          <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-flow-mode="free">무료 계산 흐름</button>
+        </div>
+      </div>
+
+      <div class="fp-flow-track" role="list" aria-label="4단계 데이터 보호 흐름">
+        <button type="button" class="fp-flow-node is-active" role="listitem" data-flow-node="0">
+          <span class="fp-flow-step">01</span>
+          <img class="fp-flow-icon" src="./icon-phone.png" alt="" width="68" height="68" data-flow-icon="0">
+          <strong data-flow-title="0">직접 승인</strong>
+          <small data-flow-badge="0">카카오 · 토스 · PASS</small>
+        </button>
+
+        <div class="fp-flow-arrow" aria-hidden="true"><span></span></div>
+
+        <button type="button" class="fp-flow-node is-enclave" role="listitem" data-flow-node="1">
+          <span class="fp-flow-step">02 · 격리</span>
+          <img class="fp-flow-icon" src="./icon-lock.png" alt="" width="68" height="68" data-flow-icon="1">
+          <strong data-flow-title="1">보안 메모리 변환</strong>
+          <small data-flow-badge="1">RAM 전용 · DB 없음</small>
+        </button>
+
+        <div class="fp-flow-arrow is-green" aria-hidden="true"><span></span></div>
+
+        <button type="button" class="fp-flow-node is-wipe" role="listitem" data-flow-node="2">
+          <span class="fp-flow-step">03 · 소거</span>
+          <img class="fp-flow-icon" src="./icon-wipe.png" alt="" width="68" height="68" data-flow-icon="2">
+          <strong data-flow-title="2">원본 즉시 삭제</strong>
+          <small data-flow-badge="2">변환 직후 0x00 덮어쓰기</small>
+        </button>
+
+        <div class="fp-flow-arrow" aria-hidden="true"><span></span></div>
+
+        <button type="button" class="fp-flow-node" role="listitem" data-flow-node="3">
+          <span class="fp-flow-step">04 · 공개</span>
+          <img class="fp-flow-icon" src="./icon-pair.png" alt="" width="68" height="68" data-flow-icon="3">
+          <strong data-flow-title="3">합산 구간만 공개</strong>
+          <small data-flow-badge="3">1인 금액 제외 · 역산 불가</small>
+        </button>
+      </div>
+
+      <div class="fp-flow-detail" aria-live="polite">
+        <strong data-flow-detail-title>01 · 직접 승인</strong>
+        <p data-flow-detail-body>본인 휴대폰 공식 앱에서 직접 서명해요. 비밀번호나 인증서를 서버에 맡기지 않아요.</p>
+      </div>
+
+      <div class="fp-flow-ledger" aria-label="저장 여부 비교">
+        <div class="fp-ledger-card is-wiped">
+          <span class="fp-ledger-label">사라지는 것 · 저장 안 함</span>
+          <div class="fp-ledger-chips" data-flow-wiped>
+            <span>홈택스 원본</span>
+            <span>개인 연봉</span>
+            <span>통장 잔고</span>
+            <span>상세 주소</span>
+            <span>연도별 수치</span>
+          </div>
+        </div>
+        <div class="fp-ledger-card is-kept">
+          <span class="fp-ledger-label">남는 것 · 합산 리포트만</span>
+          <div class="fp-ledger-chips" data-flow-kept>
+            <span>합산 저축 여력 구간</span>
+            <span>저축률 구간</span>
+            <span>클린 패스 여부</span>
+            <span>공시가격 구간(선택)</span>
+          </div>
+        </div>
       </div>
     </section>
 

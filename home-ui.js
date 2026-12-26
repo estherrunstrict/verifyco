@@ -116,7 +116,83 @@
           ctaLink.classList.toggle("wp-btn-orange", activeMode === "verified");
           ctaLink.classList.toggle("wp-btn-dark", activeMode !== "verified");
         }
-        updateSim();
+    
+    const flowData = {
+      verified: {
+        nodes: [
+          { icon: "./icon-phone.png", title: "직접 승인", badge: "카카오 · 토스 · PASS", detailTitle: "01 · 직접 승인", detailBody: "본인 휴대폰 공식 앱에서 직접 서명해요. 비밀번호나 인증서를 서버에 맡기지 않아요." },
+          { icon: "./icon-lock.png", title: "보안 메모리 변환", badge: "RAM 전용 · DB 없음", detailTitle: "02 · 독립 보안 메모리 (Enclave)", detailBody: "독립 보안 영역 메모리에서만 구간으로 바꿔요. 디스크·로그·DB에 연결하지 않아요." },
+          { icon: "./icon-wipe.png", title: "원본 즉시 삭제", badge: "변환 직후 0x00 덮어쓰기", detailTitle: "03 · 원본 즉시 소거 (Zeroize)", detailBody: "구간 계산이 끝나자마자 연봉·잔고·주소 원본 버퍼를 메모리에서 즉시 덮어써 지워요." },
+          { icon: "./icon-pair.png", title: "합산 구간만 공개", badge: "1인 금액 제외 · 역산 불가", detailTitle: "04 · 봉인 토큰 → 동시 공개", detailBody: "두 사람이 모두 마쳐야만 넓은 합산 구간과 클린 패스 여부가 동시에 열려요." },
+        ],
+        wiped: ["홈택스 원본", "개인 연봉", "통장 잔고", "상세 주소", "연도별 수치"],
+        kept: ["합산 저축 여력 구간", "저축률 구간", "클린 패스 여부", "공시가격 구간(선택)"],
+      },
+      free: {
+        nodes: [
+          { icon: "./icon-doc.png", title: "직접 입력", badge: "회원가입 · 로그인 없음", detailTitle: "01 · 비공개 직접 입력", detailBody: "상대방에게 보이지 않는 나만의 화면에 예상 숫자를 입력해요." },
+          { icon: "./icon-chart.png", title: "공표통계 비교", badge: "가계금융복지조사 기준", detailTitle: "02 · 메모리 계산", detailBody: "국가데이터처 공표통계 분포와 비교해 구간 값만 즉시 계산해요." },
+          { icon: "./icon-wipe.png", title: "입력값 즉시 삭제", badge: "원본 숫자 미저장", detailTitle: "03 · 입력값 즉시 소거", detailBody: "두 사람의 계산이 끝나면 입력했던 개별 숫자는 즉시 지워져요." },
+          { icon: "./icon-pair.png", title: "합산 출발선 공개", badge: "순자산 4단계 · 예상 저축", detailTitle: "04 · 합산 예상치 동시 공개", detailBody: "개인별 금액 없이 합산 순자산 등급과 월 저축 예상치만 함께 열려요." },
+        ],
+        wiped: ["내 입력 순자산", "상대 입력 순자산", "개인 소득·지출 숫자"],
+        kept: ["합산 순자산 4단계", "예상 월 저축 구간", "저축률 구간"],
+      },
+    };
+    let activeFlowMode = "verified";
+    let activeFlowIdx = 0;
+    const flowModeBtns = all("[data-flow-mode]");
+    const flowNodeBtns = all("[data-flow-node]");
+    const flowDetailTitle = one("[data-flow-detail-title]");
+    const flowDetailBody = one("[data-flow-detail-body]");
+    const flowWiped = one("[data-flow-wiped]");
+    const flowKept = one("[data-flow-kept]");
+    const renderChips = (el, items) => {
+      if (!el) return;
+      el.textContent = "";
+      for (const text of items) {
+        const span = document.createElement("span");
+        span.textContent = text;
+        el.append(span);
+      }
+    };
+    const renderFlow = () => {
+      const data = flowData[activeFlowMode];
+      if (!data) return;
+      data.nodes.forEach((n, idx) => {
+        const icon = one('[data-flow-icon="' + idx + '"]');
+        const title = one('[data-flow-title="' + idx + '"]');
+        const badge = one('[data-flow-badge="' + idx + '"]');
+        if (icon) icon.src = n.icon;
+        if (title) title.textContent = n.title;
+        if (badge) badge.textContent = n.badge;
+      });
+      const current = data.nodes[activeFlowIdx] || data.nodes[0];
+      if (flowDetailTitle) flowDetailTitle.textContent = current.detailTitle;
+      if (flowDetailBody) flowDetailBody.textContent = current.detailBody;
+      for (const b of flowNodeBtns) b.classList.toggle("is-active", Number(b.dataset.flowNode) === activeFlowIdx);
+      renderChips(flowWiped, data.wiped);
+      renderChips(flowKept, data.kept);
+    };
+    for (const btn of flowModeBtns) {
+      btn.addEventListener("click", () => {
+        activeFlowMode = btn.dataset.flowMode === "free" ? "free" : "verified";
+        for (const b of flowModeBtns) {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        renderFlow();
+      });
+    }
+    for (const btn of flowNodeBtns) {
+      btn.addEventListener("click", () => {
+        activeFlowIdx = Number(btn.dataset.flowNode) || 0;
+        renderFlow();
+      });
+    }
+
+    updateSim();
       });
     }
 

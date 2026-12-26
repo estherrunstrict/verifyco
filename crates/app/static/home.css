@@ -1054,6 +1054,240 @@ button { font: inherit; }
 .fp-step-caption strong { font-size: 14.5px; font-weight: 750; color: var(--ap-blue); }
 .fp-step-caption p { margin: 0; font-size: 15.5px; font-weight: 650; color: var(--ap-ink); }
 
+/* Data Flow — Zero-Storage Visual Diagram */
+.fp-sim, .wp-inside, .wp-manifesto, .fp-flow, .wp-milestones, .fp-faq {
+  scroll-margin-top: 88px;
+}
+.fp-flow {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.fp-flow-head {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  justify-content: space-between;
+}
+.fp-flow-sub {
+  margin: 8px 0 0;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+.fp-flow-track {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.fp-flow-node {
+  flex: 1;
+  border: 1.5px solid var(--glass-hairline);
+  border-radius: 24px;
+  background: var(--glass-bg-strong);
+  box-shadow: var(--glass-shadow);
+  padding: 20px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ap-ink);
+  transition: transform 160ms var(--ease-apple), border-color 160ms var(--ease-apple), box-shadow 160ms var(--ease-apple);
+}
+.fp-flow-node:hover { transform: translateY(-2px); }
+.fp-flow-node.is-enclave {
+  border-style: dashed;
+  border-color: var(--ap-blue-line);
+  background: var(--glass-bg-tint);
+}
+.fp-flow-node.is-wipe {
+  border-color: rgba(5, 150, 105, 0.28);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92) 0%, rgba(236, 253, 245, 0.72) 100%);
+}
+.fp-flow-node.is-active {
+  border-style: solid;
+  border-color: var(--ap-blue);
+  box-shadow: 0 18px 36px -18px rgba(0, 113, 227, 0.34), var(--glass-shadow);
+}
+.fp-flow-node.is-wipe.is-active {
+  border-color: var(--ap-green);
+  box-shadow: 0 18px 36px -18px rgba(5, 150, 105, 0.34), var(--glass-shadow);
+}
+.fp-flow-step {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--ap-blue);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ap-blue-soft);
+}
+.fp-flow-node.is-wipe .fp-flow-step {
+  color: var(--ap-green);
+  background: var(--ap-green-soft);
+}
+.fp-flow-icon {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.14));
+}
+.fp-flow-node strong {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+.fp-flow-node small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ap-muted);
+}
+.fp-flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  position: relative;
+}
+.fp-flow-arrow span {
+  display: block;
+  width: 2px;
+  height: 100%;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 113, 227, 0.55) 0 5px,
+    transparent 5px 10px
+  );
+  animation: fpFlowDown 1.2s linear infinite;
+}
+.fp-flow-arrow.is-green span {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(5, 150, 105, 0.65) 0 5px,
+    transparent 5px 10px
+  );
+}
+@keyframes fpFlowDown {
+  from { background-position: 0 0; }
+  to { background-position: 0 10px; }
+}
+@keyframes fpFlowRight {
+  from { background-position: 0 0; }
+  to { background-position: 10px 0; }
+}
+.fp-flow-detail {
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fp-flow-detail strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ap-blue);
+}
+.fp-flow-detail p {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ap-ink-2);
+  word-break: keep-all;
+}
+.fp-flow-ledger {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.fp-ledger-card {
+  border-radius: 20px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--glass-hairline);
+}
+.fp-ledger-card.is-wiped {
+  background: rgba(15, 23, 42, 0.03);
+}
+.fp-ledger-card.is-kept {
+  background: var(--ap-green-soft);
+  border-color: rgba(5, 150, 105, 0.22);
+}
+.fp-ledger-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ap-muted);
+}
+.fp-ledger-card.is-kept .fp-ledger-label {
+  color: var(--ap-green);
+}
+.fp-ledger-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fp-ledger-chips span {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.fp-ledger-card.is-wiped .fp-ledger-chips span {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ap-muted);
+  text-decoration: line-through;
+  text-decoration-color: rgba(110, 110, 115, 0.45);
+}
+.fp-ledger-card.is-kept .fp-ledger-chips span {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ap-ink);
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.08);
+}
+
+@media (min-width: 900px) {
+  .fp-flow { padding: 48px 44px; }
+  .fp-flow-head { flex-direction: row; align-items: flex-end; }
+  .fp-flow-track { flex-direction: row; align-items: center; gap: 0; }
+  .fp-flow-arrow { width: 34px; height: 2px; flex: none; }
+  .fp-flow-arrow span {
+    width: 100%;
+    height: 2px;
+    background: repeating-linear-gradient(
+      to right,
+      rgba(0, 113, 227, 0.55) 0 5px,
+      transparent 5px 10px
+    );
+    animation: fpFlowRight 1.2s linear infinite;
+  }
+  .fp-flow-arrow.is-green span {
+    background: repeating-linear-gradient(
+      to right,
+      rgba(5, 150, 105, 0.65) 0 5px,
+      transparent 5px 10px
+    );
+  }
+  .fp-flow-detail { flex-direction: row; align-items: center; gap: 16px; }
+  .fp-flow-ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-flow-arrow span { animation: none; }
+  .fp-flow-node { transition: none; }
+}
+
 /* Pre-Marriage Finance Guide (/guide/pre-marriage-finance) */
 .fp-guide {
   display: flex;

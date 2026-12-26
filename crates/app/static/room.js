@@ -312,6 +312,7 @@
       initHome();
       return;
     }
+    if (page() === "join") initJoinStory();
     if (page() === "consent") syncConsent();
     if (page() === "return") {
       startAppStageMorph("return");
@@ -1854,6 +1855,161 @@
     }
   }
 
+  let inviteStoryTimer = null;
+  function initJoinStory() {
+    const stage = one("[data-invite-story]");
+    if (!stage) return;
+    if (inviteStoryTimer !== null) {
+      clearTimeout(inviteStoryTimer);
+      inviteStoryTimer = null;
+    }
+
+    const otherDone = document.body.dataset.otherDone === "true";
+    const scenes = [
+      {
+        img: "/static/invite-story-1.png",
+        kicker: otherDone
+          ? "초대한 분이 먼저 참여를 마쳤어요"
+          : "소중한 분이 함께하자고 보낸 초대예요",
+        titleHtml: "우리의 결혼과 신혼집,<br>함께 그려볼까요?",
+        desc: "막연한 추측 대신 두 사람의 현실적인 출발선을 따뜻하고 편안하게 맞춰보는 초대예요.",
+        hint: "화면을 터치하면 다음 안내가 열려요 · 1 / 3",
+        durationMs: 3200,
+      },
+      {
+        img: "/static/invite-story-2.png",
+        kicker: "서로를 배려하는 합산 리포트",
+        titleHtml: "각자의 세부는 덮어두고,<br>우리 둘의 시너지만",
+        desc: "개별 내역은 상대에게 드러나지 않고, 두 사람이 함께 만들 주거·예산 가이드만 열려요.",
+        hint: "마지막으로 안전 삭제 방식을 확인해 보세요 · 2 / 3",
+        durationMs: 3200,
+      },
+      {
+        img: "/static/invite-story-3.png",
+        kicker: "서버 저장 0건 · 즉시 완전 소거",
+        titleHtml: "계산이 끝나는 즉시<br>흔적 없이 안전하게 삭제돼요",
+        desc: "원본 자료는 서버 디스크에 저장되지 않고 분석 직후 메모리에서 즉시 완전 파기돼요.",
+        hint: "안내가 끝났어요 · 아래 버튼으로 함께 시작해 보세요 · 3 / 3",
+        durationMs: 4200,
+      },
+    ];
+
+    for (const sc of scenes) {
+      const pre = new Image();
+      pre.src = sc.img;
+    }
+
+    const imgEl = one("[data-story-img]", stage);
+    const kickerEl = one("[data-story-kicker]", stage);
+    const titleEl = one("[data-story-title]", stage);
+    const descEl = one("[data-story-desc]", stage);
+    const hintEl = one("[data-story-step-hint]", stage);
+    const bars = all(".invite-story-bar", stage);
+    const pills = all(".invite-chap-pill", stage);
+    const ctaBtn = one("[data-invite-cta]");
+
+    let activeIdx = 0;
+    let completedCycle = false;
+    let touchStartX = null;
+
+    function applyScene(nextIdx, manual) {
+      activeIdx = ((nextIdx % scenes.length) + scenes.length) % scenes.length;
+      const sc = scenes[activeIdx];
+      stage.dataset.scene = String(activeIdx);
+
+      bars.forEach((bar, i) => {
+        bar.classList.remove("is-active", "is-done");
+        void bar.offsetWidth;
+        if (i < activeIdx) bar.classList.add("is-done");
+        else if (i === activeIdx) bar.classList.add("is-active");
+        bar.setAttribute("aria-selected", i === activeIdx ? "true" : "false");
+      });
+
+      pills.forEach((pill, i) => {
+        pill.classList.toggle("is-active", i === activeIdx);
+      });
+
+      if (imgEl) {
+        imgEl.setAttribute("src", sc.img);
+        imgEl.classList.remove("is-entering");
+        void imgEl.offsetWidth;
+        imgEl.classList.add("is-entering");
+      }
+      if (kickerEl) kickerEl.textContent = sc.kicker;
+      if (titleEl) {
+        titleEl.innerHTML = sc.titleHtml;
+        titleEl.classList.remove("is-copy-in");
+        void titleEl.offsetWidth;
+        titleEl.classList.add("is-copy-in");
+      }
+      if (descEl) {
+        descEl.textContent = sc.desc;
+        descEl.classList.remove("is-copy-in");
+        void descEl.offsetWidth;
+        descEl.classList.add("is-copy-in");
+      }
+      if (hintEl) hintEl.textContent = sc.hint;
+
+      if (activeIdx === scenes.length - 1 && !completedCycle) {
+        completedCycle = true;
+        if (ctaBtn) ctaBtn.classList.add("is-story-ready");
+      }
+
+      if (inviteStoryTimer !== null) clearTimeout(inviteStoryTimer);
+      const waitMs = manual ? sc.durationMs + 1200 : sc.durationMs;
+      inviteStoryTimer = window.setTimeout(() => {
+        applyScene((activeIdx + 1) % scenes.length, false);
+      }, waitMs);
+    }
+
+    stage.addEventListener("click", (ev) => {
+      const jumpBtn = ev.target.closest("[data-story-jump]");
+      if (jumpBtn) {
+        applyScene(Number(jumpBtn.dataset.storyJump || 0), true);
+        return;
+      }
+      if (ev.target.closest("[data-story-next]")) {
+        applyScene(activeIdx + 1, true);
+      }
+    });
+
+    stage.addEventListener("keydown", (ev) => {
+      if ((ev.key === "Enter" || ev.key === " ") && ev.target.closest("[data-story-next]")) {
+        ev.preventDefault();
+        applyScene(activeIdx + 1, true);
+      } else if (ev.key === "ArrowRight") {
+        applyScene(activeIdx + 1, true);
+      } else if (ev.key === "ArrowLeft") {
+        applyScene(activeIdx - 1, true);
+      }
+    });
+
+    stage.addEventListener(
+      "touchstart",
+      (ev) => {
+        if (ev.touches && ev.touches.length === 1) {
+          touchStartX = ev.touches[0].clientX;
+        }
+      },
+      { passive: true },
+    );
+
+    stage.addEventListener(
+      "touchend",
+      (ev) => {
+        if (touchStartX === null || !ev.changedTouches || ev.changedTouches.length === 0) return;
+        const dx = ev.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) >= 36) {
+          applyScene(dx < 0 ? activeIdx + 1 : activeIdx - 1, true);
+        }
+      },
+      { passive: true },
+    );
+
+    applyScene(0, false);
+  }
+
   let stageMorphTimer = null;
   function startAppStageMorph(kind) {
     if (stageMorphTimer !== null) {
@@ -2207,6 +2363,134 @@
     for (const card of trustCards) {
       card.addEventListener("click", () => {
         for (const c of trustCards) c.classList.toggle("is-active", c === card);
+      });
+    }
+
+    const flowData = {
+      verified: {
+        nodes: [
+          {
+            icon: "/static/icon-phone.png",
+            title: "직접 승인",
+            badge: "카카오 · 토스 · PASS",
+            detailTitle: "01 · 직접 승인",
+            detailBody: "본인 휴대폰 공식 앱에서 직접 서명해요. 비밀번호나 인증서를 서버에 맡기지 않아요.",
+          },
+          {
+            icon: "/static/icon-lock.png",
+            title: "보안 메모리 변환",
+            badge: "RAM 전용 · DB 없음",
+            detailTitle: "02 · 독립 보안 메모리 (Enclave)",
+            detailBody: "독립 보안 영역 메모리에서만 구간으로 바꿔요. 디스크·로그·DB에 연결하지 않아요.",
+          },
+          {
+            icon: "/static/icon-wipe.png",
+            title: "원본 즉시 삭제",
+            badge: "변환 직후 0x00 덮어쓰기",
+            detailTitle: "03 · 원본 즉시 소거 (Zeroize)",
+            detailBody: "구간 계산이 끝나자마자 연봉·잔고·주소 원본 버퍼를 메모리에서 즉시 덮어써 지워요.",
+          },
+          {
+            icon: "/static/icon-pair.png",
+            title: "합산 구간만 공개",
+            badge: "1인 금액 제외 · 역산 불가",
+            detailTitle: "04 · 봉인 토큰 → 동시 공개",
+            detailBody: "두 사람이 모두 마쳐야만 넓은 합산 구간과 클린 패스 여부가 동시에 열려요.",
+          },
+        ],
+        wiped: ["홈택스 원본", "개인 연봉", "통장 잔고", "상세 주소", "연도별 수치"],
+        kept: ["합산 저축 여력 구간", "저축률 구간", "클린 패스 여부", "공시가격 구간(선택)"],
+      },
+      free: {
+        nodes: [
+          {
+            icon: "/static/icon-doc.png",
+            title: "직접 입력",
+            badge: "회원가입 · 로그인 없음",
+            detailTitle: "01 · 비공개 직접 입력",
+            detailBody: "상대방에게 보이지 않는 나만의 화면에 예상 숫자를 입력해요.",
+          },
+          {
+            icon: "/static/icon-chart.png",
+            title: "공표통계 비교",
+            badge: "가계금융복지조사 기준",
+            detailTitle: "02 · 메모리 계산",
+            detailBody: "국가데이터처 공표통계 분포와 비교해 구간 값만 즉시 계산해요.",
+          },
+          {
+            icon: "/static/icon-wipe.png",
+            title: "입력값 즉시 삭제",
+            badge: "원본 숫자 미저장",
+            detailTitle: "03 · 입력값 즉시 소거",
+            detailBody: "두 사람의 계산이 끝나면 입력했던 개별 숫자는 즉시 지워져요.",
+          },
+          {
+            icon: "/static/icon-pair.png",
+            title: "합산 출발선 공개",
+            badge: "순자산 4단계 · 예상 저축",
+            detailTitle: "04 · 합산 예상치 동시 공개",
+            detailBody: "개인별 금액 없이 합산 순자산 등급과 월 저축 예상치만 함께 열려요.",
+          },
+        ],
+        wiped: ["내 입력 순자산", "상대 입력 순자산", "개인 소득·지출 숫자"],
+        kept: ["합산 순자산 4단계", "예상 월 저축 구간", "저축률 구간"],
+      },
+    };
+    let activeFlowMode = "verified";
+    let activeFlowIdx = 0;
+    const flowModeBtns = all("[data-flow-mode]");
+    const flowNodeBtns = all("[data-flow-node]");
+    const flowDetailTitle = one("[data-flow-detail-title]");
+    const flowDetailBody = one("[data-flow-detail-body]");
+    const flowWiped = one("[data-flow-wiped]");
+    const flowKept = one("[data-flow-kept]");
+
+    const renderChips = (el, items) => {
+      if (!el) return;
+      el.textContent = "";
+      for (const text of items) {
+        const span = document.createElement("span");
+        span.textContent = text;
+        el.append(span);
+      }
+    };
+
+    const renderFlow = () => {
+      const data = flowData[activeFlowMode];
+      if (!data) return;
+      data.nodes.forEach((n, idx) => {
+        const icon = one('[data-flow-icon="' + idx + '"]');
+        const title = one('[data-flow-title="' + idx + '"]');
+        const badge = one('[data-flow-badge="' + idx + '"]');
+        if (icon) icon.src = n.icon;
+        if (title) title.textContent = n.title;
+        if (badge) badge.textContent = n.badge;
+      });
+      const current = data.nodes[activeFlowIdx] || data.nodes[0];
+      if (flowDetailTitle) flowDetailTitle.textContent = current.detailTitle;
+      if (flowDetailBody) flowDetailBody.textContent = current.detailBody;
+      for (const b of flowNodeBtns) {
+        b.classList.toggle("is-active", Number(b.dataset.flowNode) === activeFlowIdx);
+      }
+      renderChips(flowWiped, data.wiped);
+      renderChips(flowKept, data.kept);
+    };
+
+    for (const btn of flowModeBtns) {
+      btn.addEventListener("click", () => {
+        activeFlowMode = btn.dataset.flowMode === "free" ? "free" : "verified";
+        for (const b of flowModeBtns) {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        renderFlow();
+      });
+    }
+    for (const btn of flowNodeBtns) {
+      btn.addEventListener("click", () => {
+        activeFlowIdx = Number(btn.dataset.flowNode) || 0;
+        renderFlow();
       });
     }
 

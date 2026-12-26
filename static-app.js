@@ -6,6 +6,8 @@
   const DEFAULT_LIVE_API_ORIGIN = "https://chelsea-bold-leo-repairs.trycloudflare.com";
   let approveTicker = null;
   let approveAutoTimer = null;
+  let joinStoryTimer = null;
+  let joinStoryBound = false;
   let liveApiOrigin = null;
   let liveBackendPromise = null;
   let state = {
@@ -155,13 +157,23 @@
     }
   }
 
+  function stopJoinStory() {
+    if (joinStoryTimer !== null) {
+      clearTimeout(joinStoryTimer);
+      joinStoryTimer = null;
+    }
+  }
+
   function showView(name) {
     if (name !== "approve") stopApproveTicker();
+    if (name !== "join") stopJoinStory();
     const isEditorial = name === "preview" || name === "report";
-    const isOnePage = name === "start" || name === "checkout" || name === "consent" || name === "join";
+    const isOnePage = name === "start" || name === "checkout" || name === "consent";
     document.body.dataset.page = isEditorial
       ? (name === "preview" ? "private" : "report")
-      : (isOnePage ? "start" : "flow");
+      : name === "join"
+        ? "join"
+        : (isOnePage ? "start" : "flow");
 
     const flowHeader = one("[data-flow-header]");
     if (flowHeader) flowHeader.hidden = isEditorial;
@@ -175,7 +187,7 @@
         consent: "2 / 4 · 동의",
         identity: "3 / 4 · 본인확인",
         approve: "3 / 4 · 실측조회",
-        join: "초대받은 방",
+        join: "우리의 초대장",
         input: "무료 계산",
         invite: "카카오톡 초대",
       };
@@ -902,22 +914,138 @@
 
   function configureJoinScreen() {
     const isVerified = state.mode === "VERIFIED";
-    one("[data-join-badge]").textContent = isVerified ? "간편인증 리포트" : "무료 계산 · 예상치";
-    one("[data-join-desc]").textContent = isVerified
-      ? "초대한 분이 본인 간편인증과 1인 리포트 봉인을 마쳤어요. 참여하시는 분도 동일한 간편인증 단계를 마치면 결혼 준비 리포트가 열려요."
-      : "초대한 분이 먼저 숫자를 입력해 구간을 봉인했어요. 내 숫자를 입력하면 내 1인 리포트 확인 후 합산 결혼 준비 리포트가 바로 열려요.";
-    one("[data-join-benefit-1]").textContent = isVerified
-      ? "· 최근 3년 실측 합산 월 저축 여력 · 권장 예산 배분"
-      : "· 두 사람 합산 순자산 위치 · 결혼 예산 권장 배분";
-    one("[data-join-benefit-2]").textContent = isVerified
-      ? "· 국세·지방세·건강보험료 공동 클린 패스"
-      : "· 또래 맞벌이 대비 합산 저축률 비교";
-    one("[data-join-start]").textContent = isVerified
-      ? "내 정보는 비공개로 간편인증 시작하기"
-      : "내 정보는 비공개로 숫자 입력하기";
-    one("[data-join-hint]").textContent = isVerified
-      ? "본인 간편인증 · 서류 없음 · 더 낮은 단계로는 열리지 않아요"
-      : "직접 입력 1분 · 서류 없음 · 서버 저장 없음";
+    const hint = one("[data-join-hint]");
+    if (hint) {
+      hint.textContent = isVerified
+        ? "간편인증 리포트 · 같은 간편인증을 마쳐야 리포트가 열려요"
+        : "숫자 직접 입력 · 언제든 원클릭 즉시 파기";
+    }
+    const stage = one("[data-invite-story]");
+    if (!stage) return;
+    stopJoinStory();
+
+    const scenes = [
+      {
+        img: "./invite-story-1.png",
+        kicker: "초대한 분이 먼저 참여했어요",
+        titleHtml: "우리의 결혼과 신혼집,<br>함께 그려볼까요?",
+        desc: "막연한 추측 대신 두 사람의 현실적인 출발선을 따뜻하고 편안하게 맞춰보는 초대예요.",
+        hint: "화면을 터치하면 다음 안내가 열려요 · 1 / 3",
+        durationMs: 3200,
+      },
+      {
+        img: "./invite-story-2.png",
+        kicker: "서로를 배려하는 합산 리포트",
+        titleHtml: "각자의 세부는 덮어두고,<br>우리 둘의 시너지만",
+        desc: "개별 내역은 상대에게 드러나지 않고, 두 사람이 함께 만들 주거·예산 가이드만 열려요.",
+        hint: "마지막으로 안전 삭제 방식을 확인해 보세요 · 2 / 3",
+        durationMs: 3200,
+      },
+      {
+        img: "./invite-story-3.png",
+        kicker: "서버 저장 0건 · 즉시 완전 소거",
+        titleHtml: "계산이 끝나는 즉시<br>흔적 없이 안전하게 삭제돼요",
+        desc: "원본 자료는 서버 디스크에 저장되지 않고 분석 직후 메모리에서 즉시 완전 파기돼요.",
+        hint: "안내가 끝났어요 · 아래 버튼으로 함께 시작해 보세요 · 3 / 3",
+        durationMs: 4200,
+      },
+    ];
+
+    for (const sc of scenes) {
+      const pre = new Image();
+      pre.src = sc.img;
+    }
+
+    const imgEl = one("[data-story-img]", stage);
+    const kickerEl = one("[data-story-kicker]", stage);
+    const titleEl = one("[data-story-title]", stage);
+    const descEl = one("[data-story-desc]", stage);
+    const hintEl = one("[data-story-step-hint]", stage);
+    const bars = all(".invite-story-bar", stage);
+    const pills = all(".invite-chap-pill", stage);
+    const ctaBtn = one("[data-invite-cta]");
+
+    stage._applyScene = (nextIdx, manual) => {
+      const activeIdx = ((nextIdx % scenes.length) + scenes.length) % scenes.length;
+      stage._activeIdx = activeIdx;
+      const sc = scenes[activeIdx];
+      stage.dataset.scene = String(activeIdx);
+
+      bars.forEach((bar, i) => {
+        bar.classList.remove("is-active", "is-done");
+        void bar.offsetWidth;
+        if (i < activeIdx) bar.classList.add("is-done");
+        else if (i === activeIdx) bar.classList.add("is-active");
+        bar.setAttribute("aria-selected", i === activeIdx ? "true" : "false");
+      });
+      pills.forEach((pill, i) => pill.classList.toggle("is-active", i === activeIdx));
+
+      if (imgEl) {
+        imgEl.setAttribute("src", sc.img);
+        imgEl.classList.remove("is-entering");
+        void imgEl.offsetWidth;
+        imgEl.classList.add("is-entering");
+      }
+      if (kickerEl) kickerEl.textContent = sc.kicker;
+      if (titleEl) {
+        titleEl.innerHTML = sc.titleHtml;
+        titleEl.classList.remove("is-copy-in");
+        void titleEl.offsetWidth;
+        titleEl.classList.add("is-copy-in");
+      }
+      if (descEl) {
+        descEl.textContent = sc.desc;
+        descEl.classList.remove("is-copy-in");
+        void descEl.offsetWidth;
+        descEl.classList.add("is-copy-in");
+      }
+      if (hintEl) hintEl.textContent = sc.hint;
+      if (activeIdx === scenes.length - 1 && ctaBtn) ctaBtn.classList.add("is-story-ready");
+
+      stopJoinStory();
+      const waitMs = manual ? sc.durationMs + 1200 : sc.durationMs;
+      joinStoryTimer = window.setTimeout(() => {
+        stage._applyScene((activeIdx + 1) % scenes.length, false);
+      }, waitMs);
+    };
+
+    if (!joinStoryBound) {
+      joinStoryBound = true;
+      let touchStartX = null;
+      stage.addEventListener("click", (ev) => {
+        const jumpBtn = ev.target.closest("[data-story-jump]");
+        if (jumpBtn) {
+          stage._applyScene(Number(jumpBtn.dataset.storyJump || 0), true);
+          return;
+        }
+        if (ev.target.closest("[data-story-next]")) {
+          stage._applyScene((stage._activeIdx || 0) + 1, true);
+        }
+      });
+      stage.addEventListener("keydown", (ev) => {
+        if ((ev.key === "Enter" || ev.key === " ") && ev.target.closest("[data-story-next]")) {
+          ev.preventDefault();
+          stage._applyScene((stage._activeIdx || 0) + 1, true);
+        } else if (ev.key === "ArrowRight") {
+          stage._applyScene((stage._activeIdx || 0) + 1, true);
+        } else if (ev.key === "ArrowLeft") {
+          stage._applyScene((stage._activeIdx || 0) - 1, true);
+        }
+      });
+      stage.addEventListener("touchstart", (ev) => {
+        if (ev.touches && ev.touches.length === 1) touchStartX = ev.touches[0].clientX;
+      }, { passive: true });
+      stage.addEventListener("touchend", (ev) => {
+        if (touchStartX === null || !ev.changedTouches || ev.changedTouches.length === 0) return;
+        const dx = ev.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) >= 36) {
+          stage._applyScene(dx < 0 ? (stage._activeIdx || 0) + 1 : (stage._activeIdx || 0) - 1, true);
+        }
+      }, { passive: true });
+    }
+
+    stage._applyScene(0, false);
   }
 
   function init() {

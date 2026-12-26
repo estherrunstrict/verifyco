@@ -1073,6 +1073,13 @@ button { font: inherit; }
   flex-direction: column;
   gap: 6px;
 }
+.fp-arch-sub {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
 .fp-motion-frame {
   border-radius: 26px;
   background: rgba(255, 255, 255, 0.56);
@@ -1176,8 +1183,14 @@ button { font: inherit; }
   font-weight: 650;
   fill: #6e6e73;
 }
+.fp-svg-doc-dead {
+  font-size: 12px;
+  font-weight: 750;
+  fill: #6e6e73;
+  text-decoration: line-through;
+}
 .fp-svg-db-txt {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 850;
   fill: #dc2626;
 }

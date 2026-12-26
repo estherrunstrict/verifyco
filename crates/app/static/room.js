@@ -1869,7 +1869,7 @@
       {
         img: "/static/invite-story-1.png",
         kicker: otherDone
-          ? "초대한 분이 먼저 참여를 마쳤어요"
+          ? "초대한 분이 먼저 참여했어요"
           : "소중한 분이 함께하자고 방을 만들었어요",
         titleHtml: "우리의 결혼과 신혼집,<br>함께 그려볼까요?",
         desc: "막연한 추측 대신 두 사람의 현실적인 출발선을 따뜻하고 편안하게 맞춰보는 초대예요.",
@@ -2366,114 +2366,77 @@
       });
     }
 
-    const flowData = {
-      verified: {
-        nodes: [
-          { icon: "/static/icon-phone.png", title: "승인", badge: "카카오 · 토스 · PASS", packet: "₩ 420만" },
-          { icon: "/static/icon-lock.png", title: "격리 변환", badge: "RAM 전용", packet: "🔒 암호화" },
-          { icon: "/static/icon-wipe.png", title: "즉시 소거", badge: "0x00 삭제", packet: "0x00 소거" },
-          { icon: "/static/icon-pair.png", title: "동시 공개", badge: "합산 구간", packet: "250~400만" },
-        ],
-        wiped: ["연봉", "잔고", "주소"],
-        kept: ["저축 구간", "클린 패스"],
-      },
-      free: {
-        nodes: [
-          { icon: "/static/icon-doc.png", title: "입력", badge: "가입 없음", packet: "예상 숫자" },
-          { icon: "/static/icon-chart.png", title: "통계 비교", badge: "공표통계", packet: "구간 변환" },
-          { icon: "/static/icon-wipe.png", title: "즉시 삭제", badge: "미저장", packet: "0x00 소거" },
-          { icon: "/static/icon-pair.png", title: "동시 공개", badge: "출발선", packet: "합산 등급" },
-        ],
-        wiped: ["입력값", "개인 소득"],
-        kept: ["순자산 등급", "저축 구간"],
-      },
-    };
-    let activeFlowMode = "verified";
-    let activeFlowIdx = 0;
-    let flowTimer = null;
-    const flowStage = one("[data-flow-stage]");
-    const flowPacketLabel = one("[data-flow-packet-label]");
-    const flowPlayBtn = one("[data-flow-play]");
-    const flowPlayLabel = one("[data-flow-play-label]");
-    const flowModeBtns = all("[data-flow-mode]");
-    const flowNodeBtns = all("[data-flow-node]");
-    const flowWiped = one("[data-flow-wiped]");
-    const flowKept = one("[data-flow-kept]");
+    const archCanvas = one("[data-arch-canvas]");
+    const archPhaseEls = all("[data-arch-phase]");
+    const archStepBtns = all(".fp-arch-step[data-arch-phase]");
+    const archReplayBtn = one("[data-arch-replay]");
+    const archPlayLabel = one("[data-arch-play-label]");
+    const archPeekBtn = one("[data-arch-peek]");
+    const archPeekToast = one("[data-arch-peek-toast]");
+    let archPhase = 0;
+    let archTimer = null;
 
-    const renderChips = (el, items) => {
-      if (!el) return;
-      el.textContent = "";
-      for (const text of items) {
-        const span = document.createElement("span");
-        span.textContent = text;
-        el.append(span);
+    const setArchPhase = (next) => {
+      archPhase = ((Number(next) || 0) + 4) % 4;
+      if (archCanvas) archCanvas.dataset.phase = String(archPhase);
+      for (const btn of archStepBtns) {
+        const active = Number(btn.dataset.archPhase) === archPhase;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
       }
     };
 
-    const renderFlow = () => {
-      const data = flowData[activeFlowMode];
-      if (!data) return;
-      data.nodes.forEach((n, idx) => {
-        const icon = one('[data-flow-icon="' + idx + '"]');
-        const title = one('[data-flow-title="' + idx + '"]');
-        const badge = one('[data-flow-badge="' + idx + '"]');
-        if (icon) icon.src = n.icon;
-        if (title) title.textContent = n.title;
-        if (badge) badge.textContent = n.badge;
-      });
-      const current = data.nodes[activeFlowIdx] || data.nodes[0];
-      if (flowStage) flowStage.dataset.activeStep = String(activeFlowIdx);
-      if (flowPacketLabel) flowPacketLabel.textContent = current.packet;
-      for (const b of flowNodeBtns) {
-        b.classList.toggle("is-active", Number(b.dataset.flowNode) === activeFlowIdx);
+    const stopArchAuto = () => {
+      if (archTimer !== null) {
+        clearInterval(archTimer);
+        archTimer = null;
       }
-      renderChips(flowWiped, data.wiped);
-      renderChips(flowKept, data.kept);
+      if (archPlayLabel) archPlayLabel.textContent = "흐름 보기";
     };
 
-    const stopFlowPlay = () => {
-      if (flowTimer !== null) {
-        clearInterval(flowTimer);
-        flowTimer = null;
-      }
-      if (flowPlayLabel) flowPlayLabel.textContent = "재생";
+    const startArchAuto = () => {
+      stopArchAuto();
+      if (archPlayLabel) archPlayLabel.textContent = "정지";
+      archTimer = setInterval(() => setArchPhase(archPhase + 1), 1500);
     };
 
-    if (flowPlayBtn) {
-      flowPlayBtn.addEventListener("click", () => {
-        if (flowTimer !== null) {
-          stopFlowPlay();
-          return;
+    if (archReplayBtn) {
+      archReplayBtn.addEventListener("click", () => {
+        if (archTimer !== null) {
+          stopArchAuto();
+        } else {
+          setArchPhase(archPhase + 1);
+          startArchAuto();
         }
-        if (flowPlayLabel) flowPlayLabel.textContent = "정지";
-        activeFlowIdx = (activeFlowIdx + 1) % 4;
-        renderFlow();
-        flowTimer = setInterval(() => {
-          activeFlowIdx = (activeFlowIdx + 1) % 4;
-          renderFlow();
-        }, 1250);
       });
     }
 
-    for (const btn of flowModeBtns) {
-      btn.addEventListener("click", () => {
-        activeFlowMode = btn.dataset.flowMode === "free" ? "free" : "verified";
-        for (const b of flowModeBtns) {
-          const active = b === btn;
-          b.classList.toggle("is-active", active);
-          b.setAttribute("aria-selected", active ? "true" : "false");
-        }
-        renderFlow();
+    for (const el of archPhaseEls) {
+      el.addEventListener("click", () => {
+        stopArchAuto();
+        setArchPhase(el.dataset.archPhase);
       });
     }
-    for (const btn of flowNodeBtns) {
-      btn.addEventListener("click", () => {
-        stopFlowPlay();
-        activeFlowIdx = Number(btn.dataset.flowNode) || 0;
-        renderFlow();
+
+    if (archPeekBtn && archPeekToast) {
+      let peekHide = null;
+      archPeekBtn.addEventListener("click", () => {
+        stopArchAuto();
+        setArchPhase(3);
+        archPeekToast.hidden = false;
+        if (peekHide) clearTimeout(peekHide);
+        peekHide = setTimeout(() => {
+          archPeekToast.hidden = true;
+        }, 3200);
       });
     }
-    renderFlow();
+
+    if (archCanvas) {
+      setArchPhase(0);
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        startArchAuto();
+      }
+    }
 
     updateSim();
   }

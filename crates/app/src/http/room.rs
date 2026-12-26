@@ -167,6 +167,9 @@ pub fn routes(rooms: Rooms) -> Router {
         .route("/static/icon-chart.png", get(icon_chart))
         .route("/static/icon-chat.png", get(icon_chat))
         .route("/static/icon-spark.png", get(icon_spark))
+        .route("/static/invite-story-1.png", get(invite_story_1))
+        .route("/static/invite-story-2.png", get(invite_story_2))
+        .route("/static/invite-story-3.png", get(invite_story_3))
         .route("/static/push-chime.wav", get(push_chime))
         .route("/static/PretendardVariable.woff2", get(font))
         .route(
@@ -2782,6 +2785,30 @@ async fn icon_lock() -> Response {
 async fn icon_pair() -> Response {
     asset(
         include_bytes!("../../static/icon-pair.png"),
+        "image/png",
+        "public, max-age=604800",
+    )
+}
+
+async fn invite_story_1() -> Response {
+    asset(
+        include_bytes!("../../static/invite-story-1.png"),
+        "image/png",
+        "public, max-age=604800",
+    )
+}
+
+async fn invite_story_2() -> Response {
+    asset(
+        include_bytes!("../../static/invite-story-2.png"),
+        "image/png",
+        "public, max-age=604800",
+    )
+}
+
+async fn invite_story_3() -> Response {
+    asset(
+        include_bytes!("../../static/invite-story-3.png"),
         "image/png",
         "public, max-age=604800",
     )

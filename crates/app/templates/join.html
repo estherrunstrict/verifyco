@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}초대장 · FairProve{% endblock %}
 {% block og_title %}우리 둘이 함께하면 어떤 미래일까? · FairProve{% endblock %}
-{% block og_description %}서로의 연봉과 잔고는 비공개로 두고, 합산 결과만 함께 확인해요.{% endblock %}
-{% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% if verified %} data-verified-room="true"{% endif %}{% endblock %}
+{% block og_description %}두 사람의 결혼·주거 출발선을 따뜻하게 맞춰보고 원본은 즉시 소거해요.{% endblock %}
+{% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% if verified %} data-verified-room="true"{% endif %}{% if other_done %} data-other-done="true"{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대장</span></header>
-<div class="content flow-screen">
+<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> 우리의 초대장</span></header>
+<div class="content flow-screen join-story-screen">
 <div class="kakao-escape-bar" data-kakao-escape-banner hidden>
 <div class="kakao-escape-copy">
 <strong>카톡 내부에선 카톡 인증 알람이 울리지 않아요</strong>
@@ -13,29 +13,51 @@
 </div>
 <button type="button" class="kakao-escape-btn" data-action="open-external-browser">외부 브라우저 열기 →</button>
 </div>
-<div class="flow-head">
-{% if other_done %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 초대한 분이 먼저 참여했어요</span>{% else %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대한 분이 방을 만들었어요</span>{% endif %}
-<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-pair.png" alt="" width="36" height="36"> <span>함께 미래를 맞춰볼까요?</span></h1>
-<p class="flow-sub">{{ level_label }}{% if verified %} · 같은 간편인증을 마쳐야 리포트가 열려요{% endif %}</p>
-</div>
 
 <div class="alert alert-compact" role="alert" data-missing-key hidden><div><p class="alert-title one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 링크 끝(# 포함) 전체로 다시 열어 주세요</p></div></div>
 
-<div class="card glass-card gap-10">
-<div class="emoji-feature-row"><img class="fp-emo-tile" src="/static/icon-lock.png" alt="" width="46" height="46"><div><strong class="one-line">연봉 · 잔고 · 지출 100% 비공개</strong><span class="one-line">내 1인 숫자는 상대에게 절대 안 보여요</span></div></div>
-<div class="emoji-feature-row"><img class="fp-emo-tile" src="/static/icon-wipe.png" alt="" width="46" height="46"><div><strong class="one-line">원본 서류 · 숫자 즉시 소거</strong><span class="one-line">DB 저장 0건 · 계산 직후 메모리 파기</span></div></div>
-<div class="emoji-feature-row"><img class="fp-emo-tile" src="/static/icon-chart.png" alt="" width="46" height="46"><div><strong class="one-line">둘이 합친 구간만 동시에 오픈</strong><span class="one-line">{% if let Some(item) = arrears_item %}3년 저축 여력 + {{ item }}{% else %}합산 통계 구간만 함께 열람{% endif %}</span></div></div>
-</div>
+<section class="invite-story-card" aria-label="초대 안내 스토리" data-invite-story data-scene="0">
+  <div class="invite-story-bars" role="tablist" aria-label="초대 스토리 단계">
+    <button type="button" class="invite-story-bar is-active" role="tab" aria-selected="true" aria-label="1장면 초대 취지" data-story-jump="0"><span></span></button>
+    <button type="button" class="invite-story-bar" role="tab" aria-selected="false" aria-label="2장면 둘의 시너지" data-story-jump="1"><span></span></button>
+    <button type="button" class="invite-story-bar" role="tab" aria-selected="false" aria-label="3장면 즉시 안전 소거" data-story-jump="2"><span></span></button>
+  </div>
+
+  <div class="invite-story-tabs" role="group" aria-label="스토리 장면 바로가기">
+    <button type="button" class="invite-chap-pill is-active" data-story-jump="0">01 · 초대의 마음</button>
+    <button type="button" class="invite-chap-pill" data-story-jump="1">02 · 둘의 시너지</button>
+    <button type="button" class="invite-chap-pill" data-story-jump="2">03 · 즉시 안전 소거</button>
+  </div>
+
+  <div class="invite-visual-stage" role="button" tabindex="0" aria-label="터치하여 다음 안내 보기" data-story-next>
+    <span class="invite-aura" aria-hidden="true"></span>
+    <span class="invite-orbit" aria-hidden="true"></span>
+    <div class="invite-shred-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <img class="invite-hero-art is-entering" src="/static/invite-story-1.png" alt="" width="164" height="164" data-story-img>
+  </div>
+
+  <div class="invite-copy-stage" aria-live="polite">
+    <span class="glass-chip invite-kicker-chip" data-story-kicker>{% if other_done %}초대한 분이 먼저 참여했어요{% else %}소중한 분이 함께하자고 방을 만들었어요{% endif %}</span>
+    <h1 class="invite-story-title" data-story-title>우리의 결혼과 신혼집,<br>함께 그려볼까요?</h1>
+    <p class="invite-story-desc" data-story-desc>막연한 추측 대신 두 사람의 현실적인 출발선을 따뜻하고 편안하게 맞춰보는 초대예요.</p>
+  </div>
+
+  <button type="button" class="invite-tap-hint" data-story-next>
+    <span data-story-step-hint>화면을 터치하면 다음 안내가 열려요 · 1 / 3</span>
+  </button>
+</section>
 
 <div class="flow-dock">
 {% if verified %}
 {% if other_done %}
-<button type="button" class="btn" data-go="/r/{{ token }}/consent" data-needs-key disabled><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 비공개로 30초 참여하기</button>
+<button type="button" class="btn invite-cta-btn" data-go="/r/{{ token }}/consent" data-needs-key disabled data-invite-cta><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> <span>초대에 응답하고 함께 맞춰보기</span></button>
+<p class="invite-safe-foot">{{ level_label }} · 같은 간편인증을 마쳐야 리포트가 열려요{% if let Some(item) = arrears_item %} ({{ item }}){% endif %}</p>
 {% else %}
 <p class="hint center one-line">초대한 분이 먼저 간편인증을 마치면 참여할 수 있어요.</p>
 {% endif %}
 {% else %}
-<button type="button" class="btn" data-go="/r/{{ token }}/input" data-needs-key disabled><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 비공개로 1분 참여하기</button>
+<button type="button" class="btn invite-cta-btn" data-go="/r/{{ token }}/input" data-needs-key disabled data-invite-cta><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> <span>초대에 응답하고 함께 맞춰보기</span></button>
+<p class="invite-safe-foot">{{ level_label }} · 언제든 원클릭 즉시 파기</p>
 {% endif %}
 </div>
 </div>

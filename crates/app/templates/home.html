@@ -340,78 +340,147 @@
       </div>
     </section>
 
-    <section class="fp-flow" id="dataflow" aria-label="개인정보 무저장 데이터 흐름">
-      <div class="fp-flow-head">
+    <section class="fp-arch" id="dataflow" aria-label="개인정보 무저장 데이터 아키텍처">
+      <div class="fp-arch-head">
         <div>
-          <p class="wp-eyebrow">DATA FLOW</p>
-          <h2 class="fp-section-title">원본은 사라지고, 구간만 남아요.</h2>
+          <p class="wp-eyebrow">ZERO-STORAGE ARCHITECTURE</p>
+          <h2 class="fp-section-title">원본은 지워지고, 합산 구간만 열려요.</h2>
         </div>
-        <div class="fp-flow-actions">
-          <div class="fp-seg" role="tablist" aria-label="방식 선택">
-            <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-flow-mode="verified">간편인증</button>
-            <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-flow-mode="free">무료</button>
-          </div>
-          <button type="button" class="fp-flow-play" data-flow-play aria-label="데이터 흐름 자동 재생">
+        <div class="fp-arch-controls">
+          <button type="button" class="fp-arch-btn is-primary" data-arch-replay>
             <span class="fp-play-dot" aria-hidden="true"></span>
-            <span data-flow-play-label>재생</span>
+            <span data-arch-play-label>흐름 보기</span>
+          </button>
+          <button type="button" class="fp-arch-btn" data-arch-peek>
+            <svg class="fp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>
+            <span>상대 금액 추측</span>
           </button>
         </div>
       </div>
 
-      <div class="fp-flow-stage" data-flow-stage data-active-step="0">
-        <div class="fp-flow-rail" aria-hidden="true">
-          <div class="fp-flow-rail-fill"></div>
-          <div class="fp-packet" data-flow-packet>
-            <span data-flow-packet-label>₩ 420만</span>
+      <div class="fp-arch-canvas" data-arch-canvas data-phase="0">
+        <!-- Desktop SVG Curved Pipes -->
+        <svg class="fp-arch-svg" viewBox="0 0 960 410" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="fpGradIn" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#0071e3" stop-opacity="0.25"/>
+              <stop offset="100%" stop-color="#0071e3" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="fpGradOut" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#059669" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#059669" stop-opacity="0.95"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Input A (Top-left -> Center Vault) -->
+          <path class="fp-pipe fp-pipe-in" d="M 218 92 C 292 92, 298 158, 366 158"/>
+          <path class="fp-pipe-pulse fp-pulse-in" d="M 218 92 C 292 92, 298 158, 366 158"/>
+
+          <!-- Input B (Bottom-left -> Center Vault) -->
+          <path class="fp-pipe fp-pipe-in" d="M 218 268 C 292 268, 298 198, 366 198"/>
+          <path class="fp-pipe-pulse fp-pulse-in" d="M 218 268 C 292 268, 298 198, 366 198"/>
+
+          <!-- Enclave -> Downward Zeroize Wipe -->
+          <path class="fp-pipe fp-pipe-wipe" d="M 480 264 L 480 318"/>
+          <path class="fp-pipe-pulse fp-pulse-wipe" d="M 480 264 L 480 318"/>
+
+          <!-- Enclave -> Rightward Shared Banded Output -->
+          <path class="fp-pipe fp-pipe-out" d="M 594 178 L 732 178"/>
+          <path class="fp-pipe-pulse fp-pulse-out" d="M 594 178 L 732 178"/>
+        </svg>
+
+        <!-- Column 1: Two Isolated Partner Inputs -->
+        <div class="fp-arch-col fp-col-inputs">
+          <button type="button" class="fp-node fp-node-input" data-arch-phase="0">
+            <img class="fp-node-ico" src="/static/icon-phone.png" alt="" width="64" height="64">
+            <div class="fp-node-meta">
+              <strong>나</strong>
+              <span class="fp-chip-raw tnum">₩ 420만</span>
+            </div>
+          </button>
+
+          <div class="fp-wall-badge" aria-label="서로 비공개">
+            <span class="fp-wall-x" aria-hidden="true">✕</span>
+            <span>서로 비공개</span>
           </div>
+
+          <button type="button" class="fp-node fp-node-input" data-arch-phase="0">
+            <img class="fp-node-ico" src="/static/icon-phone.png" alt="" width="64" height="64">
+            <div class="fp-node-meta">
+              <strong>상대</strong>
+              <span class="fp-chip-raw is-masked" data-arch-partner-chip>비공개</span>
+            </div>
+          </button>
         </div>
 
-        <div class="fp-flow-track" role="list" aria-label="4단계 데이터 흐름">
-          <button type="button" class="fp-flow-node is-active" role="listitem" data-flow-node="0">
-            <img class="fp-flow-icon" src="/static/icon-phone.png" alt="" width="88" height="88" data-flow-icon="0">
-            <strong data-flow-title="0">승인</strong>
-            <small data-flow-badge="0">카카오 · 토스 · PASS</small>
+        <!-- Column 2: Isolated RAM Enclave + Downward Zeroize -->
+        <div class="fp-arch-col fp-col-center">
+          <button type="button" class="fp-vault" data-arch-phase="1">
+            <span class="fp-vault-tag">RAM ONLY</span>
+            <div class="fp-vault-ring">
+              <img class="fp-vault-ico" src="/static/icon-lock.png" alt="" width="76" height="76">
+            </div>
+            <strong>보안 메모리 합산</strong>
+            <div class="fp-vault-no-db">
+              <svg class="fp-db-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse cx="12" cy="6" rx="7" ry="3"/>
+                <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>
+                <path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/>
+                <path class="fp-db-slash" d="M3 3l18 18"/>
+              </svg>
+              <span>DB · 디스크 0%</span>
+            </div>
           </button>
 
-          <button type="button" class="fp-flow-node is-enclave" role="listitem" data-flow-node="1">
-            <img class="fp-flow-icon" src="/static/icon-lock.png" alt="" width="88" height="88" data-flow-icon="1">
-            <strong data-flow-title="1">격리 변환</strong>
-            <small data-flow-badge="1">RAM 전용</small>
-          </button>
+          <div class="fp-mobile-arrow is-down" aria-hidden="true"></div>
 
-          <button type="button" class="fp-flow-node is-wipe" role="listitem" data-flow-node="2">
-            <img class="fp-flow-icon" src="/static/icon-wipe.png" alt="" width="88" height="88" data-flow-icon="2">
-            <strong data-flow-title="2">즉시 소거</strong>
-            <small data-flow-badge="2">0x00 삭제</small>
+          <button type="button" class="fp-wipe-pod" data-arch-phase="2">
+            <img class="fp-wipe-ico" src="/static/icon-wipe.png" alt="" width="44" height="44">
+            <div class="fp-wipe-meta">
+              <strong>원본 즉시 소거</strong>
+              <div class="fp-wipe-bits">
+                <span class="is-dead">연봉</span>
+                <span class="is-dead">잔고</span>
+                <span class="is-dead">주소</span>
+                <span class="is-zero tnum">0x00</span>
+              </div>
+            </div>
           </button>
+        </div>
 
-          <button type="button" class="fp-flow-node is-done" role="listitem" data-flow-node="3">
-            <img class="fp-flow-icon" src="/static/icon-pair.png" alt="" width="88" height="88" data-flow-icon="3">
-            <strong data-flow-title="3">동시 공개</strong>
-            <small data-flow-badge="3">합산 구간</small>
+        <!-- Column 3: Shared Banded Report Output -->
+        <div class="fp-arch-col fp-col-output">
+          <button type="button" class="fp-output-card" data-arch-phase="3">
+            <div class="fp-output-icons">
+              <img src="/static/icon-pair.png" alt="" width="64" height="64">
+              <img src="/static/icon-shield.png" alt="" width="44" height="44">
+            </div>
+            <span class="fp-output-kicker">합산 구간만 동시 공개</span>
+            <strong class="fp-output-band tnum">월 250~400만</strong>
+            <div class="fp-output-tags">
+              <span class="is-ok">클린 패스</span>
+              <span>역산 불가</span>
+            </div>
+            <div class="fp-peek-toast" data-arch-peek-toast hidden>
+              <span>차단됨 · 내 숫자를 빼도 상대 금액을 알 수 없어요</span>
+            </div>
           </button>
         </div>
       </div>
 
-      <div class="fp-flow-visual-strip" aria-label="원본 삭제 및 결과 비교">
-        <div class="fp-visual-pill is-wiped">
-          <img src="/static/icon-wipe.png" alt="" width="34" height="34">
-          <div class="fp-visual-chips" data-flow-wiped>
-            <span>연봉</span>
-            <span>잔고</span>
-            <span>주소</span>
-          </div>
-          <em class="fp-status-tag is-off">삭제됨</em>
-        </div>
-
-        <div class="fp-visual-pill is-kept">
-          <img src="/static/icon-shield.png" alt="" width="34" height="34">
-          <div class="fp-visual-chips" data-flow-kept>
-            <span>저축 구간</span>
-            <span>클린 패스</span>
-          </div>
-          <em class="fp-status-tag is-on">공개됨</em>
-        </div>
+      <div class="fp-arch-steps" role="tablist" aria-label="데이터 보호 단계">
+        <button type="button" class="fp-arch-step is-active" role="tab" aria-selected="true" data-arch-phase="0">
+          <em>01</em><span>분리 입력</span>
+        </button>
+        <button type="button" class="fp-arch-step" role="tab" aria-selected="false" data-arch-phase="1">
+          <em>02</em><span>RAM 합산</span>
+        </button>
+        <button type="button" class="fp-arch-step" role="tab" aria-selected="false" data-arch-phase="2">
+          <em>03</em><span>원본 소거</span>
+        </button>
+        <button type="button" class="fp-arch-step" role="tab" aria-selected="false" data-arch-phase="3">
+          <em>04</em><span>구간 공개</span>
+        </button>
       </div>
     </section>
 

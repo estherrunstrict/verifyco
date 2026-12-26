@@ -204,6 +204,25 @@
       </li>
     </ul>
 
+    <div class="ed-compare-box ed-mt12" aria-label="2인 합산 월 고정 이체 세부 구간">
+      <p class="ed-compare-title">2인 합산 월 고정 이체 세부 구간</p>
+      <div class="ed-fam-summary">
+        <div class="ed-fam-line">
+          <span>양가 가족 지원 (부모님 용돈·부양)</span>
+          <strong class="tnum">{{ view.plan.family_support_band }}</strong>
+        </div>
+        <div class="ed-fam-line">
+          <span>기존 대출·보험 정기 이체</span>
+          <strong class="tnum">{{ view.plan.existing_debt_band }}</strong>
+        </div>
+        <div class="ed-fam-line">
+          <span>신혼 동거 기준 월세 이체</span>
+          <strong class="tnum">{{ view.plan.rent_transfer_band }}</strong>
+        </div>
+      </div>
+      <p class="ed-pub-note ed-mt8">각 항목은 두 사람 합산 범위로만 표시되어 어느 쪽의 이체 내역인지 역산되지 않아요.</p>
+    </div>
+
     <div class="ed-compare-box">
       <p class="ed-compare-title">또래 대비 저축률 비교</p>
       <div class="ed-compare-rows">
@@ -356,6 +375,11 @@
           <span class="ed-fam-kicker">양가 합산 월 정기 부모님 지원</span>
           <strong class="ed-fam-val tnum">{{ view.plan.family_support_band }}</strong>
           <span class="ed-fam-note">{{ view.plan.family_annual_note }}</span>
+        </div>
+        <div class="ed-fam-item">
+          <span class="ed-fam-kicker">두 사람 합산 월 기존 대출·보험 정기 이체</span>
+          <strong class="ed-fam-val tnum">{{ view.plan.existing_debt_band }}</strong>
+          <span class="ed-fam-note">{{ view.plan.existing_debt_annual_note }}</span>
         </div>
         <div class="ed-fam-item">
           <span class="ed-fam-kicker">육아·외벌이 전환 &amp; 부모 부양 동시 완충력</span>

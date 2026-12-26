@@ -19,10 +19,11 @@
 use std::time::Instant;
 
 use engine::{
-    AllowanceToParents, Arrears, BirthYear, Check, MarriagePlan, MonthlyWon, NARROWEST_MONEY_BAND,
-    NARROWEST_NET_ASSET_TIER, NetAssets, OtherTransfers, PartnerInput, PercentileTable,
-    RentByTransfer, Sex, SharedReport, Tier, VerifiedInput, YearFigures, Years,
-    self_typed_marriage_plan, shared_report, verified_marriage_plan, verified_report,
+    AllowanceToParents, Arrears, BirthYear, Check, MIN_COMBINED_NET_ASSET_BAND, MarriagePlan,
+    MonthlyWon, NARROWEST_MONEY_BAND, NARROWEST_NET_ASSET_TIER, NetAssets, OtherTransfers,
+    PartnerInput, PercentileTable, RentByTransfer, Sex, SharedReport, Tier, VerifiedInput,
+    YearFigures, Years, self_typed_marriage_plan, shared_report, verified_marriage_plan,
+    verified_report,
 };
 
 const TABLE: &str = include_str!("../../../fixtures/mdis/synthetic-table.json");
@@ -88,6 +89,8 @@ fn partner(rng: &mut Rng) -> PartnerInput {
             AllowanceToParents::From300kTo700k,
             AllowanceToParents::From700kTo1500k,
             AllowanceToParents::From1500k,
+            AllowanceToParents::From2500kTo4000k,
+            AllowanceToParents::From4000k,
         ]),
         rent_by_transfer: rng.pick(&[
             RentByTransfer::None,
@@ -95,6 +98,8 @@ fn partner(rng: &mut Rng) -> PartnerInput {
             RentByTransfer::From500kTo1m,
             RentByTransfer::From1mTo1500k,
             RentByTransfer::From1500k,
+            RentByTransfer::From2500kTo4000k,
+            RentByTransfer::From4000k,
         ]),
         other_transfers: rng.pick(&[
             OtherTransfers::None,
@@ -102,6 +107,8 @@ fn partner(rng: &mut Rng) -> PartnerInput {
             OtherTransfers::From300kTo700k,
             OtherTransfers::From700kTo1500k,
             OtherTransfers::From1500k,
+            OtherTransfers::From2500kTo4000k,
+            OtherTransfers::From4000k,
         ]),
     }
 }
@@ -185,16 +192,18 @@ fn widths(t: &PercentileTable) -> Widths {
     Widths { margin }
 }
 
-/// One tier width for this couple: the reported tier's width, or, for an open tier,
-/// the widest bounded tier in the couple's segment.
+/// Minimum non-invertible net-asset span for this couple: the dense combined band floor
+/// (`MIN_COMBINED_NET_ASSET_BAND`, 1,500만 원), capped by the couple's tier width when a
+/// synthetic table has a bounded tier between 1,000만 and 1,500만 원.
 fn wanted_net_span(t: &PercentileTable, a: &PartnerInput, b: &PartnerInput, tier: Tier) -> i64 {
-    tier_width(t, a.birth_year, b.birth_year, tier).unwrap_or_else(|| {
+    let tier_w = tier_width(t, a.birth_year, b.birth_year, tier).unwrap_or_else(|| {
         [Tier::Stable, Tier::Prime]
             .into_iter()
             .filter_map(|tier| tier_width(t, a.birth_year, b.birth_year, tier))
             .max()
             .unwrap()
-    })
+    });
+    tier_w.clamp(NARROWEST_NET_ASSET_TIER.0, MIN_COMBINED_NET_ASSET_BAND.0)
 }
 
 struct Found {
@@ -352,7 +361,7 @@ fn no_inversion_search_catches_leaky_reports() {
     });
     let net = caught(|a, b| {
         let sum = a.net_assets.won().0 + b.net_assets.won().0;
-        (report(a, b), sum.div_euclid(100_000_000))
+        (report(a, b), sum.div_euclid(5_000_000))
     });
     assert!(
         take_home > 0 && spending > 0 && net > 0,
@@ -564,10 +573,10 @@ const SWEEP_COUPLES: usize = 200;
 /// that used the exact sum.
 const SWEEP_STEP: i64 = NARROWEST_NET_ASSET_TIER.0 / 2;
 
-/// The B net-asset values consistent with every tier the sweep produced must span at least
+/// The B net-asset values consistent with every output the sweep produced must span at least
 /// one `NARROWEST_NET_ASSET_TIER`.
-fn sweep_span(
-    tier: &impl Fn(&VerifiedInput, &VerifiedInput) -> Tier,
+fn sweep_span<R: PartialEq>(
+    oracle: &impl Fn(&VerifiedInput, &VerifiedInput) -> R,
     a: &VerifiedInput,
     b: &VerifiedInput,
     lo: i64,
@@ -577,17 +586,17 @@ fn sweep_span(
         net_assets: NetAssets::new(x).unwrap(),
         ..p.clone()
     };
-    let swept: Vec<(VerifiedInput, Tier)> = (lo..=hi)
+    let swept: Vec<(VerifiedInput, R)> = (lo..=hi)
         .step_by(SWEEP_STEP as usize)
         .map(|x| {
             let a2 = with_net(a, x);
-            let t = tier(&a2, b);
-            (a2, t)
+            let out = oracle(&a2, b);
+            (a2, out)
         })
         .collect();
     span(b.net_assets.won().0, lo, hi, |x| {
         let b2 = with_net(b, x);
-        swept.iter().all(|(a2, t)| tier(a2, &b2) == *t)
+        swept.iter().all(|(a2, out)| oracle(a2, &b2) == *out)
     })
 }
 
@@ -607,10 +616,17 @@ fn net_asset_sweep_holds_for(name: &str, json: &str) {
     let t: PercentileTable = serde_json::from_str(json).unwrap();
     let w = widths(&t);
     let (lo, hi) = (NET_MIN - w.margin, NET_MAX + w.margin);
-    let tier = |a: &VerifiedInput, b: &VerifiedInput| verified_report(a, b, &t).unwrap().tier;
+    let oracle = |a: &VerifiedInput, b: &VerifiedInput| {
+        (
+            verified_report(a, b, &t).unwrap().tier,
+            verified_marriage_plan(a, b, &t)
+                .unwrap()
+                .combined_asset_band,
+        )
+    };
     let mut narrowest = i64::MAX;
     for (i, (a, b)) in verified_couples(seed, SWEEP_COUPLES).iter().enumerate() {
-        let s = sweep_span(&tier, a, b, lo, hi);
+        let s = sweep_span(&oracle, a, b, lo, hi);
         assert!(
             s >= NARROWEST_NET_ASSET_TIER.0,
             "seed {seed:#x}, couple {i}: B net assets pinned to {s} won by sweeping A, under {}\nA = {a:?}\nB = {b:?}",

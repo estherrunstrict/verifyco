@@ -103,7 +103,7 @@ fn coarse_flow(x: Won) -> i64 {
     }
 }
 
-/// Answers count at the middle of their range. The open top range "150만 or more" counts at 200만.
+/// Answers count at the middle of their range. The open top range "400만 or more" counts at 450만.
 pub(crate) fn allowance_value(a: AllowanceToParents) -> i64 {
     MAN * match a {
         AllowanceToParents::None => 0,
@@ -111,6 +111,8 @@ pub(crate) fn allowance_value(a: AllowanceToParents) -> i64 {
         AllowanceToParents::From300kTo700k => 50,
         AllowanceToParents::From700kTo1500k => 110,
         AllowanceToParents::From1500k => 200,
+        AllowanceToParents::From2500kTo4000k => 325,
+        AllowanceToParents::From4000k => 450,
     }
 }
 
@@ -121,6 +123,8 @@ fn rent_value(r: RentByTransfer) -> i64 {
         RentByTransfer::From500kTo1m => 75,
         RentByTransfer::From1mTo1500k => 125,
         RentByTransfer::From1500k => 200,
+        RentByTransfer::From2500kTo4000k => 325,
+        RentByTransfer::From4000k => 450,
     }
 }
 
@@ -131,6 +135,8 @@ pub(crate) fn other_value(o: OtherTransfers) -> i64 {
         OtherTransfers::From300kTo700k => 50,
         OtherTransfers::From700kTo1500k => 110,
         OtherTransfers::From1500k => 200,
+        OtherTransfers::From2500kTo4000k => 325,
+        OtherTransfers::From4000k => 450,
     }
 }
 

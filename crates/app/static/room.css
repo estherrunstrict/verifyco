@@ -2296,6 +2296,9 @@ body:not([data-page="report"]):not([data-page="private"]):not([data-page="home"]
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
+.pills-compact.pills-compact-7 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .pill-sm {
   min-height: 38px;
   padding: 0 10px;

@@ -671,9 +671,9 @@ fn every_radio_is_an_engine_answer() {
     assert_eq!(
         groups.into_iter().collect::<Vec<_>>(),
         [
-            ("allowance_to_parents".to_owned(), 5),
-            ("other_transfers".to_owned(), 5),
-            ("rent_by_transfer".to_owned(), 5),
+            ("allowance_to_parents".to_owned(), 7),
+            ("other_transfers".to_owned(), 7),
+            ("rent_by_transfer".to_owned(), 7),
             ("sex".to_owned(), 2),
         ]
     );

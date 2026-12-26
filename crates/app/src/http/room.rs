@@ -866,6 +866,9 @@ struct PlanCardView {
     family_headline_line2: &'static str,
     family_support_band: String,
     family_annual_note: String,
+    existing_debt_band: String,
+    existing_debt_annual_note: String,
+    rent_transfer_band: String,
     single_earner_note: &'static str,
     beotimmok_cap_note: &'static str,
     didimdol_cap_note: &'static str,
@@ -1101,15 +1104,20 @@ impl ReportView {
             None
         };
 
-        let tier_mid_man = match report.tier {
+        let tier_fallback_mid_man = match report.tier {
             Tier::Growth => p40_man / 2,
             Tier::Stable => (p40_man + p70_man) / 2,
             Tier::Prime => (p70_man + p90_man) / 2,
             Tier::Premier => p90_man + 15_000,
         };
+        let dense_band = engine_plan.and_then(|p| p.combined_asset_band.as_ref());
+        let tier_mid_man = dense_band
+            .map(|b| dense_net_asset_band_mid_man(b, tier_fallback_mid_man))
+            .unwrap_or(tier_fallback_mid_man);
         let plan = build_plan_card_view(engine_plan, tier_mid_man);
-        let ed =
-            build_editorial_report(report, verified, p40_man, p50_man, p70_man, p90_man, bench);
+        let ed = build_editorial_report(
+            report, verified, dense_band, p40_man, p50_man, p70_man, p90_man, bench,
+        );
 
         Self {
             verified,
@@ -3600,9 +3608,121 @@ fn percent_band_midpoint(band: &PercentBand) -> i64 {
     }
 }
 
+fn format_compact_asset_man(manwon: i64) -> String {
+    if manwon == 0 {
+        return "0".to_owned();
+    }
+    let sign = if manwon < 0 { "-" } else { "" };
+    let abs = manwon.unsigned_abs();
+    if abs < 10_000 {
+        return format!("{sign}{}만", format_count(abs));
+    }
+    let hundredths = (abs + 50) / 100;
+    let whole = hundredths / 100;
+    let frac = hundredths % 100;
+    if frac == 0 {
+        format!("{sign}{whole}억")
+    } else if frac.is_multiple_of(10) {
+        format!("{sign}{whole}.{}억", frac / 10)
+    } else {
+        format!("{sign}{whole}.{frac:02}억")
+    }
+}
+
+fn dense_net_asset_band_mid_man(band: &MoneyBand, fallback_man: i64) -> i64 {
+    match (
+        band.from().map(|w| w.0 / 10_000),
+        band.to().map(|w| w.0 / 10_000),
+    ) {
+        (Some(lo), Some(hi)) => (lo + hi) / 2,
+        (Some(lo), None) => lo + 25_000,
+        (None, Some(hi)) => (hi - 2_500).min(hi / 2),
+        (None, None) => fallback_man,
+    }
+}
+
+fn format_dense_net_asset_band(band: &MoneyBand) -> (String, String, i64, Option<i64>, bool) {
+    match (
+        band.from().map(|w| w.0 / 10_000),
+        band.to().map(|w| w.0 / 10_000),
+    ) {
+        (Some(lo), Some(hi)) => {
+            let lo_s = format_compact_asset_man(lo);
+            let hi_s = format_compact_asset_man(hi);
+            let full = if hi == 0 {
+                format!("{lo_s}~0원")
+            } else {
+                format!("{lo_s}~{hi_s} 원")
+            };
+            let short = format!("{lo_s}~{hi_s}");
+            (full, short, lo.max(0), Some(hi.max(0)), hi <= 0)
+        }
+        (Some(lo), None) => {
+            let lo_s = format_compact_asset_man(lo);
+            (
+                format!("{lo_s} 원 이상"),
+                format!("{lo_s}+"),
+                lo.max(0),
+                None,
+                false,
+            )
+        }
+        (None, Some(hi)) if hi <= 0 => (
+            if hi == 0 {
+                "0원 미만".to_owned()
+            } else {
+                format!("{} 원 미만", format_compact_asset_man(hi))
+            },
+            if hi == 0 {
+                "0원 미만".to_owned()
+            } else {
+                format!("~{}", format_compact_asset_man(hi))
+            },
+            0,
+            Some(0),
+            true,
+        ),
+        (None, Some(hi)) => {
+            let hi_s = format_compact_asset_man(hi);
+            (format!("~{hi_s} 원"), format!("~{hi_s}"), 0, Some(hi), true)
+        }
+        (None, None) => ("산출 중".to_owned(), "-".to_owned(), 0, None, false),
+    }
+}
+
+fn gauge_pct_for_net_man(
+    mid_man: i64,
+    p40_man: i64,
+    p50_man: i64,
+    p70_man: i64,
+    p90_man: i64,
+) -> i64 {
+    let lerp = |x: i64, x0: i64, x1: i64, y0: i64, y1: i64| -> i64 {
+        if x1 <= x0 {
+            return y1;
+        }
+        y0 + ((x - x0).clamp(0, x1 - x0) * (y1 - y0)) / (x1 - x0)
+    };
+    if mid_man <= 0 {
+        10
+    } else if mid_man < p40_man {
+        lerp(mid_man, 0, p40_man.max(1), 12, 40)
+    } else if mid_man < p50_man {
+        lerp(mid_man, p40_man, p50_man.max(p40_man + 1), 40, 50)
+    } else if mid_man < p70_man {
+        lerp(mid_man, p50_man, p70_man.max(p50_man + 1), 50, 70)
+    } else if mid_man < p90_man {
+        lerp(mid_man, p70_man, p90_man.max(p70_man + 1), 70, 88)
+    } else {
+        lerp(mid_man, p90_man, p90_man + 100_000, 88, 95)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_editorial_report(
     report: &SharedReport,
     verified: bool,
+    dense_band: Option<&MoneyBand>,
     p40_man: i64,
     p50_man: i64,
     p70_man: i64,
@@ -3617,8 +3737,6 @@ fn build_editorial_report(
     let monthly_savings_str = money_band(active_savings_band);
     let accum_1y = format_eok_accum_band(active_savings_band, 12);
     let accum_3y = format_eok_accum_band(active_savings_band, 36);
-    let (sav_lo_m, sav_hi_m, sav_mid_m) = money_band_man_stats(active_savings_band, 250);
-    let mid_3y_man = sav_mid_m.saturating_mul(36);
 
     let tier_won = match report.tier {
         Tier::Growth => format!("~{} 원", format_eok(p40_man)),
@@ -3633,69 +3751,56 @@ fn build_editorial_report(
         Tier::Premier => format!("{}+", format_eok(p90_man)),
     };
 
-    let use_3y_hero = verified && report.tier == Tier::Growth && mid_3y_man > 0;
-    let (hero_headline, hero_value, user_short, user_pct) = if use_3y_hero {
-        let pct = ((mid_3y_man * 50) / p50_man.max(1)).clamp(22, 86);
-        (
-            "우리 둘의 3년 예상 축적 자산은",
-            format!("+{accum_3y} 원"),
-            format!("우리 +{accum_3y}"),
-            pct,
-        )
-    } else {
-        let pct = match report.tier {
-            Tier::Growth => 26,
-            Tier::Stable => 58,
-            Tier::Prime => 80,
-            Tier::Premier => 92,
-        };
-        (
-            "우리 둘의 합산 순자산 구간은",
-            tier_won,
-            format!("우리 {tier_short}"),
-            pct,
-        )
+    let fallback_mid = match report.tier {
+        Tier::Growth => p40_man / 2,
+        Tier::Stable => (p40_man + p70_man) / 2,
+        Tier::Prime => (p70_man + p90_man) / 2,
+        Tier::Premier => p90_man + 15_000,
     };
 
+    let (hero_value, band_short, alloc_lo, alloc_hi, alloc_open_low, user_pct, net_mid_man) =
+        if let Some(band) = dense_band {
+            let (full, short, lo, hi, open_low) = format_dense_net_asset_band(band);
+            let mid = dense_net_asset_band_mid_man(band, fallback_mid);
+            let pct = gauge_pct_for_net_man(mid, p40_man, p50_man, p70_man, p90_man);
+            (full, short, lo, hi, open_low, pct, mid)
+        } else {
+            let (lo, hi, open_low, pct) = match report.tier {
+                Tier::Growth => (0, Some(p40_man), true, 26),
+                Tier::Stable => (p40_man, Some(p70_man), false, 58),
+                Tier::Prime => (p70_man, Some(p90_man), false, 80),
+                Tier::Premier => (p90_man, None, false, 92),
+            };
+            (tier_won, tier_short, lo, hi, open_low, pct, fallback_mid)
+        };
+
+    let hero_headline = "우리 둘의 합산 순자산 구간은";
+    let user_short = format!("우리 {band_short}");
+
     let median_eok = format_eok(p50_man);
-    let (hero_lead, hero_accent) = if use_3y_hero {
+    let range = tier_range(report.tier);
+    let diff_vs_median = net_mid_man - p50_man;
+    let (hero_lead, hero_accent) = if diff_vs_median >= 1_500 {
         (
-            format!("3개년 공적자료 실측 기준 · 동일 연령 중앙값({median_eok}) 대비 "),
-            if mid_3y_man >= p50_man {
-                "3년 저축만으로 중앙값에 도달해요".to_owned()
-            } else {
-                format!(
-                    "약 {}%를 순저축만으로 채워요",
-                    ((mid_3y_man * 100) / p50_man.max(1)).clamp(10, 99)
-                )
-            },
+            format!("{range}이에요 · 동일 연령대 중앙값({median_eok})보다 "),
+            format!(
+                "약 +{} 높은 구간이에요",
+                format_compact_asset_man(diff_vs_median)
+            ),
+        )
+    } else if diff_vs_median <= -1_500 {
+        (
+            format!("{range}이에요 · 동일 연령대 중앙값({median_eok})까지 "),
+            format!(
+                "약 {} 남았어요 (3년 저축 +{accum_3y})",
+                format_compact_asset_man(diff_vs_median.abs())
+            ),
         )
     } else {
-        let range = tier_range(report.tier);
-        match report.tier {
-            Tier::Premier => (
-                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})보다 "),
-                format!(
-                    "+{} 이상 앞서 있어요",
-                    format_eok((p90_man - p50_man).max(100))
-                ),
-            ),
-            Tier::Prime => (
-                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})보다 "),
-                format!(
-                    "+{} 이상 높은 구간이에요",
-                    format_eok((p70_man - p50_man).max(100))
-                ),
-            ),
-            Tier::Stable => (
-                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})을 "),
-                "안정적으로 감싸는 구간이에요".to_owned(),
-            ),
-            Tier::Growth => (
-                format!("{range}이에요 · 동일 연령대 중앙값({median_eok})을 향해 "),
-                "종잣돈을 빠르게 넓혀가는 단계예요".to_owned(),
-            ),
-        }
+        (
+            format!("{range}이에요 · 동일 연령대 중앙값({median_eok})과 "),
+            "나란한 안정 출발선이에요".to_owned(),
+        )
     };
 
     let gauge = build_editorial_gauge(50, user_pct, format!("연령 중앙 {median_eok}"), user_short);
@@ -3747,41 +3852,7 @@ fn build_editorial_report(
         )
     };
 
-    let (alloc_eyebrow, alloc_lo, alloc_hi, alloc_open_low) = if use_3y_hero {
-        (
-            format!("3년 예상 축적 자금(+{accum_3y}) 기준"),
-            sav_lo_m.saturating_mul(36),
-            Some(sav_hi_m.saturating_mul(36)),
-            sav_lo_m == 0,
-        )
-    } else {
-        match report.tier {
-            Tier::Growth => (
-                format!("합산 순자산 {tier_short} 구간 기준"),
-                0,
-                Some(p40_man),
-                true,
-            ),
-            Tier::Stable => (
-                format!("합산 순자산 {tier_short} 구간 기준"),
-                p40_man,
-                Some(p70_man),
-                false,
-            ),
-            Tier::Prime => (
-                format!("합산 순자산 {tier_short} 구간 기준"),
-                p70_man,
-                Some(p90_man),
-                false,
-            ),
-            Tier::Premier => (
-                format!("합산 순자산 {tier_short} 구간 기준"),
-                p90_man,
-                None,
-                false,
-            ),
-        }
-    };
+    let alloc_eyebrow = format!("합산 순자산 {band_short} 구간 기준");
 
     let alloc_housing = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 80);
     let alloc_wedding = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 10);
@@ -3837,6 +3908,8 @@ fn allowance_mid_man(a: AllowanceToParents) -> i64 {
         AllowanceToParents::From300kTo700k => 50,
         AllowanceToParents::From700kTo1500k => 110,
         AllowanceToParents::From1500k => 200,
+        AllowanceToParents::From2500kTo4000k => 325,
+        AllowanceToParents::From4000k => 450,
     }
 }
 
@@ -3847,6 +3920,8 @@ fn rent_mid_man(r: RentByTransfer) -> i64 {
         RentByTransfer::From500kTo1m => 75,
         RentByTransfer::From1mTo1500k => 125,
         RentByTransfer::From1500k => 200,
+        RentByTransfer::From2500kTo4000k => 325,
+        RentByTransfer::From4000k => 450,
     }
 }
 
@@ -3857,6 +3932,8 @@ fn other_mid_man(o: OtherTransfers) -> i64 {
         OtherTransfers::From300kTo700k => 50,
         OtherTransfers::From700kTo1500k => 110,
         OtherTransfers::From1500k => 200,
+        OtherTransfers::From2500kTo4000k => 325,
+        OtherTransfers::From4000k => 450,
     }
 }
 
@@ -4265,6 +4342,13 @@ fn build_housing_reality_fields(
     )
 }
 
+fn format_transfer_band(band: &MoneyBand) -> String {
+    match (band.from().map(|w| w.0), band.to().map(|w| w.0)) {
+        (Some(0), Some(to)) => format!("없음~{} 원", man(to)),
+        _ => format!("월 {}", money_band(band)),
+    }
+}
+
 fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -> PlanCardView {
     let Some(p) = plan_opt else {
         let (h1, h2, jm, jp, jw, bm, bp, bw) =
@@ -4290,8 +4374,12 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
             family_badge: "양가 재무 점검",
             family_headline_line1: "양가 부모 부양과 지원 일정을",
             family_headline_line2: "결혼 예산표에 함께 맞춰 보세요",
-            family_support_band: "없음~소액".to_owned(),
+            family_support_band: "없음~30만 원".to_owned(),
             family_annual_note: "개인별 송금액은 비공개 · 합산 유출만 반영".to_owned(),
+            existing_debt_band: "없음~30만 원".to_owned(),
+            existing_debt_annual_note: "개인별 상환액은 비공개 · 합산 DSR 및 현금흐름에 반영"
+                .to_owned(),
+            rent_transfer_band: "없음~50만 원".to_owned(),
             single_earner_note: "육아휴직·금리 변동 대비 6개월 비상예비자금을 유지하세요",
             beotimmok_cap_note: "순자산 상한 3.45억 기준",
             didimdol_cap_note: "순자산 상한 5.11억 기준",
@@ -4414,14 +4502,41 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
             "결혼 전 미리 조율해 두면 안전해요",
         )
     };
-    let family_annual_note = if fam_mid_man <= 5 {
+    let family_annual_note = if fam_mid_man <= 15 {
         "정기 송금 없음~소액 · 명절·생신 경조사 예산만 별도 편성 권장".to_owned()
     } else {
         format!(
             "연간 약 {} 규모 고정 유출 반영 완료 (개인별 내역 비공개)",
-            format_eok(fam_mid_man * 12)
+            format_compact_asset_man(fam_mid_man * 12)
         )
     };
+    let (existing_debt_band, existing_debt_annual_note) = match p
+        .family
+        .monthly_existing_debt
+        .as_ref()
+    {
+        Some(band) => {
+            let debt_mid_man = money_band_mid_manwon(band, 0);
+            let note = if debt_mid_man <= 15 {
+                "기존 정기 대출·보험 이체 없음~소액 · 주담대 DSR 한도 손실 거의 없음".to_owned()
+            } else {
+                format!(
+                    "연간 약 {} 원리금·보험 고정 이체 반영 완료 (주담대 DSR 및 저축 여력에 차감 반영)",
+                    format_compact_asset_man(debt_mid_man * 12)
+                )
+            };
+            (format_transfer_band(band), note)
+        }
+        None => (
+            "없음~30만 원".to_owned(),
+            "개인별 상환액은 비공개 · 합산 DSR 및 현금흐름에 반영".to_owned(),
+        ),
+    };
+    let rent_transfer_band = p
+        .family
+        .monthly_rent_transfer
+        .as_ref()
+        .map_or_else(|| "없음~50만 원".to_owned(), format_transfer_band);
 
     PlanCardView {
         combined_gross_band: money_band(&p.combined_annual_gross),
@@ -4444,8 +4559,11 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         family_badge,
         family_headline_line1,
         family_headline_line2,
-        family_support_band: money_band(&p.family.monthly_family_support),
+        family_support_band: format_transfer_band(&p.family.monthly_family_support),
         family_annual_note,
+        existing_debt_band,
+        existing_debt_annual_note,
+        rent_transfer_band,
         single_earner_note: if p.family.single_earner_buffer_ok {
             "육아휴직(1인 소득 전환)·부모 부양 동시 발생 시에도 기초 지출 방어 가능"
         } else {

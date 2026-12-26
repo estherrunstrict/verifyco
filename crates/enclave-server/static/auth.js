@@ -2161,7 +2161,10 @@
         case "under_300k": return 15;
         case "300k_to_700k": return 50;
         case "700k_to_1500k": return 110;
-        case "1500k_or_more": return 180;
+        case "1500k_or_more":
+        case "1500k_to_2500k": return 200;
+        case "2500k_to_4000k": return 325;
+        case "4000k_or_more": return 450;
         default: return 0;
       }
     }
@@ -2171,7 +2174,10 @@
         case "under_300k": return "월 ~30만 원";
         case "300k_to_700k": return "월 30만~70만 원";
         case "700k_to_1500k": return "월 70만~150만 원";
-        case "1500k_or_more": return "월 150만 원 이상";
+        case "1500k_or_more":
+        case "1500k_to_2500k": return "월 150만~250만 원";
+        case "2500k_to_4000k": return "월 250만~400만 원";
+        case "4000k_or_more": return "월 400만 원 이상";
         default: return "없음";
       }
     }

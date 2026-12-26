@@ -7,7 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::band::{MoneyBand, allowance_value, coarse, coarse_year, other_value};
+use crate::band::{
+    MoneyBand, allowance_value, coarse, coarse_net_assets, coarse_year, other_value,
+};
 use crate::report::{ReportError, shared_report, verified_report};
 use crate::table::{MissingSegment, PercentileTable, SegmentKey};
 use crate::types::{PartnerInput, SharedReport, Tier, VerifiedInput, Won};
@@ -57,7 +59,134 @@ const DSR_BOOST_EDGES: [i64; 5] = [
     18_000 * MAN,
 ];
 
-const FAMILY_SUPPORT_EDGES: [i64; 5] = [0, 30 * MAN, 70 * MAN, 120 * MAN, 200 * MAN];
+/// Minimum width of any bounded sub-band inside a couple's combined net-asset range (`1,500만 원`),
+/// exceeding `NARROWEST_NET_ASSET_TIER` (`1,000만 원`) so exact partner inversion is impossible.
+pub const MIN_COMBINED_NET_ASSET_BAND: Won = Won(15_000_000);
+
+/// Dense combined net-asset edges: 3,000만 steps under 3억, 5,000만 steps from 3억 to 10억,
+/// 1억 steps from 10억 to 20억, 2.5억 steps from 20억 to 30억, and 5억 steps up to 50억.
+const DENSE_NET_ASSET_EDGES: [i64; 45] = [
+    -10_000 * MAN,
+    -5_000 * MAN,
+    0,
+    3_000 * MAN,
+    6_000 * MAN,
+    9_000 * MAN,
+    12_000 * MAN,
+    15_000 * MAN,
+    18_000 * MAN,
+    21_000 * MAN,
+    24_000 * MAN,
+    27_000 * MAN,
+    30_000 * MAN,
+    35_000 * MAN,
+    40_000 * MAN,
+    45_000 * MAN,
+    50_000 * MAN,
+    55_000 * MAN,
+    60_000 * MAN,
+    65_000 * MAN,
+    70_000 * MAN,
+    75_000 * MAN,
+    80_000 * MAN,
+    85_000 * MAN,
+    90_000 * MAN,
+    95_000 * MAN,
+    100_000 * MAN,
+    110_000 * MAN,
+    120_000 * MAN,
+    130_000 * MAN,
+    140_000 * MAN,
+    150_000 * MAN,
+    160_000 * MAN,
+    170_000 * MAN,
+    180_000 * MAN,
+    190_000 * MAN,
+    200_000 * MAN,
+    225_000 * MAN,
+    250_000 * MAN,
+    275_000 * MAN,
+    300_000 * MAN,
+    350_000 * MAN,
+    400_000 * MAN,
+    450_000 * MAN,
+    500_000 * MAN,
+];
+
+const FAMILY_SUPPORT_EDGES: [i64; 10] = [
+    0,
+    30 * MAN,
+    70 * MAN,
+    120 * MAN,
+    180 * MAN,
+    250 * MAN,
+    350 * MAN,
+    500 * MAN,
+    700 * MAN,
+    900 * MAN,
+];
+
+const FIXED_TRANSFER_EDGES: [i64; 10] = [
+    0,
+    30 * MAN,
+    70 * MAN,
+    120 * MAN,
+    180 * MAN,
+    250 * MAN,
+    350 * MAN,
+    500 * MAN,
+    700 * MAN,
+    900 * MAN,
+];
+
+const RENT_TRANSFER_EDGES: [i64; 6] = [0, 50 * MAN, 100 * MAN, 150 * MAN, 250 * MAN, 400 * MAN];
+
+fn dense_net_asset_band(
+    tier_bounds: (Option<Won>, Option<Won>),
+    combined_net_won: i64,
+) -> MoneyBand {
+    let min_gap = MIN_COMBINED_NET_ASSET_BAND.0;
+    let internal: Vec<i64> = DENSE_NET_ASSET_EDGES
+        .iter()
+        .copied()
+        .filter(|&e| {
+            tier_bounds.0.is_none_or(|lo| e - lo.0 >= min_gap)
+                && tier_bounds.1.is_none_or(|hi| hi.0 - e >= min_gap)
+        })
+        .collect();
+
+    match tier_bounds {
+        (None, Some(hi)) => {
+            let mut cuts = internal;
+            cuts.push(hi.0);
+            let clamped = combined_net_won.min(hi.0 - 1);
+            let k = cuts.partition_point(|&e| e <= clamped);
+            let from = k.checked_sub(1).map(|i| Won(cuts[i]));
+            let to = Some(Won(cuts[k.min(cuts.len() - 1)]));
+            MoneyBand::new(from, to)
+        }
+        (Some(lo), Some(hi)) => {
+            let mut cuts = Vec::with_capacity(internal.len() + 2);
+            cuts.push(lo.0);
+            cuts.extend(internal);
+            cuts.push(hi.0);
+            let clamped = combined_net_won.clamp(lo.0, (hi.0 - 1).max(lo.0));
+            let k = cuts.partition_point(|&e| e <= clamped);
+            let idx = k.saturating_sub(1).min(cuts.len() - 2);
+            MoneyBand::new(Some(Won(cuts[idx])), Some(Won(cuts[idx + 1])))
+        }
+        (Some(lo), None) => {
+            let mut cuts = Vec::with_capacity(internal.len() + 1);
+            cuts.push(lo.0);
+            cuts.extend(internal);
+            let clamped = combined_net_won.max(lo.0);
+            let k = cuts.partition_point(|&e| e <= clamped);
+            let idx = k.saturating_sub(1);
+            MoneyBand::new(Some(Won(cuts[idx])), cuts.get(idx + 1).copied().map(Won))
+        }
+        (None, None) => band_on(&DENSE_NET_ASSET_EDGES, combined_net_won),
+    }
+}
 
 fn band_on(edges: &[i64], won: i64) -> MoneyBand {
     let k = edges.partition_point(|e| *e <= won);
@@ -129,6 +258,12 @@ pub struct StressDsrSummary {
 pub struct FamilyCashflowSummary {
     /// 두 사람 합산 월 고정 가족 지원비 구간
     pub monthly_family_support: MoneyBand,
+    /// 두 사람 합산 월 기존 대출·보험 정기 이체 구간
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_existing_debt: Option<MoneyBand>,
+    /// 동거 합가 기준 월세 이체 구간
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_rent_transfer: Option<MoneyBand>,
     /// 외벌이(1인 휴직) 전환 또는 금리 +1%p 상승 시에도 월 기초 현금흐름 방어가 가능한지 여부
     pub single_earner_buffer_ok: bool,
     /// 양가 합산 혼인·출산 증여재산공제 비과세 한도 (최대 3.0억 원)
@@ -141,6 +276,9 @@ pub struct FamilyCashflowSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MarriagePlan {
+    /// 두 사람 합산 순자산의 촘촘한 보호 구간 (정확한 역산 방지용 대역)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combined_asset_band: Option<MoneyBand>,
     /// 두 사람 합산 추정 세전 연소득 구간
     pub combined_annual_gross: MoneyBand,
     /// 합산 소득 상한 초과에도 2026.10 '1인 소득 특례'가 작동해 정책대출이 열리는지 여부
@@ -222,7 +360,9 @@ struct CoarsePlanInputs {
     combined_monthly_outflow_ex_family: i64,
     combined_monthly_family_support: i64,
     combined_monthly_existing_debt: i64,
+    combined_monthly_rent: i64,
     tier_bounds: (Option<Won>, Option<Won>),
+    combined_net_won: Option<i64>,
 }
 
 fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
@@ -230,8 +370,13 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
     let higher_gross = estimate_annual_gross_from_monthly_take_home(inp.higher_monthly_th);
     let combined_gross = lower_gross.saturating_add(higher_gross);
 
-    let beotimmok_asset = check_asset_cap(inp.tier_bounds, BEOTIMMOK_NET_ASSET_CAP_WON);
-    let didimdol_asset = check_asset_cap(inp.tier_bounds, DIDIMDOL_NET_ASSET_CAP_WON);
+    let dense_net_band = inp
+        .combined_net_won
+        .map(|net| dense_net_asset_band(inp.tier_bounds, net));
+    let active_asset_bounds = dense_net_band.map_or(inp.tier_bounds, |b| (b.from(), b.to()));
+
+    let beotimmok_asset = check_asset_cap(active_asset_bounds, BEOTIMMOK_NET_ASSET_CAP_WON);
+    let didimdol_asset = check_asset_cap(active_asset_bounds, DIDIMDOL_NET_ASSET_CAP_WON);
 
     let beotimmok_q = qualify_with_asset(
         combined_gross <= 7_500 * MAN,
@@ -343,6 +488,7 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
         single_earner_surplus >= 0 && inp.combined_monthly_savings >= 100 * MAN;
 
     MarriagePlan {
+        combined_asset_band: dense_net_band,
         combined_annual_gross: band_on(&GROSS_ANNUAL_EDGES, combined_gross),
         solo_special_unlocked,
         recommended_track,
@@ -357,6 +503,11 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
                 &FAMILY_SUPPORT_EDGES,
                 inp.combined_monthly_family_support,
             ),
+            monthly_existing_debt: Some(band_on(
+                &FIXED_TRANSFER_EDGES,
+                inp.combined_monthly_existing_debt,
+            )),
+            monthly_rent_transfer: Some(band_on(&RENT_TRANSFER_EDGES, inp.combined_monthly_rent)),
             single_earner_buffer_ok,
             gift_tax_free_couple_won: Won(MARRIAGE_GIFT_TAX_FREE_COUPLE_WON),
             beotimmok_asset_status: beotimmok_asset,
@@ -400,8 +551,10 @@ pub fn self_typed_marriage_plan(
     };
     let fam = allowance_value(a.allowance_to_parents) + allowance_value(b.allowance_to_parents);
     let debt = other_value(a.other_transfers) + other_value(b.other_transfers);
-    let total_outflow = ca.outflow + cb.outflow + ca.rent.max(cb.rent);
+    let rent = ca.rent.max(cb.rent);
+    let total_outflow = ca.outflow + cb.outflow + rent;
     let savings = ca.take_home + cb.take_home - total_outflow;
+    let combined_net_won = a.net_assets.won().0 + b.net_assets.won().0;
     Ok(compute_plan(CoarsePlanInputs {
         lower_monthly_th,
         higher_monthly_th,
@@ -409,13 +562,16 @@ pub fn self_typed_marriage_plan(
         combined_monthly_outflow_ex_family: (total_outflow - fam).max(0),
         combined_monthly_family_support: fam,
         combined_monthly_existing_debt: debt,
+        combined_monthly_rent: rent,
         tier_bounds,
+        combined_net_won: Some(combined_net_won),
     }))
 }
 
 /// Computes the symmetric 2026 marriage & housing plan for a verified couple inside the enclave.
-/// Uses each partner's coarse 3-year mean take-home and spending plus tier bounds so `no_inversion`
-/// holds across every year and net-asset sweep while accurately unlocking 2026 '1인 소득 특례'.
+/// Uses each partner's coarse 3-year mean take-home and spending plus dense sub-bands over coarse
+/// net assets so `no_inversion` holds across every year and net-asset sweep while accurately
+/// unlocking 2026 '1인 소득 특례'.
 pub fn verified_marriage_plan(
     a: &VerifiedInput,
     b: &VerifiedInput,
@@ -444,8 +600,10 @@ pub fn verified_marriage_plan(
     let (lower_monthly_th, higher_monthly_th) = if tha <= thb { (tha, thb) } else { (thb, tha) };
     let fam = allowance_value(a.allowance_to_parents) + allowance_value(b.allowance_to_parents);
     let debt = other_value(a.other_transfers) + other_value(b.other_transfers);
-    let total_outflow = outa + outb + renta.max(rentb);
+    let rent = renta.max(rentb);
+    let total_outflow = outa + outb + rent;
     let savings = tha + thb - total_outflow;
+    let combined_net_won = coarse_net_assets(a.net_assets) + coarse_net_assets(b.net_assets);
 
     Ok(compute_plan(CoarsePlanInputs {
         lower_monthly_th,
@@ -454,7 +612,9 @@ pub fn verified_marriage_plan(
         combined_monthly_outflow_ex_family: (total_outflow - fam).max(0),
         combined_monthly_family_support: fam,
         combined_monthly_existing_debt: debt,
+        combined_monthly_rent: rent,
         tier_bounds,
+        combined_net_won: Some(combined_net_won),
     }))
 }
 
@@ -464,6 +624,9 @@ pub fn marriage_plan_from_report(
     report: &SharedReport,
     table: &PercentileTable,
 ) -> Result<MarriagePlan, MissingSegment> {
+    if let Some(existing) = report.plan.as_deref() {
+        return Ok(existing.clone());
+    }
     let tier_bounds = tier_bounds_for_segment(table, report.segment, report.tier)?;
     let sav_band = report
         .three_year
@@ -501,7 +664,9 @@ pub fn marriage_plan_from_report(
         combined_monthly_outflow_ex_family: outflow,
         combined_monthly_family_support: 0,
         combined_monthly_existing_debt: 0,
+        combined_monthly_rent: 0,
         tier_bounds,
+        combined_net_won: None,
     }))
 }
 
@@ -547,7 +712,9 @@ mod tests {
             combined_monthly_outflow_ex_family: 500 * MAN,
             combined_monthly_family_support: 50 * MAN,
             combined_monthly_existing_debt: 50 * MAN,
+            combined_monthly_rent: 0,
             tier_bounds: (Some(Won(100_000_000)), Some(Won(300_000_000))),
+            combined_net_won: Some(220_000_000),
         });
         assert!(plan.solo_special_unlocked);
         let beotimmok = plan

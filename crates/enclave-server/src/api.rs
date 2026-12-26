@@ -1392,9 +1392,9 @@ mod tests {
         assert_eq!(
             counts.into_iter().collect::<Vec<_>>(),
             vec![
-                ("allowance_to_parents".to_owned(), 5),
-                ("other_transfers".to_owned(), 5),
-                ("rent_by_transfer".to_owned(), 5),
+                ("allowance_to_parents".to_owned(), 7),
+                ("other_transfers".to_owned(), 7),
+                ("rent_by_transfer".to_owned(), 7),
             ]
         );
     }

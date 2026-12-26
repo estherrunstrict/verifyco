@@ -5,72 +5,73 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>간편인증 본인 확인 · Verify.co</title>
+<title>본인 확인 · FairProve</title>
+<link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
 <link rel="stylesheet" href="/static/auth.css">
 <script src="/static/auth.js" defer></script>
 </head>
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">간편인증</span></header>
-<div class="stepper" role="progressbar" aria-label="진행 단계" aria-valuemin="1" aria-valuemax="4" aria-valuenow="3">
-<div class="stepper-bars" aria-hidden="true"><span class="stepper-bar is-done"></span><span class="stepper-bar is-done"></span><span class="stepper-bar is-active"></span><span class="stepper-bar"></span></div>
-<span class="stepper-meta">3 / 4</span>
+<header class="top">
+<span class="brand">fairprove</span>
+<span class="glass-chip" data-id-readiness>0 / 4</span>
+<button type="submit" form="identity-form" class="top-submit-btn">완료 →</button>
+</header>
+<form id="identity-form" method="post" class="content flow-screen" data-form="identity" novalidate>
+<div class="row-between nowrap-row">
+<h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-lock.png" alt="" width="36" height="36"> <span>본인 확인</span></h1>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.png" alt="" width="20" height="20"> 원본 즉시 소거</span>
 </div>
-<form method="post" class="content gap-18" data-form="identity" novalidate>
-<div class="stack-8">
-<span class="chip chip-indigo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>독립 보안 영역</span>
-<h1 class="h1 h1-md">본인 확인 정보를 입력해 주세요</h1>
-<p class="sub">입력한 정보는 간편인증에만 쓰고 계산이 끝나면 바로 지워요.</p>
-</div>
-<div class="card gap-16">
-<p class="eyebrow">본인 정보</p>
+<div class="card glass-card gap-8">
+<div class="grid2">
 <div class="field" data-field="name">
-<label class="field-label" for="id-name">이름</label>
-<span class="input-wrap"><input id="id-name" name="name" type="text" autocomplete="name" placeholder="홍길동"></span>
+<label class="field-label" for="id-name"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> <span>이름</span> <span class="field-ready" data-ready-for="name" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-name" name="name" type="text" autocomplete="name" enterkeyhint="next" placeholder="홍길동"></span>
 <p class="field-error" id="err-name" data-error-for="name" role="alert" aria-live="polite" hidden></p>
 </div>
 <div class="field" data-field="birth_date">
-<label class="field-label" for="id-birth">생년월일 (8자리)</label>
-<span class="input-wrap"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" placeholder="19930417" maxlength="10"></span>
-<p class="help">예: 19930417</p>
+<label class="field-label" for="id-birth"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> <span>생년월일</span> <span class="field-ready" data-ready-for="birth_date" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-birth" name="birth_date" inputmode="numeric" autocomplete="bday" enterkeyhint="next" placeholder="19930417" maxlength="10"></span>
 <p class="field-error" id="err-birth_date" data-error-for="birth_date" role="alert" aria-live="polite" hidden></p>
 </div>
+</div>
+<div class="grid2">
 <div class="field" data-field="phone">
-<label class="field-label" for="id-phone">휴대폰 번호</label>
-<span class="input-wrap"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="01012345678" maxlength="13"></span>
-<p class="help">숫자만 입력해 주세요</p>
+<label class="field-label" for="id-phone"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> <span>휴대폰</span> <span class="field-ready" data-ready-for="phone" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-phone" name="phone" inputmode="tel" autocomplete="tel" enterkeyhint="next" placeholder="01012345678" maxlength="13"></span>
 <p class="field-error" id="err-phone" data-error-for="phone" role="alert" aria-live="polite" hidden></p>
 </div>
+<div class="field" data-field="rrn_back">
+<label class="field-label" for="id-rrn-back"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> <span>주민번호 뒷자리</span> <span class="field-ready" data-ready-for="rrn_back" hidden></span></label>
+<span class="input-wrap input-sm"><input id="id-rrn-back" name="rrn_back" type="password" inputmode="numeric" autocomplete="new-password" enterkeyhint="done" placeholder="•••••••" maxlength="7"></span>
+<p class="field-error" id="err-rrn_back" data-error-for="rrn_back" role="alert" aria-live="polite" hidden></p>
 </div>
-<div class="card gap-16">
-<fieldset class="choice" data-field="carrier">
-<legend class="field-label">통신사</legend>
-<div class="pills pills-grid-3">
-<label class="pill"><input type="radio" name="carrier" value="skt">SKT</label>
-<label class="pill"><input type="radio" name="carrier" value="kt">KT</label>
-<label class="pill"><input type="radio" name="carrier" value="lg_uplus">LG U+</label>
-<label class="pill"><input type="radio" name="carrier" value="skt_mvno">SKT 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="kt_mvno">KT 알뜰폰</label>
-<label class="pill"><input type="radio" name="carrier" value="lg_uplus_mvno">LG U+ 알뜰폰</label>
 </div>
-<p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
-</fieldset>
 <fieldset class="choice" data-field="method">
-<legend class="field-label">간편인증 수단</legend>
-<div class="pills pills-grid-2">
-<label class="pill"><input type="radio" name="method" value="kakao">카카오</label>
-<label class="pill"><input type="radio" name="method" value="pass">PASS</label>
+<legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> <span>인증 앱 선택</span></legend>
+<div class="pills pills-grid-4">
+<label class="pill pill-sm"><input type="radio" name="method" value="kakao" checked><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 카톡</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="toss"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 토스</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="naver"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 네이버</label>
+<label class="pill pill-sm"><input type="radio" name="method" value="pass"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> PASS</label>
 </div>
 <p class="field-error" id="err-method" data-error-for="method" role="alert" aria-live="polite" hidden>인증 수단을 골라 주세요</p>
 </fieldset>
+<fieldset class="choice" data-field="carrier" data-carrier-box hidden>
+<div class="pills pills-grid-3">
+<label class="pill pill-sm"><input type="radio" name="carrier" value="skt">SKT · 알뜰</label>
+<label class="pill pill-sm"><input type="radio" name="carrier" value="kt">KT · 알뜰</label>
+<label class="pill pill-sm"><input type="radio" name="carrier" value="lg_uplus">U+ · 알뜰</label>
 </div>
-<div class="alert" role="alert" data-auth-error hidden>
+<p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
+</fieldset>
+</div>
+<div class="alert alert-compact" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>
 </div>
-<div class="actions actions-flush">
-<button type="submit" class="btn">인증 요청하기</button>
-<p class="hint center">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p>
+<div class="flow-dock">
+<button type="submit" class="btn"><img class="fp-emo" src="/static/icon-shield.png" alt="" width="24" height="24"> 본인확인 완료 · 인증 시작</button>
 </div>
 </form>
 </main>

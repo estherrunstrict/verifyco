@@ -1,40 +1,40 @@
-<section class="stack-12" aria-label="참여 단계 선택" data-level-chooser>
-<div class="card card-dark gap-14 level-card">
+<section class="stack-10" aria-label="참여 단계 선택" data-level-chooser>
+<div class="card card-dark glass-dark gap-10 level-card" data-level-card="VERIFIED">
 <div class="level-head">
 {% if daily_cap_reached %}
-<span class="chip chip-amber">오늘 접수 마감</span>
+<span class="chip chip-amber"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 오늘 마감</span>
 {% else %}
-<span class="chip chip-navy">추천 · 2인 합산</span>
+<span class="chip chip-navy"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> 예비 부부 추천</span>
 {% endif %}
 <span class="level-price tnum">{{ verified_price_display }}</span>
 </div>
-<div class="stack-4">
-<h2 class="card-dark-title">간편인증 리포트</h2>
-<p class="dark-note">최근 3년 자료와 클린 체크로 함께 확인해요. 원본 자료는 계산이 끝나면 바로 지워요.</p>
-</div>
-<div class="dark-pills" aria-hidden="true">
-<span class="dark-pill">최근 3년 흐름</span>
-<span class="dark-pill">클린 체크</span>
-<span class="dark-pill">계산 후 즉시 삭제</span>
+<div class="stack-2">
+<h2 class="card-dark-title one-line">간편인증 리포트</h2>
+<p class="dark-note one-line">홈택스 3개년 실측 · 내 결과 확인 후 초대</p>
 </div>
 {% if daily_cap_reached %}
-<p class="dark-cap-notice" role="status">오늘은 접수가 끝났어요. 내일 다시 열려요.</p>
-<button type="button" class="btn btn-accent" disabled>오늘은 접수가 끝났어요</button>
+<button type="button" class="btn btn-accent btn-compact" disabled>오늘은 접수가 끝났어요</button>
 {% else %}
-<p class="dark-cap-note tnum"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건</p>
-<button type="button" class="btn btn-accent" data-action="create" data-level="VERIFIED">간편인증 리포트 시작</button>
+<div class="row-between nowrap-row">
+<p class="dark-cap-note tnum one-line"><span class="dark-cap-dot" aria-hidden="true"></span>오늘 접수 가능 {{ daily_remaining_display }} / {{ daily_cap_display }}건</p>
+<span class="dark-micro one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 미완료 자동환불</span>
+</div>
+<button type="button" class="btn btn-accent btn-compact" data-action="create" data-level="VERIFIED"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 간편인증 리포트 시작</button>
 {% endif %}
 </div>
-<div class="card gap-14 level-card">
+
+<div class="card glass-card gap-8 level-card" data-level-card="SELF_TYPED">
 <div class="level-head">
-<span class="chip chip-gray">직접 입력 · 예상치</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-spark.png" alt="" width="20" height="20"> 가벼운 첫 대화</span>
 <span class="level-price level-price-free">무료</span>
 </div>
-<div class="stack-4">
-<h2 class="h2">무료 계산</h2>
-<p class="sub">각자 숫자를 직접 입력해 합친 자산 위치와 모으는 속도를 먼저 계산해 봐요.</p>
+<div class="row-between nowrap-row">
+<div class="stack-2">
+<h2 class="h2 one-line">무료 계산</h2>
+<p class="sub one-line">직접 입력 · 합산 순자산</p>
 </div>
-<button type="button" class="btn btn-secondary" data-action="create" data-level="SELF_TYPED">무료 계산 시작</button>
+<button type="button" class="btn btn-secondary btn-inline" data-action="create" data-level="SELF_TYPED">무료 계산 시작</button>
 </div>
-<p class="note">초대받은 상대도 같은 단계로 마쳐야 리포트가 열려요. 더 낮은 단계로는 참여할 수 없어요.</p>
+</div>
+<p class="note center one-line">상대도 같은 단계로 마쳐야 리포트가 열려요.</p>
 </section>

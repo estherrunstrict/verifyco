@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use enclave::AttestationPolicy;
 use engine::CheckKind;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::http::funnel::TrustedProxies;
 use crate::payments::toss::TossSettings;
@@ -45,6 +46,37 @@ impl std::fmt::Debug for PaymentSetup {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct KakaoConfig {
+    pub js_key: Option<String>,
+    pub channel_public_id: Option<String>,
+    pub bot_skill_secret: Option<Zeroizing<String>>,
+    pub alimtalk_webhook_url: Option<String>,
+    pub alimtalk_api_key: Option<Zeroizing<String>>,
+    pub alimtalk_sender_key: Option<String>,
+    pub alimtalk_template_code: Option<String>,
+}
+
+impl std::fmt::Debug for KakaoConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KakaoConfig")
+            .field("js_key", &self.js_key)
+            .field("channel_public_id", &self.channel_public_id)
+            .field(
+                "bot_skill_secret",
+                &self.bot_skill_secret.as_ref().map(|_| "<redacted>"),
+            )
+            .field("alimtalk_webhook_url", &self.alimtalk_webhook_url)
+            .field(
+                "alimtalk_api_key",
+                &self.alimtalk_api_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("alimtalk_sender_key", &self.alimtalk_sender_key)
+            .field("alimtalk_template_code", &self.alimtalk_template_code)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub database_url: String,
@@ -61,6 +93,7 @@ pub struct Config {
     pub enclave_origin: Option<String>,
     pub trusted_proxies: TrustedProxies,
     pub enclave_daily_cap: u64,
+    pub kakao: KakaoConfig,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -185,6 +218,7 @@ impl Config {
             DEFAULT_ENCLAVE_DAILY_CAP,
             "ENCLAVE_DAILY_CAP",
         )?;
+        let kakao = parse_kakao_config(env, &lookup)?;
 
         Ok(Self {
             database_url,
@@ -201,6 +235,7 @@ impl Config {
             enclave_origin,
             trusted_proxies,
             enclave_daily_cap,
+            kakao,
         })
     }
 
@@ -221,6 +256,9 @@ pub fn parse_verified_checks(raw: Option<&str>) -> Result<BTreeSet<CheckKind>, C
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(CheckKind::ALL.into_iter().collect());
     };
+    if raw.eq_ignore_ascii_case("none") {
+        return Ok(BTreeSet::new());
+    }
     let mut checks = BTreeSet::new();
     for part in raw.split(',') {
         let item = part.trim();
@@ -427,6 +465,92 @@ pub fn parse_trusted_proxies(
     };
     TrustedProxies::parse(raw).map_err(|_| ConfigError::Invalid {
         var: "TRUSTED_PROXIES",
+    })
+}
+
+fn parse_safe_token(var: &'static str, raw: Option<&str>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.bytes().any(|b| {
+        b.is_ascii_control() || matches!(b, b' ' | b'"' | b'\'' | b'<' | b'>' | b'\\' | b'`')
+    }) {
+        return Err(ConfigError::Invalid { var });
+    }
+    Ok(Some(raw.to_owned()))
+}
+
+fn parse_webhook_url(
+    env: AppEnv,
+    var: &'static str,
+    raw: Option<&str>,
+) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw
+        .bytes()
+        .any(|b| b.is_ascii_control() || matches!(b, b' ' | b'"' | b'\'' | b'<' | b'>'))
+    {
+        return Err(ConfigError::Invalid { var });
+    }
+    if let Some(rest) = raw.strip_prefix("https://") {
+        if rest.is_empty() {
+            return Err(ConfigError::Invalid { var });
+        }
+        Ok(Some(raw.to_owned()))
+    } else if let Some(rest) = raw.strip_prefix("http://") {
+        if env == AppEnv::Production {
+            return Err(ConfigError::ForbiddenInProduction {
+                var,
+                value: "http://",
+            });
+        }
+        if rest.is_empty() {
+            return Err(ConfigError::Invalid { var });
+        }
+        Ok(Some(raw.to_owned()))
+    } else {
+        Err(ConfigError::Invalid { var })
+    }
+}
+
+fn parse_kakao_config(
+    env: AppEnv,
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<KakaoConfig, ConfigError> {
+    let js_key = parse_safe_token("KAKAO_JS_KEY", lookup("KAKAO_JS_KEY").as_deref())?;
+    let channel_public_id = parse_safe_token(
+        "KAKAO_CHANNEL_PUBLIC_ID",
+        lookup("KAKAO_CHANNEL_PUBLIC_ID").as_deref(),
+    )?;
+    let bot_skill_secret = lookup("KAKAO_BOT_SKILL_SECRET")
+        .map(|v| Zeroizing::new(v.trim().to_owned()))
+        .filter(|v| !v.is_empty());
+    let alimtalk_webhook_url = parse_webhook_url(
+        env,
+        "KAKAO_ALIMTALK_WEBHOOK_URL",
+        lookup("KAKAO_ALIMTALK_WEBHOOK_URL").as_deref(),
+    )?;
+    let alimtalk_api_key = lookup("KAKAO_ALIMTALK_API_KEY")
+        .map(|v| Zeroizing::new(v.trim().to_owned()))
+        .filter(|v| !v.is_empty());
+    let alimtalk_sender_key = parse_safe_token(
+        "KAKAO_ALIMTALK_SENDER_KEY",
+        lookup("KAKAO_ALIMTALK_SENDER_KEY").as_deref(),
+    )?;
+    let alimtalk_template_code = parse_safe_token(
+        "KAKAO_ALIMTALK_TEMPLATE_CODE",
+        lookup("KAKAO_ALIMTALK_TEMPLATE_CODE").as_deref(),
+    )?;
+    Ok(KakaoConfig {
+        js_key,
+        channel_public_id,
+        bot_skill_secret,
+        alimtalk_webhook_url,
+        alimtalk_api_key,
+        alimtalk_sender_key,
+        alimtalk_template_code,
     })
 }
 

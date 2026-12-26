@@ -1,47 +1,563 @@
 {% extends "base.html" %}
-{% block title %}나만 보는 결과 · Verify.co{% endblock %}
+{% block title %}1인 자산 리포트 · FairProve{% endblock %}
 {% block body %}data-page="private" data-token="{{ token }}"{% if verified %} data-verified="true" data-checks="{{ checks_json }}" data-needs-key{% endif %}{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">나만 보는 결과</span></header>
-<div class="content gap-18">
-<span class="chip chip-ink" data-focus-target tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>나만 보는 화면</span>
-{% if verified %}
-<div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 나만 보는 결과를 열 수 있어요.</p></div></div>
-<div class="alert" role="alert" data-private-error hidden><div><p class="alert-title" data-private-error-text></p></div></div>
-<div class="card gap-16 pad-24" data-private-card hidden>
-<p class="eyebrow" data-private-segment></p>
-<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num" data-private-top></span><span class="big-pct">%</span></span></div>
-<progress class="meter" max="100" value="0" data-private-meter></progress>
-<div class="meter-ends"><span>하위</span><span>상위</span></div>
-<p class="help">자산은 직접 입력한 금액 기준이에요.</p>
-<p class="help" data-private-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
-<div data-private-source></div>
-</div>
-<div class="card gap-12" data-private-checks-card hidden>
-<p class="eyebrow">내 클린 체크 결과</p>
-<div class="stack-8" data-private-checks></div>
-</div>
-<p class="lead lead-15">이 숫자와 클린 체크 항목은 본인에게만 보여요. 함께 보는 리포트에는 두 분을 합친 결과만 나와요.</p>
-{% else %}
-<div class="card gap-16 pad-24">
-<p class="eyebrow">{{ segment }} 중 순자산</p>
-<div class="big"><span class="big-unit">상위</span><span class="big-val"><span class="big-num">{{ top_percent }}</span><span class="big-pct">%</span></span></div>
-<progress class="meter" max="100" value="{{ percentile }}">{{ percentile }}</progress>
-<div class="meter-ends"><span>하위</span><span>상위</span></div>
-{% if published %}<p class="help">추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
-{% endif %}{% include "source.html" %}
-</div>
-{% if published %}<p class="lead lead-15">이 숫자는 지금 한 번만 보여 드리고, 상대에게는 보이지 않아요. 함께 보는 리포트에는 두 분을 합친 순자산을 나이대가 같은 가구주 가구와 비교한 결과만 나와요.</p>
-{% else %}<p class="lead lead-15">이 숫자는 지금 한 번만 보여 드리고, 상대에게는 보이지 않아요. 함께 보는 리포트에는 두 분을 합친 부부 가구 기준만 나와요.</p>
-{% endif %}
-{% endif %}
-</div>
-<div class="actions">
-{% match next %}
-{% when Next::Invite %}<button type="button" class="btn" data-go="/r/{{ token }}/invite">상대 초대하기</button>
-{% when Next::Wait %}<button type="button" class="btn" data-go="/r/{{ token }}/report">결과 기다리기</button>
-{% when Next::Notice %}<button type="button" class="btn" data-go="/r/{{ token }}">안내 확인하기</button>
-{% when Next::Report %}<button type="button" class="btn" data-go="/r/{{ token }}/report" data-action="to-report">함께 보는 리포트 보기</button>
-{% endmatch %}
+<header class="ed-header">
+  <a href="/home" class="ed-header-title">1인 자산 리포트</a>
+  <span class="ed-header-date tnum" data-ed-priv-edition>{{ ed.edition_ym }}</span>
+</header>
+
+<div class="ed-main">
+  {% if verified %}
+  <div class="alert" role="alert" data-missing-key hidden><div><p class="alert-title">초대 링크를 다시 열어 주세요</p><p class="alert-body">방 열쇠가 있어야 나만 보는 결과를 열 수 있어요.</p></div></div>
+  <div class="alert" role="alert" data-private-error hidden><div><p class="alert-title" data-private-error-text></p></div></div>
+
+  <div class="ed-stream" data-private-card hidden>
+    <section class="ed-section" aria-label="나의 현재 위치">
+      <div class="ed-pill-row">
+        <span class="ed-eyebrow-pill" data-private-segment>1인 가구 중 순자산</span>
+        <span class="ed-eyebrow-pill ed-pill-blue" data-focus-target tabindex="-1" data-private-badge>나만 보는 1인 분석</span>
+      </div>
+
+      <h1 class="ed-h1" data-ed-priv-headline>{{ ed.hero_headline }}</h1>
+      <p class="ed-hero-num tnum">상위 <span class="big-num" data-private-top></span>%</p>
+
+      <p class="ed-hero-sub">
+        <span data-private-bracket>{{ user_bracket_label }}</span> · <strong class="ed-blue-strong" data-ed-priv-accent>{{ ed.hero_accent }}</strong>
+      </p>
+      <p class="ed-pub-note" data-private-published hidden>추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
+
+      <div class="ed-gauge-wrap">
+        <svg class="ed-gauge-svg" viewBox="0 0 360 46" role="img" aria-label="1인 가구 순자산 위치 게이지">
+          <rect x="8" y="10" width="344" height="6" rx="3" class="ed-gauge-track"/>
+          <rect x="8" y="10" width="{{ ed.gauge.fill_w }}" height="6" rx="3" class="ed-gauge-fill" data-ed-priv-gauge-fill/>
+          <rect x="{{ ed.gauge.peer_tick_x }}" y="5" width="2" height="16" rx="1" class="ed-gauge-tick" data-ed-priv-gauge-tick/>
+          <circle cx="{{ ed.gauge.user_x }}" cy="13" r="7" class="ed-gauge-dot" data-ed-priv-gauge-dot/>
+          <text x="{{ ed.gauge.peer_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-peer-lbl" data-ed-priv-gauge-peer>{{ ed.gauge.peer_label }}</text>
+          <text x="{{ ed.gauge.user_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-user-lbl" data-ed-priv-gauge-user>{{ ed.gauge.user_label }}</text>
+        </svg>
+      </div>
+    </section>
+
+    <div class="ed-divider"></div>
+
+    <section class="ed-section" aria-label="1인 현금흐름 및 저축 기준">
+      <p class="ed-sec-kicker">{{ ed.cf_kicker }}</p>
+      <h2 class="ed-h2">{{ ed.cf_line1 }}<br>{{ ed.cf_line2 }}</h2>
+      <p class="ed-sec-sub">{{ ed.cf_sub_lead }}<strong class="ed-blue-strong">{{ ed.cf_sub_accent }}</strong></p>
+
+      <div class="ed-split-block">
+        <div class="ed-split-meta tnum">
+          <span>{{ ed.cf_top_left }}</span>
+          <span class="ed-split-meta-val" data-private-disp>{{ ed.cf_top_right }}</span>
+        </div>
+        <svg class="ed-split-svg" viewBox="0 0 360 12" role="img" aria-label="1인 저축 및 소비 비중">
+          {% if ed.split.sav_w > 0 %}<rect x="0" y="0" width="{{ ed.split.sav_w }}" height="12" rx="5" class="ed-split-blue"/>{% endif %}
+          {% if ed.split.spend_w > 0 %}<rect x="{{ ed.split.spend_x }}" y="0" width="{{ ed.split.spend_w }}" height="12" rx="5" class="ed-split-gray"/>{% endif %}
+        </svg>
+      </div>
+
+      <ul class="ed-flow-list">
+        <li class="ed-flow-item">
+          <div class="ed-flow-left">
+            <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+            <div>
+              <p class="ed-flow-title">{{ ed.row1_title }}</p>
+              <p class="ed-flow-sub">{{ ed.row1_sub }}</p>
+            </div>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt">{{ ed.row1_amount }}</span>
+            <span class="ed-flow-pct-blue">{{ ed.row1_pct }}</span>
+          </div>
+        </li>
+        <li class="ed-flow-item">
+          <div class="ed-flow-left">
+            <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+            <div>
+              <p class="ed-flow-title">{{ ed.row2_title }}</p>
+              <p class="ed-flow-sub">{{ ed.row2_sub }}</p>
+            </div>
+          </div>
+          <div class="ed-flow-right tnum">
+            <span class="ed-flow-amt" data-private-spend>{{ ed.row2_amount }}</span>
+            <span class="ed-flow-pct-muted">{{ ed.row2_pct }}</span>
+          </div>
+        </li>
+      </ul>
+
+      <div class="ed-compare-box">
+        <p class="ed-compare-title">{{ ed.cmp_title }}</p>
+        <div class="ed-compare-rows">
+          <div class="ed-compare-row">
+            <div class="ed-compare-head">
+              <div class="ed-compare-label-wrap">
+                <span class="ed-compare-label-main">{{ ed.cmp_user_label }}</span>
+                <span class="ed-tint-badge">{{ ed.cmp_user_badge }}</span>
+              </div>
+              <span class="ed-compare-val-blue tnum">{{ ed.cmp_user_rate }}</span>
+            </div>
+            <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+              <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+              <rect x="0" y="0" width="{{ ed.cmp_user_bar_w }}" height="8" rx="4" class="ed-gauge-fill"/>
+            </svg>
+          </div>
+          <div class="ed-compare-row">
+            <div class="ed-compare-head">
+              <span class="ed-compare-label-muted">{{ ed.cmp_peer_label }}</span>
+              <span class="ed-compare-val-muted tnum" data-private-surplus>{{ ed.cmp_peer_rate }}</span>
+            </div>
+            <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+              <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+              <rect x="0" y="0" width="{{ ed.cmp_peer_bar_w }}" height="8" rx="4" class="ed-bar-peer"/>
+            </svg>
+          </div>
+        </div>
+        <p class="ed-compare-insight">{{ ed.cmp_insight_prefix }}<strong class="ed-ink-strong">{{ ed.cmp_insight_strong }}</strong>{{ ed.cmp_insight_suffix }}</p>
+      </div>
+    </section>
+
+    <div class="ed-divider"></div>
+
+    <section class="ed-section" aria-label="부모 부양 정보 및 가족 재무 가이드">
+      <p class="ed-sec-kicker">부모 부양 · 가족 재무 점검</p>
+      <h2 class="ed-h2">결혼 전 부모 부양 기준선을<br>미리 맞추면 예산이 흔들리지 않아요</h2>
+      <div class="ed-compare-box ed-mt12">
+        <div class="ed-fam-checklist ed-m0">
+          <ul class="ed-fam-check-ul">
+            <li><strong>노후 연금·실손보험</strong> — 부모님 국민·퇴직·주택연금 및 실손의료보험 유지 여부 점검</li>
+            <li><strong>정기 용돈 vs 경조사 한도</strong> — 매월 고정 지원금과 명절·생신 예산 기준선을 2인 리포트에서 함께 대조</li>
+            <li><strong>혼인 증여 비과세(1인 1.5억)</strong> — 양가 합산 최대 3.0억 비과세 한도 및 정책자금 자산상한(3.45억/5.11억) 확인</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <div class="ed-divider"></div>
+
+    <section class="ed-section" aria-label="권장 예산 배분">
+      <p class="ed-sec-kicker" data-ed-priv-alloc-eyebrow>{{ ed.alloc_eyebrow }}</p>
+      <h2 class="ed-h2">비상금까지 지키는<br>가장 안전한 배분이에요</h2>
+      <div class="ed-alloc-list">
+        <div class="ed-alloc-item">
+          <div class="ed-alloc-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+          </div>
+          <div class="ed-alloc-body">
+            <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-ed-priv-alloc-80>{{ ed.alloc_housing }}</span> <span class="ed-alloc-pct">(80%)</span></p></div>
+            <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+          </div>
+        </div>
+        <div class="ed-alloc-item">
+          <div class="ed-alloc-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+          </div>
+          <div class="ed-alloc-body">
+            <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-ed-priv-alloc-10a>{{ ed.alloc_wedding }}</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+            <p class="ed-alloc-desc">주거 예산을 지키는 무리 없는 예식·혼수 기준선이에요.</p>
+          </div>
+        </div>
+        <div class="ed-alloc-item">
+          <div class="ed-alloc-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div class="ed-alloc-body">
+            <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-ed-priv-alloc-10b>{{ ed.alloc_reserve }}</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+            <p class="ed-alloc-desc">입주 후 6개월치 예비 생활비로 남겨두는 안전판이에요.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ed-section ed-next-section" aria-label="다음 액션 가이드">
+      <div class="ed-action-box">
+        <h3 class="ed-action-heading">지금 나에게 가장 유리한 선택</h3>
+        <div class="ed-action-list">
+          <div class="ed-action-row">
+            <span class="ed-action-num">1</span>
+            <div>
+              <p class="ed-action-title">{{ ed.action_1_title }}</p>
+              <p class="ed-action-desc">{{ ed.action_1_body }}</p>
+            </div>
+          </div>
+          <div class="ed-action-row">
+            <span class="ed-action-num">2</span>
+            <div>
+              <p class="ed-action-title">{{ ed.action_2_title }}</p>
+              <p class="ed-action-desc">{{ ed.action_2_body }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="ed-cta-stack">
+    {% match next %}
+    {% when Next::Invite %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/invite">상대 초대하기</button>
+    {% when Next::Wait %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/report">결과 기다리기</button>
+    {% when Next::Notice %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}">안내 확인하기</button>
+    {% when Next::Report %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/report" data-action="to-report">함께 보는 리포트 보기</button>
+    {% endmatch %}
+    <p class="ed-privacy-caption">1인 순위와 개인 수치는 나만 보며 2인 리포트에는 합산 구간만 열려요</p>
+  </div>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-appendix-zone" aria-label="첨부 상세 통계 및 출처">
+    <p class="ed-appendix-kicker">첨부 자료 · 1인 상세 국가통계 및 무저장 증명</p>
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 1 · 10분위 분포 및 KOSIS 1인 5대 기준선</span>
+        <span class="ed-appendix-tag">KOSIS {{ kosis_single_table_id }}</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="kpi-strip-3">
+          <div class="kpi-mini"><span>1인 중앙값</span><strong data-private-med>{{ single_median_eok }}</strong></div>
+          <div class="kpi-mini is-accent"><span>1인 평균</span><strong data-private-mean>{{ single_mean_eok }}</strong></div>
+          <div class="kpi-mini"><span>상위 10%(P90)</span><strong data-private-p90>{{ single_p90_eok }}</strong></div>
+        </div>
+        <div class="decile-viz" aria-label="순자산 10분위 통계 분포 위치">
+          <div class="viz-head-light"><span>10분위 위치 (1분위 → 10분위)</span><span class="viz-median-tag">┆ 중위 50%</span></div>
+          <div class="decile-track" data-private-deciles></div>
+        </div>
+        <progress class="meter" max="100" value="0" data-private-meter></progress>
+        <div class="hbar-box" aria-label="KOSIS 1인 가구 순자산 5대 기준선 비교">
+          <div class="viz-head-light"><span>KOSIS 1인 순자산 5대 기준선</span><a class="kosis-tag-link" href="{{ kosis_single_url }}" target="_blank" rel="noopener noreferrer" data-private-kosis-link>KOSIS {{ kosis_single_table_id }}</a></div>
+          <div class="hbar-list" data-private-landmarks>
+            {% for row in landmarks %}
+            <div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
+              <div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
+              <svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="flow-viz-box">
+          <div class="viz-head-light"><span>1인 평균 금융자산 <strong data-private-fin>{{ fin_share_label }}</strong></span><span>실물자산 <strong data-private-real>{{ real_share_label }}</strong></span></div>
+          <svg class="flow-split-svg" viewBox="0 0 320 16" role="img" aria-label="1인 가구 평균 금융자산 및 실물자산 구성비">
+            <rect x="0" y="2" width="320" height="12" rx="6" class="svg-bar-track"/>
+            <rect x="0" y="2" width="{{ fin_svg_w }}" height="12" rx="6" class="svg-bar-save" data-private-fin-rect/>
+            <rect x="{{ fin_svg_w }}" y="2" width="{{ real_svg_w }}" height="12" rx="6" class="svg-bar-spend" data-private-real-rect/>
+          </svg>
+          <div class="micro-stat-line">
+            <span>1인 처분가능 <strong>{{ single_disp_label }}</strong></span>
+            <span>월 소비 평균 <strong>{{ single_spend_label }}</strong></span>
+            <span>전국 흑자율 <strong>{{ nat_surplus_rate_label }}</strong></span>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="ed-appendix" data-private-checks-card hidden>
+      <summary class="ed-appendix-sum">
+        <span>첨부 2 · 내 공공 확인 결과</span>
+        <span class="ed-appendix-tag">나만 열람</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="stack-8" data-private-checks></div>
+      </div>
+    </details>
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 3 · 무저장(Zero-Storage) 증명 및 통계 출처</span>
+        <span class="ed-appendix-tag">DB 원본 0건</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="zero-pipe">
+          <div class="zero-step"><span class="zero-num">01</span><strong>실시간 조회</strong><span>기관 응답 수신</span></div>
+          <div class="zero-step"><span class="zero-num">02</span><strong>격리 구간화</strong><span>분위·구간 변환</span></div>
+          <div class="zero-step is-wiped"><span class="zero-num">03</span><strong>즉시 파기</strong><span>Zeroize 소거</span></div>
+        </div>
+        <div data-private-source></div>
+      </div>
+    </details>
+  </section>
+
+  {% else %}
+
+  <section class="ed-section" aria-label="나의 현재 위치">
+    <div class="ed-pill-row">
+      <span class="ed-eyebrow-pill">{{ segment }} 중 순자산</span>
+      <span class="ed-eyebrow-pill ed-pill-blue" data-focus-target tabindex="-1">{{ rank_badge }}</span>
+    </div>
+
+    <h1 class="ed-h1">{{ ed.hero_headline }}</h1>
+    {% if let Some(amt) = ed.hero_amount %}
+    <p class="ed-hero-num tnum">{{ amt }}</p>
+    <p class="ed-hero-sub">
+      상위 <span class="big-num">{{ top_percent }}</span>% 수준이에요 · 1인 평균({{ single_mean_eok }})보다 <strong class="ed-blue-strong">{{ ed.hero_accent }}</strong>
+    </p>
+    {% else %}
+    <p class="ed-hero-num tnum">상위 <span class="big-num">{{ top_percent }}</span>%</p>
+    <p class="ed-hero-sub">
+      {{ user_bracket_label }} · <strong class="ed-blue-strong">{{ ed.hero_accent }}</strong>
+    </p>
+    {% endif %}
+    {% if published %}<p class="ed-pub-note">추정(공표통계 기반) · 5% 단위로 보여 드려요</p>{% endif %}
+
+    <div class="ed-gauge-wrap">
+      <svg class="ed-gauge-svg" viewBox="0 0 360 46" role="img" aria-label="1인 가구 순자산 위치 게이지">
+        <rect x="8" y="10" width="344" height="6" rx="3" class="ed-gauge-track"/>
+        <rect x="8" y="10" width="{{ ed.gauge.fill_w }}" height="6" rx="3" class="ed-gauge-fill"/>
+        <rect x="{{ ed.gauge.peer_tick_x }}" y="5" width="2" height="16" rx="1" class="ed-gauge-tick"/>
+        <circle cx="{{ ed.gauge.user_x }}" cy="13" r="7" class="ed-gauge-dot"/>
+        <text x="{{ ed.gauge.peer_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-peer-lbl">{{ ed.gauge.peer_label }}</text>
+        <text x="{{ ed.gauge.user_lbl_x }}" y="38" text-anchor="middle" class="ed-gauge-user-lbl">{{ ed.gauge.user_label }}</text>
+      </svg>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-section" aria-label="월 현금흐름 및 저축률 비교">
+    <p class="ed-sec-kicker">{{ ed.cf_kicker }}</p>
+    <h2 class="ed-h2">{{ ed.cf_line1 }}<br>{{ ed.cf_line2 }}</h2>
+    <p class="ed-sec-sub">{{ ed.cf_sub_lead }}<strong class="ed-blue-strong">{{ ed.cf_sub_accent }}</strong></p>
+
+    <div class="ed-split-block">
+      <div class="ed-split-meta tnum">
+        <span>{{ ed.cf_top_left }}</span>
+        <span class="ed-split-meta-val">{{ ed.cf_top_right }}</span>
+      </div>
+      <svg class="ed-split-svg" viewBox="0 0 360 12" role="img" aria-label="내 월 저축 및 소비 비중 바">
+        {% if ed.split.sav_w > 0 %}<rect x="0" y="0" width="{{ ed.split.sav_w }}" height="12" rx="5" class="ed-split-blue"/>{% endif %}
+        {% if ed.split.spend_w > 0 %}<rect x="{{ ed.split.spend_x }}" y="0" width="{{ ed.split.spend_w }}" height="12" rx="5" class="ed-split-gray"/>{% endif %}
+      </svg>
+    </div>
+
+    <ul class="ed-flow-list">
+      <li class="ed-flow-item">
+        <div class="ed-flow-left">
+          <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+          <div>
+            <p class="ed-flow-title">{{ ed.row1_title }}</p>
+            <p class="ed-flow-sub">{{ ed.row1_sub }}</p>
+          </div>
+        </div>
+        <div class="ed-flow-right tnum">
+          <span class="ed-flow-amt">{{ ed.row1_amount }}</span>
+          <span class="ed-flow-pct-blue">{{ ed.row1_pct }}</span>
+        </div>
+      </li>
+      <li class="ed-flow-item">
+        <div class="ed-flow-left">
+          <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+          <div>
+            <p class="ed-flow-title">{{ ed.row2_title }}</p>
+            <p class="ed-flow-sub">{{ ed.row2_sub }}</p>
+          </div>
+        </div>
+        <div class="ed-flow-right tnum">
+          <span class="ed-flow-amt">{{ ed.row2_amount }}</span>
+          <span class="ed-flow-pct-muted">{{ ed.row2_pct }}</span>
+        </div>
+      </li>
+    </ul>
+
+    <div class="ed-compare-box">
+      <p class="ed-compare-title">{{ ed.cmp_title }}</p>
+      <div class="ed-compare-rows">
+        <div class="ed-compare-row">
+          <div class="ed-compare-head">
+            <div class="ed-compare-label-wrap">
+              <span class="ed-compare-label-main">{{ ed.cmp_user_label }}</span>
+              <span class="ed-tint-badge">{{ ed.cmp_user_badge }}</span>
+            </div>
+            <span class="ed-compare-val-blue tnum">{{ ed.cmp_user_rate }}</span>
+          </div>
+          <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+            <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+            <rect x="0" y="0" width="{{ ed.cmp_user_bar_w }}" height="8" rx="4" class="ed-gauge-fill"/>
+          </svg>
+        </div>
+        <div class="ed-compare-row">
+          <div class="ed-compare-head">
+            <span class="ed-compare-label-muted">{{ ed.cmp_peer_label }}</span>
+            <span class="ed-compare-val-muted tnum">{{ ed.cmp_peer_rate }}</span>
+          </div>
+          <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+            <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+            <rect x="0" y="0" width="{{ ed.cmp_peer_bar_w }}" height="8" rx="4" class="ed-bar-peer"/>
+          </svg>
+        </div>
+      </div>
+      <p class="ed-compare-insight">{{ ed.cmp_insight_prefix }}<strong class="ed-ink-strong">{{ ed.cmp_insight_strong }}</strong>{{ ed.cmp_insight_suffix }}</p>
+    </div>
+
+    {% if let Some(gross_lbl) = ed.tasis_gross_label %}
+    {% if let Some(full_top) = ed.tasis_full_top_pct %}
+    {% if let Some(all_top) = ed.tasis_all_top_pct %}
+    <div class="ed-compare-box ed-mt12" data-priv-tasis-card>
+      <div class="row-between nowrap-row">
+        <p class="ed-compare-title ed-m0">공식 근로소득 통계(TASIS) 분위 비교</p>
+        <div class="ed-chip-toggle" role="group" aria-label="근로소득 비교 모수 선택">
+          <button type="button" class="ed-mini-chip is-on" data-priv-tasis-btn="full" data-top="{{ full_top }}" data-med="{{ ed.tasis_full_median_label }}">1년 만근(1,423만명)</button>
+          <button type="button" class="ed-mini-chip" data-priv-tasis-btn="all" data-top="{{ all_top }}" data-med="{{ ed.tasis_all_median_label }}">전체(2,107만명)</button>
+        </div>
+      </div>
+      <p class="ed-sec-sub ed-mt8">
+        추정 세전 연봉(<strong class="tnum">{{ gross_lbl }}</strong>)은 <span data-priv-tasis-basis>1년 만근 직장인(중위 {{ ed.tasis_full_median_label }}) 기준</span> <strong class="ed-blue-strong">상위 약 <span data-priv-tasis-top>{{ full_top }}</span>%권</strong>이에요.
+      </p>
+      <p class="ed-pub-note ed-mt4">프리랜서·사업소득자 참고: 자영업 가구 평균 순자산 6.27억 · 상용근로 가구 평균 5.30억</p>
+    </div>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-section" aria-label="부모 부양 정보 및 가족 재무 가이드">
+    <p class="ed-sec-kicker">부모 부양 · 가족 재무 점검</p>
+    <h2 class="ed-h2">결혼 전 부모 부양과 지원 한도를<br>함께 맞추면 계획이 단단해져요</h2>
+    <div class="ed-compare-box ed-mt12">
+      <div class="ed-fam-checklist ed-m0">
+        <ul class="ed-fam-check-ul">
+          <li><strong>월 고정 지원 반영 완료</strong> — 입력한 부모님 정기 지원금이 월 지출과 순저축 여력에 이미 반영되었어요</li>
+          <li><strong>노후 연금·의료 완충</strong> — 부모님 노후연금·실손보험 유무와 돌발 의료비 분담 원칙을 사전 공유하세요</li>
+          <li><strong>혼인 증여 비과세(1인 1.5억)</strong> — 상대 참여 후 열리는 2인 리포트에서 양가 3.0억 비과세·자산상한 시뮬레이터가 열려요</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-section" aria-label="권장 예산 배분">
+    <p class="ed-sec-kicker">{{ ed.alloc_eyebrow }}</p>
+    <h2 class="ed-h2">비상금까지 지키는<br>가장 안전한 배분이에요</h2>
+
+    <div class="ed-alloc-list">
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum">{{ ed.alloc_housing }} <span class="ed-alloc-pct">(80%)</span></p></div>
+          <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+        </div>
+      </div>
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum">{{ ed.alloc_wedding }} <span class="ed-alloc-pct">(10%)</span></p></div>
+          <p class="ed-alloc-desc">주거 자금을 지키는 무리 없는 예식·혼수 기준선이에요.</p>
+        </div>
+      </div>
+      <div class="ed-alloc-item">
+        <div class="ed-alloc-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <div class="ed-alloc-body">
+          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum">{{ ed.alloc_reserve }} <span class="ed-alloc-pct">(10%)</span></p></div>
+          <p class="ed-alloc-desc">입주 후 6개월치 생활비로 남겨두는 돈이에요.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ed-section ed-next-section" aria-label="다음 액션 가이드">
+    <div class="ed-action-box">
+      <h3 class="ed-action-heading">지금 나에게 가장 유리한 선택</h3>
+      <div class="ed-action-list">
+        <div class="ed-action-row">
+          <span class="ed-action-num">1</span>
+          <div>
+            <p class="ed-action-title">{{ ed.action_1_title }}</p>
+            <p class="ed-action-desc">{{ ed.action_1_body }}</p>
+          </div>
+        </div>
+        <div class="ed-action-row">
+          <span class="ed-action-num">2</span>
+          <div>
+            <p class="ed-action-title">{{ ed.action_2_title }}</p>
+            <p class="ed-action-desc">{{ ed.action_2_body }}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ed-cta-stack">
+      {% match next %}
+      {% when Next::Invite %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/invite">상대 초대하기</button>
+      {% when Next::Wait %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/report">결과 기다리기</button>
+      {% when Next::Notice %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}">안내 확인하기</button>
+      {% when Next::Report %}<button type="button" class="ed-primary-btn" data-go="/r/{{ token }}/report" data-action="to-report">함께 보는 리포트 보기</button>
+      {% endmatch %}
+      <p class="ed-privacy-caption">1인 순위와 입력 금액은 나만 보며 2인 리포트에는 합산 구간만 열려요</p>
+    </div>
+  </section>
+
+  <div class="ed-divider"></div>
+
+  <section class="ed-appendix-zone" aria-label="첨부 상세 통계 및 출처">
+    <p class="ed-appendix-kicker">첨부 자료 · 1인 상세 국가통계 및 무저장 증명</p>
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 1 · 10분위 분포 및 KOSIS 1인 5대 기준선</span>
+        <span class="ed-appendix-tag">KOSIS {{ kosis_single_table_id }}</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="kpi-strip-3">
+          <div class="kpi-mini"><span>1인 중앙값</span><strong>{{ single_median_eok }}</strong></div>
+          <div class="kpi-mini is-accent"><span>1인 평균</span><strong>{{ single_mean_eok }}</strong></div>
+          <div class="kpi-mini"><span>상위 10%(P90)</span><strong>{{ single_p90_eok }}</strong></div>
+        </div>
+        <div class="decile-viz" aria-label="순자산 10분위 통계 분포 위치">
+          <div class="viz-head-light"><span>10분위 위치 (1분위 → 10분위)</span><span class="viz-median-tag">┆ 중위 50%</span></div>
+          <div class="decile-track">
+            {% for col in deciles %}<div class="decile-col decile-h-{{ col.idx }}{% if col.is_reached %} is-reached{% endif %}{% if col.is_current %} is-current{% endif %}{% if col.is_median_edge %} is-median-edge{% endif %}">{% if col.is_current %}<span class="decile-pin">내 위치</span>{% endif %}<div class="decile-bar"></div><span class="decile-lbl">{{ col.label }}</span></div>{% endfor %}
+          </div>
+        </div>
+        <progress class="meter" max="100" value="{{ percentile }}">{{ percentile }}</progress>
+        <div class="hbar-box" aria-label="KOSIS 1인 가구 순자산 5대 기준선 비교">
+          <div class="viz-head-light"><span>KOSIS 1인 순자산 5대 기준선</span><a class="kosis-tag-link" href="{{ kosis_single_url }}" target="_blank" rel="noopener noreferrer">KOSIS {{ kosis_single_table_id }}</a></div>
+          <div class="hbar-list">
+            {% for row in landmarks %}
+            <div class="hbar-row{% if row.is_highlight %} is-highlight{% endif %}">
+              <div class="hbar-meta"><span class="hbar-lbl">{{ row.label }}{% if let Some(b) = row.badge %} <em class="hbar-pin">{{ b }}</em>{% endif %}</span><strong class="hbar-val tnum">{{ row.value }}</strong></div>
+              <svg class="hbar-svg" viewBox="0 0 320 10" aria-hidden="true"><rect x="0" y="1" width="320" height="8" rx="4" class="svg-bar-track"/><rect x="0" y="1" width="{{ row.bar_w }}" height="8" rx="4" class="{{ row.bar_class }}"/></svg>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="flow-viz-box">
+          <div class="viz-head-light"><span>1인 평균 금융자산 <strong>{{ fin_share_label }}</strong></span><span>실물자산 <strong>{{ real_share_label }}</strong></span></div>
+          <svg class="flow-split-svg" viewBox="0 0 320 16" role="img" aria-label="1인 가구 평균 금융자산 및 실물자산 구성비">
+            <rect x="0" y="2" width="320" height="12" rx="6" class="svg-bar-track"/>
+            <rect x="0" y="2" width="{{ fin_svg_w }}" height="12" rx="6" class="svg-bar-save"/>
+            <rect x="{{ fin_svg_w }}" y="2" width="{{ real_svg_w }}" height="12" rx="6" class="svg-bar-spend"/>
+          </svg>
+          <div class="micro-stat-line">
+            <span>1인 처분가능 <strong>{{ single_disp_label }}</strong></span>
+            <span>월 소비 평균 <strong>{{ single_spend_label }}</strong></span>
+            <span>전국 흑자율 <strong>{{ nat_surplus_rate_label }}</strong></span>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="ed-appendix">
+      <summary class="ed-appendix-sum">
+        <span>첨부 2 · 무저장(Zero-Storage) 증명 및 통계 출처</span>
+        <span class="ed-appendix-tag">원본 저장 0건</span>
+      </summary>
+      <div class="ed-appendix-body">
+        <div class="zero-pipe">
+          <div class="zero-step"><span class="zero-num">01</span><strong>메모리 환산</strong><span>분위·구간 계산</span></div>
+          <div class="zero-step"><span class="zero-num">02</span><strong>암호화 봉인</strong><span>합산 전 임시 대기</span></div>
+          <div class="zero-step is-wiped"><span class="zero-num">03</span><strong>합산 후 파기</strong><span>1인 금액 삭제</span></div>
+        </div>
+        {% include "source.html" %}
+      </div>
+    </details>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

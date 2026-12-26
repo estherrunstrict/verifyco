@@ -86,3 +86,10 @@ verify table synth --from fixtures/mdis/synthetic-table.json --layout fixtures/m
 ```
 
 `crates/app/tests/table_build.rs` fails if the committed files differ from what this command writes.
+
+## National benchmark registry (`benchmarks/`)
+
+[`benchmarks/2026.toml`](benchmarks/2026.toml) holds the official national reference indicators rendered on the 1-person and 2-person report scorecards (KOSIS `DT_1HDAAA21`, `DT_1HDAAA04`, `DT_1HDAAA06`, `DT_1NW1001`, and national household surplus rate), each with its `table_id`, `url`, `compiled_on`, and `read_on`.
+
+- By default, `verify` embeds `tables/benchmarks/2026.toml` via `NationalBenchmarks::embedded()`.
+- To hot-swap updated annual statistics without recompiling, set `BENCHMARK_PATH=tables/benchmarks/<year>.toml` alongside `TABLE_PATH=tables/kosis-<year>.json`.

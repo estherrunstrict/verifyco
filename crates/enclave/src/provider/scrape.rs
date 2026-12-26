@@ -20,6 +20,38 @@ pub struct Scrape {
     pub sex: ScrapedSex,
     pub years: Vec<ScrapedYear>,
     pub arrears: ScrapedArrears,
+    pub housing: Option<ScrapedHousing>,
+    pub signals: ScrapeSignals,
+}
+
+/// Additional public-record asset, NHIS current-year salary, and dependent signals extracted from
+/// the exact same Hometax/NHIS payloads with zero extra API calls. Zeroized on drop.
+#[derive(Clone, Default, Zeroize, ZeroizeOnDrop)]
+pub struct ScrapeSignals {
+    /// 2026 NHIS health-premium back-calculated current-year taxable wage (`월 본인부담 건보료 ÷ 0.03595 × 12`).
+    pub nhis_current_annual_wage_est: Option<i64>,
+    /// 3-year sum of institutional savings/investment contributions in year-end tax (청약·연금저축·IRP·ISA).
+    pub institutional_savings_3y_won: i64,
+    /// Highest annual financial income (이자·배당 종합과세) observed across requested years.
+    pub financial_income_annual_max_won: i64,
+    /// Whether housing rent/mortgage repayment tax deduction appeared in year-end tax records.
+    pub has_housing_loan_deduction: bool,
+    /// Back-calculated latest-year Jeonse loan principal (`주택임차차입금`) in Won.
+    pub estimated_jeonse_debt_won: i64,
+    /// Back-calculated latest-year Mortgage loan principal (`장기주택저당차입금`) in Won.
+    pub estimated_mortgage_debt_won: i64,
+    /// Number of non-self family dependents detected in year-end tax records.
+    pub detected_dependents: u8,
+}
+
+/// Verified property-tax (`위택스 재산세`) housing ownership and statutory official price summary.
+/// Raw property addresses never leave the parser and are zeroized before this struct is created.
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct ScrapedHousing {
+    pub property_count: u8,
+    pub tax_base_won: i64,
+    pub official_price_won: i64,
+    pub market_ref_won: i64,
 }
 
 /// One 귀속 year's documents.
@@ -78,6 +110,8 @@ macro_rules! opaque_debug {
 }
 opaque_debug!(
     Scrape,
+    ScrapeSignals,
+    ScrapedHousing,
     ScrapedYear,
     IncomeStatement,
     ScrapedArrears,
@@ -249,6 +283,8 @@ mod tests {
                 local_tax: Some(true),
                 health_premium: None,
             },
+            housing: None,
+            signals: ScrapeSignals::default(),
         }
     }
 

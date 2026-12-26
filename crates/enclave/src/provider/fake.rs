@@ -10,7 +10,7 @@ use serde::Deserialize;
 use tokio::sync::oneshot;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use super::scrape::{IncomeStatement, ScrapedArrears, ScrapedSex, ScrapedYear};
+use super::scrape::{IncomeStatement, ScrapeSignals, ScrapedArrears, ScrapedSex, ScrapedYear};
 use super::{AuthMethod, BoxFuture, Handle, Pending, Provider, ProviderError, Scrape, TaxYears};
 use crate::secret::{Identity, Secret};
 
@@ -156,6 +156,17 @@ impl Persona {
                 },
             })
             .collect();
+        let latest_health = self
+            .years
+            .iter()
+            .rev()
+            .find_map(|y| y.health_paid)
+            .unwrap_or(0);
+        let nhis_est = (latest_health > 0).then(|| {
+            // Back-calculate 2026 wage from employee NHIS+LTC (~4.067% combined) or 3.595% health.
+            let health_only = (latest_health * 10_000) / 11_314;
+            ((health_only * 100_000) / 3_595).min(1_532_708_760)
+        });
         Scrape {
             birth_year: self.birth_year,
             sex: match self.sex {
@@ -167,6 +178,11 @@ impl Persona {
                 national_tax: Some(self.arrears.national_tax),
                 local_tax: Some(self.arrears.local_tax),
                 health_premium: Some(self.arrears.health_premium),
+            },
+            housing: None,
+            signals: ScrapeSignals {
+                nhis_current_annual_wage_est: nhis_est,
+                ..ScrapeSignals::default()
             },
         }
     }

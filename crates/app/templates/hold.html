@@ -1,21 +1,18 @@
 {% extends "base.html" %}
-{% block title %}리포트 대기 · Verify.co{% endblock %}
+{% block title %}리포트 대기 · FairProve{% endblock %}
 {% block body %}data-page="hold" data-token="{{ token }}"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">우리 둘의 리포트</span></header>
-<div class="content gap-18">
-<div class="icon-box icon-amber icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#9A4A12" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div>
-<h1 class="h1 h1-md">리포트가 잠시<br>대기 중이에요</h1>
-<p class="lead lead-15">정확한 결과를 위해 확인이 필요한 항목이 있어요. 두 분이 이야기를 나눈 뒤 다시 열 수 있어요.</p>
-<div class="card card-amber gap-8">
-<p class="amber-note">어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요.</p>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 잠시 대기</span></header>
+<div class="content flow-screen flow-center">
+<div class="orb-stage">
+<div class="glass-orb-wrap">
+<span class="glass-orb-ring" aria-hidden="true"></span>
+<span class="glass-orb-orbit" aria-hidden="true"></span>
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-lock.png" alt="" width="92" height="92" data-stage-icon></div>
 </div>
-<div class="card gap-8">
-<div class="row">
-<span class="status-dot" aria-hidden="true"></span>
-<span class="item">확인이 끝나면 이 화면이 자동으로 열려요</span>
-</div>
-<p class="sub">새로고침하지 않아도 리포트가 준비되면 바로 이동해요.</p>
+<span class="glass-chip"><span class="status-dot" aria-hidden="true"></span><span data-stage-chip>준비되면 자동으로 열려요</span></span>
+<h1 class="flow-title center">리포트가 잠시 대기 중이에요</h1>
+<p class="flow-sub center" data-stage-sub>어느 쪽의 어떤 항목인지는 이 화면에 나오지 않아요.</p>
 </div>
 </div>
 {% endblock %}

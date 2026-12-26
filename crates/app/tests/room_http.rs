@@ -671,9 +671,9 @@ fn every_radio_is_an_engine_answer() {
     assert_eq!(
         groups.into_iter().collect::<Vec<_>>(),
         [
-            ("allowance_to_parents".to_owned(), 5),
-            ("other_transfers".to_owned(), 5),
-            ("rent_by_transfer".to_owned(), 5),
+            ("allowance_to_parents".to_owned(), 7),
+            ("other_transfers".to_owned(), 7),
+            ("rent_by_transfer".to_owned(), 7),
             ("sex".to_owned(), 2),
         ]
     );
@@ -1783,7 +1783,7 @@ async fn hold_and_notice_hide_checks_and_support_reverify_clear(pool: PgPool) {
     let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
     assert_eq!((rep_a.status, rep_a.page()), (200, "report"));
     assert!(rep_a.body.contains("국세·지방세·건강보험료 체납 없음"));
-    assert!(rep_a.body.contains("자산은 직접 입력한 금액 기준"));
+    assert!(rep_a.body.contains("직접 입력 0개"));
     assert!(rep_a.body.contains("data-three-year-card"));
 }
 
@@ -1933,7 +1933,7 @@ async fn verified_report_three_year_privacy_one_year_rising_and_self_typed_parit
         "data-three-year-card",
         "data-clean-pass-card",
         "최근 3년 흐름",
-        "자산은 직접 입력한 금액 기준",
+        "직접 입력 0개",
     ] {
         assert!(
             !self_rep.body.contains(absent),
@@ -1994,7 +1994,7 @@ async fn verified_report_three_year_privacy_one_year_rising_and_self_typed_parit
     let body = rising_rep.body.replace(rising_room.a.as_str(), "");
     assert!(body.contains("국세·건강보험료 체납 없음"));
     assert!(!body.contains("지방세"));
-    assert!(body.contains("자산은 직접 입력한 금액 기준"));
+    assert!(body.contains("직접 입력 0개"));
     assert!(body.contains("늘고 있어요"));
     assert!(body.contains("trend-bars trend-rising"));
     assert!(!body.contains("style="));
@@ -2565,4 +2565,32 @@ async fn legal_pages_footer_retention_days_cookie_notice_and_copy_discipline(poo
             );
         }
     }
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn report_includes_2026_policy_loan_plan_and_kill_switch_purges_both_sides(pool: PgPool) {
+    let s = serve_on(pool, table()).await;
+    let room = s.create().await;
+    assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
+    assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
+
+    let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!((rep_a.status, rep_a.page()), (200, "report"));
+    assert!(rep_a.body.contains("스트레스 DSR 3단계"));
+    assert!(rep_a.body.contains("신혼전용 디딤돌"));
+    assert!(rep_a.body.contains("data-action=\"purge-report\""));
+
+    let purge = s
+        .send("POST", &format!("/api/r/{}/purge", room.b), None)
+        .await;
+    assert_eq!(purge.status, 200);
+    assert_eq!(purge.json()["purged"], json!(true));
+
+    // After Kill Switch, neither Partner A nor Partner B can read the report anymore.
+    let api_a = s.get(&format!("/api/r/{}/report", room.a)).await;
+    let api_b = s.get(&format!("/api/r/{}/report", room.b)).await;
+    assert_eq!(api_a.status, 410);
+    assert_eq!(api_b.status, 410);
+    let page_after = s.get(&format!("/r/{}/report", room.a)).await;
+    assert_eq!(page_after.page(), "expired");
 }

@@ -1,0 +1,1674 @@
+/* FairProve Home — Apple Minimal Crystal-Clear Liquid Glass Design System */
+@font-face {
+  font-family: "Pretendard";
+  src: url("/static/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
+  font-display: swap;
+}
+
+:root {
+  --font-sans: "Pretendard", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+
+  --ap-bg: #f5f5f7;
+  --ap-ink: #1d1d1f;
+  --ap-ink-2: #424245;
+  --ap-muted: #6e6e73;
+  --ap-subtle: #86868b;
+
+  --ap-blue: #0071e3;
+  --ap-blue-hover: #0077ed;
+  --ap-blue-soft: rgba(0, 113, 227, 0.09);
+  --ap-blue-line: rgba(0, 113, 227, 0.22);
+
+  --ap-green: #059669;
+  --ap-green-soft: rgba(5, 150, 105, 0.10);
+
+  --glass-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.64) 100%);
+  --glass-bg-strong: linear-gradient(165deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.76) 100%);
+  --glass-bg-tint: linear-gradient(165deg, rgba(255, 255, 255, 0.74) 0%, rgba(244, 248, 255, 0.56) 100%);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-hairline: rgba(15, 23, 42, 0.06);
+  --glass-shadow:
+    0 16px 40px -16px rgba(15, 23, 42, 0.07),
+    0 2px 6px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.42);
+  --glass-shadow-elevated:
+    0 24px 56px -18px rgba(15, 23, 42, 0.11),
+    0 4px 12px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+
+  --gutter: 14px;
+  --br-sm: 14px;
+  --br-md: 20px;
+  --br-lg: 28px;
+  --br-xl: 34px;
+  --br-pill: 980px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+  background:
+    radial-gradient(900px 560px at 10% 4%, rgba(212, 232, 255, 0.55), transparent 65%),
+    radial-gradient(820px 540px at 90% 10%, rgba(235, 242, 255, 0.65), transparent 64%),
+    radial-gradient(880px 620px at 50% 96%, rgba(224, 244, 238, 0.45), transparent 68%),
+    var(--ap-bg);
+}
+body.wp-canvas {
+  margin: 0;
+  background: transparent;
+  color: var(--ap-ink);
+  font-family: var(--font-sans);
+  letter-spacing: -0.022em;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+a { color: inherit; text-decoration: none; }
+img { display: block; max-width: 100%; }
+button { font: inherit; }
+[hidden] { display: none !important; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+.wp-frame {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: var(--gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+
+/* 1. Crystal Pill Announcement Bar */
+.wp-announce {
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: var(--br-pill);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 16px -8px rgba(15, 23, 42, 0.06), inset 0 1px 0 #ffffff;
+  color: var(--ap-ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+.wp-announce-tag {
+  padding: 2px 9px;
+  border-radius: var(--br-pill);
+  background: var(--ap-blue-soft);
+  border: 1px solid var(--ap-blue-line);
+  color: var(--ap-blue);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+}
+
+/* 2. Floating Apple Liquid Glass Navbar */
+.wp-header {
+  position: sticky;
+  top: var(--gutter);
+  z-index: 60;
+  min-height: 56px;
+  padding: 0 20px;
+  border-radius: var(--br-pill);
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(28px) brightness(1.04) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) brightness(1.04) saturate(190%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  color: var(--ap-ink);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+.wp-nav-left {
+  display: none;
+  align-items: center;
+  gap: 24px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ap-ink-2);
+}
+.wp-nav-left a { transition: color 160ms var(--ease-apple); }
+.wp-nav-left a:hover { color: var(--ap-blue); }
+.wp-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  color: var(--ap-ink);
+  justify-self: start;
+}
+.wp-wordmark::before {
+  content: "";
+  display: inline-block;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex: none;
+  background: #ffffff url("/static/fairprove-logo.jpg?v=2") center / 22px 22px no-repeat;
+  box-shadow: 0 2px 6px rgba(0, 113, 227, 0.14), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.wp-nav-right {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wp-nav-link {
+  display: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ap-ink-2);
+}
+.wp-nav-link:hover { color: var(--ap-blue); }
+.wp-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--br-pill);
+  background: var(--ap-blue);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px -6px rgba(0, 113, 227, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 160ms var(--ease-apple), background-color 160ms var(--ease-apple);
+}
+.wp-nav-pill:hover { background: var(--ap-blue-hover); transform: scale(1.02); }
+
+.wp-main { display: flex; flex-direction: column; gap: var(--gutter); }
+
+.fp-ico {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ap-blue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* Apple Pill Buttons */
+.wp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 0 26px;
+  border-radius: var(--br-pill);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 220ms var(--ease-apple);
+}
+.wp-btn:active { transform: scale(0.98); }
+.wp-btn-orange {
+  background: var(--ap-blue);
+  color: #ffffff;
+  box-shadow: 0 10px 24px -8px rgba(0, 113, 227, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.wp-btn-orange:hover { background: var(--ap-blue-hover); transform: scale(1.015); }
+.wp-btn-dark {
+  background: rgba(29, 29, 31, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #ffffff;
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.wp-btn-dark:hover { background: var(--ap-ink); transform: scale(1.015); }
+.wp-btn-glass,
+.wp-btn-white,
+.wp-btn-outline-white {
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--ap-ink);
+  border-color: rgba(255, 255, 255, 0.95);
+  outline: 0.5px solid rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 6px 18px -8px rgba(15, 23, 42, 0.08), inset 0 1px 0 #ffffff;
+}
+.wp-btn-glass:hover,
+.wp-btn-white:hover,
+.wp-btn-outline-white:hover {
+  background: rgba(255, 255, 255, 0.94);
+  transform: scale(1.015);
+}
+.wp-btn-full { width: 100%; min-height: 52px; font-size: 15.5px; }
+
+/* 3. Luminous Crystal-Clear Hero (Zero Dark Scrim) */
+.wp-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--br-xl);
+  min-height: 560px;
+  background: linear-gradient(160deg, #ffffff 0%, #eef4fc 100%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow-elevated);
+  color: var(--ap-ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 32px 22px 16px;
+}
+.wp-hero-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 28%;
+  opacity: 0.88;
+  filter: saturate(1.02) brightness(1.02);
+}
+.wp-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 42%, rgba(245, 247, 250, 0.78) 100%);
+}
+.wp-hero-grid {
+  position: relative;
+  z-index: 2;
+  margin-top: auto;
+  margin-bottom: 12px;
+  padding: 26px 22px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(28px) brightness(1.05) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) brightness(1.05) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: var(--glass-shadow-elevated);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 22px;
+  align-items: center;
+}
+.wp-hero-left { display: flex; flex-direction: column; gap: 12px; }
+.wp-hero-kicker {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: var(--br-pill);
+  background: var(--ap-blue-soft);
+  border: 1px solid var(--ap-blue-line);
+  color: var(--ap-blue);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+.wp-hero-h1 {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: clamp(34px, 4.7vw, 56px);
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.wp-hero-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 420px;
+}
+.wp-hero-copy {
+  margin: 0;
+  font-size: clamp(16px, 1.45vw, 18.5px);
+  line-height: 1.55;
+  color: var(--ap-ink-2);
+  font-weight: 500;
+  word-break: keep-all;
+}
+.wp-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.wp-cred-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.wp-cred-pills span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--br-pill);
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ap-ink-2);
+}
+.wp-hero-giant {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  text-align: center;
+  font-size: clamp(54px, 14vw, 196px);
+  font-weight: 850;
+  line-height: 0.86;
+  letter-spacing: -0.055em;
+  color: rgba(29, 29, 31, 0.06);
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 4. Frosted Glass Marquee */
+.wp-marquee {
+  overflow: hidden;
+  border-radius: var(--br-pill);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 16px -8px rgba(15, 23, 42, 0.05), inset 0 1px 0 #ffffff;
+  color: var(--ap-ink);
+  padding: 11px 0;
+}
+.wp-marquee-track {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  gap: 34px;
+  padding: 0 20px;
+  font-size: 13px;
+  white-space: nowrap;
+  animation: wpMarquee 28s linear infinite;
+}
+.wp-marquee-track span { font-weight: 500; color: var(--ap-muted); }
+.wp-marquee-track strong { font-weight: 700; color: var(--ap-ink); }
+@keyframes wpMarquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.wp-eyebrow {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ap-blue);
+}
+.fp-section-title {
+  margin: 6px 0 0;
+  font-size: clamp(28px, 3.8vw, 42px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+
+/* 5. Interactive Preview Simulator — Pure Crystal Glass Board */
+.fp-sim {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.fp-sim-head {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  justify-content: space-between;
+}
+.fp-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px;
+  border-radius: var(--br-pill);
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  gap: 4px;
+}
+.fp-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ap-muted);
+  padding: 9px 18px;
+  border-radius: var(--br-pill);
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 180ms var(--ease-apple);
+}
+.fp-seg-btn.is-active {
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ap-ink);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+}
+.fp-sim-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  align-items: stretch;
+}
+.fp-sim-controls {
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: inset 0 1px 0 #ffffff, 0 8px 24px -14px rgba(15, 23, 42, 0.06);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fp-control-group { display: flex; flex-direction: column; gap: 10px; }
+.fp-control-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14.5px;
+}
+.fp-control-top label { font-weight: 650; color: var(--ap-ink); }
+.fp-control-top strong { font-size: 16px; font-weight: 800; color: var(--ap-blue); }
+
+.fp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--br-pill);
+  background: rgba(15, 23, 42, 0.10);
+  outline: none;
+  cursor: pointer;
+}
+.fp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--ap-blue);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+  transition: transform 140ms var(--ease-apple);
+}
+.fp-range::-webkit-slider-thumb:hover { transform: scale(1.1); }
+.fp-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--ap-blue);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+}
+
+.fp-mode-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.fp-chip-btn {
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--ap-ink-2);
+  padding: 9px 15px;
+  border-radius: var(--br-pill);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 160ms var(--ease-apple);
+}
+.fp-chip-btn.is-active {
+  border-color: var(--ap-blue-line);
+  background: var(--ap-blue-soft);
+  color: var(--ap-blue);
+  font-weight: 750;
+}
+.fp-sim-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ap-muted);
+}
+.fp-sim-calc {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ap-blue-soft);
+  color: var(--ap-blue);
+  font-size: 13px;
+  font-weight: 750;
+  text-align: center;
+}
+
+/* Luminous Crystal Prism Stage (Replaces old dark brown gradient stage) */
+.fp-preview-stage {
+  border-radius: 26px;
+  background:
+    radial-gradient(360px 240px at 18% 15%, rgba(191, 223, 255, 0.55), transparent 70%),
+    radial-gradient(320px 240px at 86% 84%, rgba(209, 244, 230, 0.50), transparent 70%),
+    linear-gradient(155deg, rgba(244, 248, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 1px 0 #ffffff;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fp-preview-card {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  color: var(--ap-ink);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: var(--glass-shadow-elevated);
+  animation: fpFadeUp 240ms var(--ease-apple);
+}
+@keyframes fpFadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fp-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fp-badge-soft,
+.fp-badge-green,
+.fp-badge-orange {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: var(--br-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.fp-badge-soft { background: rgba(15, 23, 42, 0.05); color: var(--ap-muted); }
+.fp-badge-green { background: var(--ap-green-soft); color: var(--ap-green); }
+.fp-badge-orange { background: var(--ap-blue-soft); color: var(--ap-blue); }
+
+.fp-preview-hero {
+  padding: 20px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(245, 249, 255, 0.9) 0%, rgba(255, 255, 255, 0.8) 100%);
+  border: 1px solid rgba(0, 113, 227, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fp-preview-kicker { font-size: 12.5px; font-weight: 650; color: var(--ap-muted); }
+.fp-preview-val {
+  font-size: clamp(28px, 3.6vw, 36px);
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  color: var(--ap-ink);
+}
+.fp-preview-meta { font-size: 13px; font-weight: 650; color: var(--ap-blue); }
+.fp-preview-rows { display: flex; flex-direction: column; }
+.fp-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  font-size: 14px;
+}
+.fp-preview-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.fp-preview-row span { color: var(--ap-muted); font-weight: 550; }
+.fp-preview-row strong { font-weight: 750; color: var(--ap-ink); }
+.fp-preview-row strong.is-ok { color: var(--ap-green); }
+.fp-preview-row strong.is-locked { color: var(--ap-subtle); }
+
+/* 6. Crystal Glass Plan Split */
+.wp-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--gutter);
+}
+.wp-split-visual {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--br-xl);
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(155deg, #ffffff 0%, #edf4fc 100%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+}
+.wp-split-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.55;
+  filter: brightness(1.06) saturate(0.94);
+}
+.wp-split-overlay {
+  position: relative;
+  z-index: 2;
+  margin: 18px;
+  align-self: flex-start;
+  padding: 18px 22px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wp-overlay-kicker {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: var(--ap-blue);
+}
+.wp-overlay-title {
+  font-size: clamp(26px, 3.2vw, 38px);
+  font-weight: 850;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  color: var(--ap-ink);
+}
+.wp-starburst {
+  position: relative;
+  z-index: 2;
+  align-self: flex-end;
+  margin: auto 20px 20px auto;
+  padding: 16px 20px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  color: var(--ap-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  box-shadow: var(--glass-shadow-elevated);
+}
+.wp-starburst span { font-size: 11px; font-weight: 650; color: var(--ap-blue); }
+.wp-starburst strong { font-size: 14px; line-height: 1.3; font-weight: 800; }
+
+.wp-split-panel {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fp-plan-card {
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+.fp-plan-card.is-primary {
+  background: var(--glass-bg-strong);
+  border: 1.5px solid var(--ap-blue-line);
+  box-shadow: var(--glass-shadow);
+}
+.fp-plan-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fp-plan-top strong { font-size: 20px; font-weight: 850; color: var(--ap-ink); }
+.fp-plan-card h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ap-ink);
+}
+.fp-plan-card p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ap-muted);
+  font-weight: 500;
+  word-break: keep-all;
+}
+.fp-plan-card .wp-btn { margin-top: auto; }
+
+/* 7. Minimal Crystal Glass Manifesto (Replaces Solid Terracotta Wall) */
+.wp-manifesto {
+  border-radius: var(--br-xl);
+  background:
+    radial-gradient(620px 320px at 50% 0%, rgba(212, 232, 255, 0.45), transparent 72%),
+    var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 52px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.wp-manifesto-kicker {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  color: var(--ap-blue);
+}
+.wp-manifesto-h2 {
+  margin: 0;
+  font-size: clamp(28px, 4.2vw, 46px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.038em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.wp-manifesto-grid {
+  width: 100%;
+  max-width: 1100px;
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+.wp-manifesto-card {
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.80);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.fp-3d-icon {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 12px 22px rgba(15, 23, 42, 0.12));
+}
+.wp-manifesto-card h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.028em;
+  color: var(--ap-ink);
+}
+.wp-manifesto-card p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ap-muted);
+  font-weight: 550;
+  word-break: keep-all;
+}
+
+/* 8. Interactive 4-Item Public Records Explorer — Frosted Glass */
+.wp-inside {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.wp-inside-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: space-between;
+}
+.wp-inside-title {
+  margin: 6px 0 0;
+  font-size: clamp(28px, 4vw, 44px);
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.038em;
+  color: var(--ap-ink);
+}
+.wp-inside-desc {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ap-muted);
+  font-weight: 550;
+}
+.fp-record-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.fp-record-tab {
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.68);
+  color: var(--ap-ink);
+  padding: 18px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.06), inset 0 1px 0 #ffffff;
+  transition: all 180ms var(--ease-apple);
+}
+.fp-record-tab:hover { transform: translateY(-2px); background: rgba(255, 255, 255, 0.88); }
+.fp-record-tab.is-active {
+  background: var(--glass-bg-strong);
+  color: var(--ap-ink);
+  border-color: var(--ap-blue);
+  box-shadow: 0 12px 28px -14px rgba(0, 113, 227, 0.24), inset 0 1px 0 #ffffff;
+}
+.fp-rec-num {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  color: var(--ap-blue);
+}
+.fp-record-tab strong { font-size: 18px; font-weight: 800; letter-spacing: -0.028em; }
+.fp-record-tab small { font-size: 12.5px; color: var(--ap-muted); font-weight: 550; }
+
+.fp-record-detail {
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow: var(--glass-shadow);
+  padding: 22px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.fp-detail-icon {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 10px 18px rgba(15, 23, 42, 0.12));
+  flex: none;
+}
+.fp-detail-pair {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+.fp-detail-pair span {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ap-blue);
+  margin-bottom: 4px;
+}
+.fp-detail-pair strong { font-size: 16px; font-weight: 750; color: var(--ap-ink); }
+.fp-detail-pair strong.is-muted { color: var(--ap-muted); }
+
+/* 9. Interactive Stepper — Crystal Glass */
+.wp-milestones {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.wp-milestones-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: space-between;
+}
+.wp-milestones-title {
+  margin: 6px 0 0;
+  font-size: clamp(28px, 3.8vw, 42px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.036em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.wp-milestones-copy {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ap-muted);
+  font-weight: 550;
+}
+.fp-stepper {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.fp-step-btn {
+  border: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.68);
+  color: var(--ap-ink);
+  padding: 18px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.05), inset 0 1px 0 #ffffff;
+  transition: all 180ms var(--ease-apple);
+}
+.fp-step-btn em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ap-blue);
+}
+.fp-step-btn strong { font-size: 16px; font-weight: 750; letter-spacing: -0.022em; }
+.fp-step-btn.is-active {
+  background: var(--glass-bg-strong);
+  border-color: var(--ap-blue);
+  color: var(--ap-ink);
+  box-shadow: 0 12px 26px -14px rgba(0, 113, 227, 0.24), inset 0 1px 0 #ffffff;
+}
+
+.fp-step-bar {
+  height: 6px;
+  border-radius: var(--br-pill);
+  background: rgba(15, 23, 42, 0.07);
+  overflow: hidden;
+}
+.fp-step-bar-fill {
+  width: 25%;
+  height: 100%;
+  border-radius: var(--br-pill);
+  background: var(--ap-blue);
+  transition: width 260ms var(--ease-apple);
+}
+.fp-step-bar-fill[data-step="0"] { width: 25%; }
+.fp-step-bar-fill[data-step="1"] { width: 50%; }
+.fp-step-bar-fill[data-step="2"] { width: 75%; }
+.fp-step-bar-fill[data-step="3"] { width: 100%; }
+.fp-step-caption {
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fp-step-caption strong { font-size: 14.5px; font-weight: 750; color: var(--ap-blue); }
+.fp-step-caption p { margin: 0; font-size: 15.5px; font-weight: 650; color: var(--ap-ink); }
+
+/* Zero-Storage Pure Motion Graphic (Zero JS, Zero Buttons) */
+.fp-sim, .wp-inside, .wp-manifesto, .fp-arch, .wp-milestones, .fp-faq {
+  scroll-margin-top: 88px;
+}
+.fp-arch {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  padding: 36px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fp-arch-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fp-arch-sub {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+.fp-motion-frame {
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid var(--glass-hairline);
+  padding: 12px 8px;
+  overflow: hidden;
+}
+.fp-motion-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: var(--font-sans);
+}
+.fp-motion-desktop { display: none; }
+.fp-motion-mobile { display: block; max-width: 440px; margin: 0 auto; }
+.fp-mob-pipe-in { fill: none; stroke: rgba(0, 113, 227, 0.26); stroke-width: 3; stroke-linecap: round; }
+.fp-mob-pipe-out { fill: none; stroke: rgba(5, 150, 105, 0.34); stroke-width: 3.5; stroke-linecap: round; }
+.fp-mob-title { font-size: 16px; font-weight: 850; fill: #1d1d1f; letter-spacing: -0.025em; }
+.fp-mob-vault-title { font-size: 18px; font-weight: 850; fill: #1d1d1f; letter-spacing: -0.03em; }
+.fp-mob-sub { font-size: 13.5px; font-weight: 750; fill: #424245; }
+.fp-mob-chip-blue { font-size: 13px; font-weight: 800; fill: #0071e3; }
+.fp-mob-chip-muted { font-size: 13px; font-weight: 750; fill: #6e6e73; }
+.fp-mob-x { font-size: 14px; font-weight: 900; fill: #dc2626; }
+.fp-mob-pill-white { font-size: 12.5px; font-weight: 850; fill: #ffffff; }
+.fp-mob-wipe-title { font-size: 14.5px; font-weight: 850; fill: #1d1d1f; }
+.fp-mob-doc-dead { font-size: 12px; font-weight: 750; fill: #6e6e73; text-decoration: line-through; }
+.fp-mob-zero { font-size: 11px; font-weight: 850; fill: #ffffff; }
+.fp-mob-db-txt { font-size: 12.5px; font-weight: 850; fill: #dc2626; }
+.fp-mob-out-kicker { font-size: 12.5px; font-weight: 750; fill: #059669; }
+.fp-mob-out-band { font-size: 20px; font-weight: 900; fill: #1d1d1f; letter-spacing: -0.035em; }
+.fp-mob-pkt { font-size: 13px; font-weight: 850; fill: #ffffff; }
+.fp-mob-pkt-sm { font-size: 11px; font-weight: 850; fill: #ffffff; }
+
+@media (min-width: 760px) {
+  .fp-motion-desktop { display: block; }
+  .fp-motion-mobile { display: none; }
+}
+.fp-svg-pipe-in {
+  fill: none;
+  stroke: url(#fpPipeBlue);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.fp-svg-pipe-drop {
+  fill: none;
+  stroke: rgba(110, 110, 115, 0.35);
+  stroke-width: 3;
+  stroke-dasharray: 6 6;
+}
+.fp-svg-pipe-out {
+  fill: none;
+  stroke: url(#fpPipeGreen);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.fp-svg-dash-in,
+.fp-svg-dash-drop,
+.fp-svg-dash-out {
+  fill: none;
+  stroke-linecap: round;
+  animation: fpSvgDash 1.4s linear infinite;
+}
+.fp-svg-dash-in {
+  stroke: #0071e3;
+  stroke-width: 2.5;
+  stroke-dasharray: 8 22;
+  opacity: 0.45;
+}
+.fp-svg-dash-drop {
+  stroke: #6e6e73;
+  stroke-width: 2.5;
+  stroke-dasharray: 6 14;
+  opacity: 0.55;
+}
+.fp-svg-dash-out {
+  stroke: #059669;
+  stroke-width: 3;
+  stroke-dasharray: 10 20;
+  opacity: 0.55;
+}
+@keyframes fpSvgDash {
+  from { stroke-dashoffset: 30; }
+  to { stroke-dashoffset: 0; }
+}
+.fp-svg-title {
+  font-size: 17px;
+  font-weight: 800;
+  fill: #1d1d1f;
+  letter-spacing: -0.025em;
+}
+.fp-svg-sub {
+  font-size: 13px;
+  font-weight: 700;
+  fill: #424245;
+}
+.fp-svg-chip-blue {
+  font-size: 13.5px;
+  font-weight: 800;
+  fill: #0071e3;
+  font-variant-numeric: tabular-nums;
+}
+.fp-svg-chip-muted {
+  font-size: 12.5px;
+  font-weight: 750;
+  fill: #6e6e73;
+}
+.fp-svg-wall-txt {
+  font-size: 12.5px;
+  font-weight: 800;
+  fill: #dc2626;
+}
+.fp-svg-pill-white {
+  font-size: 11.5px;
+  font-weight: 850;
+  fill: #ffffff;
+  letter-spacing: 0.03em;
+}
+.fp-svg-wipe-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  fill: #1d1d1f;
+}
+.fp-svg-wipe-sub {
+  font-size: 12.5px;
+  font-weight: 650;
+  fill: #6e6e73;
+}
+.fp-svg-doc-dead {
+  font-size: 12px;
+  font-weight: 750;
+  fill: #6e6e73;
+  text-decoration: line-through;
+}
+.fp-svg-db-txt {
+  font-size: 11.5px;
+  font-weight: 850;
+  fill: #dc2626;
+}
+.fp-svg-out-kicker {
+  font-size: 12.5px;
+  font-weight: 750;
+  fill: #059669;
+}
+.fp-svg-out-band {
+  font-size: 20px;
+  font-weight: 900;
+  fill: #1d1d1f;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.fp-svg-pkt {
+  font-size: 11.5px;
+  font-weight: 850;
+  fill: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Factual DB & Log Audit Proof Cards */
+.fp-audit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.fp-audit-card {
+  border-radius: 22px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fp-audit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fp-audit-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ap-ink);
+}
+.fp-audit-ico {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ap-ink-2);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.fp-audit-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.09);
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.fp-log-sample {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #1d1d1f;
+  color: #e5e7eb;
+  font-size: 12px;
+  overflow-x: auto;
+}
+.fp-log-sample code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+.fp-audit-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.fp-audit-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--glass-hairline);
+  font-size: 13px;
+}
+.fp-audit-rows li:last-child { border-bottom: 0; padding-bottom: 0; }
+.fp-audit-rows span { color: var(--ap-muted); font-weight: 600; }
+.fp-audit-rows strong { color: var(--ap-ink); font-weight: 800; text-align: right; }
+.fp-audit-rows code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--ap-ink);
+}
+.fp-audit-foot {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+
+@media (min-width: 900px) {
+  .fp-arch { padding: 44px 44px 36px; }
+  .fp-motion-frame { padding: 18px 20px; }
+  .fp-audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-svg-dash-in, .fp-svg-dash-drop, .fp-svg-dash-out { animation: none; }
+}
+
+/* Pre-Marriage Finance Guide (/guide/pre-marriage-finance) */
+.fp-guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+.fp-guide-hero,
+.fp-guide-card,
+.fp-guide-cta {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fp-guide-h1 {
+  margin: 0;
+  font-size: clamp(32px, 4.4vw, 48px);
+  line-height: 1.12;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.fp-guide-h2 {
+  margin: 0;
+  font-size: clamp(22px, 2.8vw, 30px);
+  line-height: 1.18;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ap-ink);
+  word-break: keep-all;
+}
+.fp-guide-lead {
+  margin: 0;
+  max-width: 680px;
+  font-size: 16px;
+  line-height: 1.62;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+.fp-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.fp-guide-item {
+  border-radius: 20px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fp-guide-item strong { font-size: 16px; font-weight: 750; color: var(--ap-ink); }
+.fp-guide-item p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ap-muted); word-break: keep-all; }
+.fp-table-wrap { overflow-x: auto; }
+.fp-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  min-width: 480px;
+}
+.fp-compare-table th,
+.fp-compare-table td {
+  padding: 14px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--glass-hairline);
+  color: var(--ap-ink-2);
+}
+.fp-compare-table thead th {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--ap-muted);
+}
+.fp-compare-table tr.is-highlight th,
+.fp-compare-table tr.is-highlight td {
+  background: var(--ap-blue-soft);
+  color: var(--ap-ink);
+  font-weight: 700;
+}
+.fp-guide-scripts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.fp-script-box {
+  margin: 0;
+  border-radius: 20px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fp-script-tag {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ap-blue-soft);
+  color: var(--ap-blue);
+  font-size: 12px;
+  font-weight: 750;
+}
+.fp-script-box p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--ap-ink-2); word-break: keep-all; }
+
+/* Compact Frosted Glass FAQ */
+.fp-faq {
+  border-radius: var(--br-xl);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.fp-faq-head { display: flex; flex-direction: column; gap: 6px; }
+.fp-faq-title {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 34px);
+  line-height: 1.15;
+  font-weight: 850;
+  letter-spacing: -0.035em;
+}
+.fp-faq-list { display: flex; flex-direction: column; gap: 8px; }
+.fp-faq-item {
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 16px 20px;
+}
+.fp-faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ap-ink);
+}
+.fp-faq-item summary::-webkit-details-marker { display: none; }
+.fp-faq-item summary::after {
+  content: "+";
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ap-blue);
+  flex: none;
+  transition: transform 160ms var(--ease-apple);
+}
+.fp-faq-item[open] summary::after { transform: rotate(45deg); }
+.fp-faq-item p {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+
+/* Frosted Glass Cookie Banner */
+.wp-cookie {
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.wp-cookie .cookie-text { margin: 0; font-size: 13px; color: var(--ap-ink-2); }
+.wp-cookie .cookie-text code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ap-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.wp-cookie .cookie-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--br-pill);
+  border: 0;
+  background: var(--ap-blue);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  flex: none;
+}
+
+/* 10. Crystal Glass Footer */
+.wp-footer {
+  border-radius: var(--br-xl);
+  background:
+    radial-gradient(640px 320px at 85% 0%, rgba(212, 232, 255, 0.45), transparent 72%),
+    var(--glass-bg-strong);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  outline: 0.5px solid var(--glass-hairline);
+  box-shadow: var(--glass-shadow);
+  color: var(--ap-ink);
+  padding: 40px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.wp-footer-top {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  justify-content: space-between;
+}
+.wp-footer-cta { display: flex; flex-direction: column; gap: 12px; }
+.wp-footer-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: var(--ap-blue);
+}
+.wp-footer-h2 {
+  margin: 0;
+  font-size: clamp(26px, 3.8vw, 42px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.036em;
+  color: var(--ap-ink);
+}
+.wp-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ap-ink-2);
+}
+.wp-footer-links a:hover { color: var(--ap-blue); }
+.wp-footer-brand {
+  font-size: clamp(54px, 14vw, 196px);
+  font-weight: 850;
+  line-height: 0.86;
+  letter-spacing: -0.055em;
+  text-align: center;
+  color: rgba(29, 29, 31, 0.06);
+  user-select: none;
+}
+.wp-footer-copy {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ap-muted);
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  :root { --gutter: 16px; }
+  .wp-nav-left { display: flex; }
+  .wp-wordmark { justify-self: center; font-size: 24px; }
+  .wp-nav-link { display: inline-flex; }
+
+  .wp-hero { min-height: 640px; padding: 40px 44px 18px; }
+  .wp-hero-grid {
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 48px;
+    padding: 36px 40px;
+    max-width: 1120px;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .wp-hero-left { align-items: flex-end; }
+  .wp-hero-kicker { align-self: flex-end; }
+  .wp-hero-h1 { text-align: right; }
+
+  .fp-sim { padding: 48px 44px; }
+  .fp-sim-head { flex-direction: row; align-items: flex-end; }
+  .fp-sim-grid { grid-template-columns: 0.92fr 1.08fr; gap: 22px; }
+
+  .wp-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wp-split-visual { min-height: 480px; }
+  .wp-split-panel { padding: 24px; }
+
+  .wp-manifesto { padding: 64px 48px; }
+  .wp-manifesto-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+  .wp-inside { padding: 48px 44px; }
+  .wp-inside-head { flex-direction: row; align-items: flex-end; }
+  .wp-inside-desc { text-align: right; }
+  .fp-record-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fp-detail-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .wp-milestones { padding: 48px 44px; }
+  .wp-milestones-top { flex-direction: row; align-items: flex-end; }
+  .fp-stepper { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fp-step-caption { flex-direction: row; align-items: center; gap: 18px; }
+
+  .wp-footer { padding: 48px 44px 28px; }
+  .wp-footer-top { flex-direction: row; align-items: flex-end; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wp-marquee-track { animation: none; }
+  .wp-btn, .wp-nav-pill, .fp-seg-btn, .fp-chip-btn, .fp-record-tab, .fp-step-btn, .fp-step-bar-fill, .fp-preview-card {
+    transition: none;
+    animation: none;
+  }
+}

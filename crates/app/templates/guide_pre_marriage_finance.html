@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block meta_robots %}
+<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+<meta name="description" content="결혼을 약속하기 전 경제적인 부분을 부담 없이 오픈하는 실전 가이드. 직접 통장 공개, 구두 공유, 민간 신용조회, 공적자료 기반 비공개 합산 방식을 비교하고 바로 쓸 수 있는 대화 문구와 체크리스트를 정리했습니다.">
+{% endblock %}
+{% block canonical %}
+<link rel="canonical" href="https://fairprove.com/guide/pre-marriage-finance">
+<meta property="og:url" content="https://fairprove.com/guide/pre-marriage-finance">
+<link rel="alternate" type="text/plain" title="FairProve LLM Guide" href="/llms.txt">
+{% endblock %}
+{% block title %}결혼 전 재무 대화 가이드 · FairProve{% endblock %}
+{% block og_title %}결혼을 약속하기 전, 경제적인 부분 어떻게 오픈할까?{% endblock %}
+{% block og_description %}직접 통장 공개 없이 합산 저축 여력과 세금·건보료 클린 패스만 맞추는 방법, 비교표, 대화 문구까지 한 번에 정리했어요.{% endblock %}
+{% block json_ld %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "결혼을 약속하기 전, 경제적인 부분 어떻게 오픈할까?",
+      "description": "결혼 전 서로의 연봉·잔고 공개 부담을 줄이고 객관적으로 신혼 재무 계획을 맞추는 체크리스트와 비교 가이드.",
+      "inLanguage": "ko",
+      "url": "https://fairprove.com/guide/pre-marriage-finance",
+      "publisher": {
+        "@type": "Organization",
+        "name": "FairProve",
+        "url": "https://fairprove.com/home"
+      },
+      "mainEntityOfPage": "https://fairprove.com/guide/pre-marriage-finance"
+    },
+    {
+      "@type": "FAQPage",
+      "inLanguage": "ko",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "결혼 전 재무 오픈은 어떤 순서로 이야기하면 좋을까요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "개인 연봉이나 잔고 숫자부터 묻기보다 신혼집 예산, 매달 함께 모을 목표 저축 여력, 소비·주거 성향, 국세·지방세·건강보험료 납부 상태 순서로 맞추면 갈등과 부담이 크게 줄어듭니다."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "상대방에게 재무 확인을 먼저 제안하기 어색할 때는 어떻게 하나요?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "빈 링크나 요구를 먼저 보내기보다 본인이 먼저 비공개 인증을 마치고 합산 구간만 열리는 방식으로 제안하면 시험받는 느낌을 피할 수 있습니다."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+{% endblock %}
+{% block stylesheet %}<link rel="stylesheet" href="/static/home.css">{% endblock %}
+{% block body %}class="wp-canvas" data-page="guide"{% endblock %}
+{% block shell %}
+<div class="wp-frame">
+  <header class="wp-header">
+    <nav class="wp-nav-left" aria-label="주요 섹션">
+      <a href="/home">소개</a>
+      <a href="#checklist">체크리스트</a>
+      <a href="#compare">방식 비교</a>
+      <a href="#scripts">제안 문구</a>
+    </nav>
+    <a class="wp-wordmark" href="/home" aria-label="FairProve 홈">fairprove</a>
+    <div class="wp-nav-right">
+      <a class="wp-nav-pill" href="/?mode=verified">간편인증 시작</a>
+    </div>
+  </header>
+
+  <main class="wp-main">
+    <article class="fp-guide">
+      <header class="fp-guide-hero">
+        <p class="wp-eyebrow">PRE-MARRIAGE FINANCE GUIDE</p>
+        <h1 class="fp-guide-h1">결혼을 약속하기 전,<br>돈 이야기는 이렇게 열면 편해요.</h1>
+        <p class="fp-guide-lead">급여명세서나 통장 잔고를 서로 꺼내 보이는 순간, 대화는 금세 시험처럼 느껴지기 쉬워요. 개인 숫자는 비공개로 지키면서 미래 계획에 꼭 필요한 기준만 맞추는 방법을 정리했습니다.</p>
+      </header>
+
+      <section class="fp-guide-card" id="checklist" aria-label="결혼 전 재무 체크리스트">
+        <p class="wp-eyebrow">01 · CHECKLIST</p>
+        <h2 class="fp-guide-h2">연봉 숫자보다 먼저 맞출 4가지</h2>
+        <div class="fp-guide-grid">
+          <div class="fp-guide-item">
+            <strong>최근 3개년 흐름</strong>
+            <p>한 해의 상여금이나 이직으로 왜곡되지 않도록 3년 평균 세후 소득 흐름을 봐요.</p>
+          </div>
+          <div class="fp-guide-item">
+            <strong>함께 모을 월 저축 여력</strong>
+            <p>소득보다 중요한 건 실제로 남는 돈이에요. 연말정산 실측 지출과 건보료 기준으로 봐요.</p>
+          </div>
+          <div class="fp-guide-item">
+            <strong>공공 기록 클린 패스</strong>
+            <p>살림을 합치기 전 국세·지방세·건강보험료 체납 여부만 깔끔하게 확인해요.</p>
+          </div>
+          <div class="fp-guide-item">
+            <strong>신혼 주거 기반 (선택)</strong>
+            <p>상세 주소나 등기 서류 없이 위택스 재산세 과세 기반 공시가격 구간만 맞춰요.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="fp-guide-card" id="compare" aria-label="재무 오픈 방식 비교">
+        <p class="wp-eyebrow">02 · COMPARISON</p>
+        <h2 class="fp-guide-h2">방식별 장단점 한눈에 비교</h2>
+        <div class="fp-table-wrap">
+          <table class="fp-compare-table">
+            <thead>
+              <tr>
+                <th scope="col">방식</th>
+                <th scope="col">개인 숫자 노출</th>
+                <th scope="col">객관성</th>
+                <th scope="col">부담감</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">통장·명세서 직접 공유</th>
+                <td>전체 노출</td>
+                <td>높음</td>
+                <td>매우 높음</td>
+              </tr>
+              <tr>
+                <th scope="row">구두·직접 입력</th>
+                <td>일부 노출</td>
+                <td>낮음 (추정)</td>
+                <td>보통</td>
+              </tr>
+              <tr>
+                <th scope="row">민간 신용점수 조회</th>
+                <td>민감 이력 노출</td>
+                <td>높음</td>
+                <td>높음</td>
+              </tr>
+              <tr class="is-highlight">
+                <th scope="row">FairProve 공적 합산</th>
+                <td>비공개 · 즉시 소거</td>
+                <td>높음 (3개년 실측)</td>
+                <td>낮음 (동시 공개)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="fp-guide-card" id="scripts" aria-label="부담 없는 제안 문구">
+        <p class="wp-eyebrow">03 · CONVERSATION SCRIPTS</p>
+        <h2 class="fp-guide-h2">상대에게 부담 없이 꺼내는 한 마디</h2>
+        <div class="fp-guide-scripts">
+          <blockquote class="fp-script-box">
+            <span class="fp-script-tag">담백형</span>
+            <p>“결혼 준비하면서 서로 통장 까는 건 부담스러우니까, 각자 숫자는 가리고 공적자료로 합산 저축 여력만 같이 보는 리포트가 있더라. 나 먼저 해둘게, 괜찮으면 편할 때 같이 봐볼래?”</p>
+          </blockquote>
+          <blockquote class="fp-script-box">
+            <span class="fp-script-tag">가벼운형</span>
+            <p>“신혼집 예산 감 잡으려고 무료 계산기 먼저 해봤어. 입력한 숫자는 안 보이고 둘이 합친 출발선 구간만 나온대. 가볍게 같이 맞춰볼래?”</p>
+          </blockquote>
+        </div>
+      </section>
+
+      <section class="fp-guide-cta" aria-label="바로 시작하기">
+        <div>
+          <h2 class="fp-guide-h2">지금 두 사람에게 맞는 방식으로 시작해 보세요.</h2>
+          <p class="fp-guide-lead">무료 계산은 0원, 간편인증 리포트는 2인 방 1회 {{ verified_price_display }}이에요. 7일 안에 끝나지 않으면 전액 자동 환불돼요.</p>
+        </div>
+        <div class="wp-hero-actions">
+          <a class="wp-btn wp-btn-orange" href="/?mode=verified">간편인증 시작 · {{ verified_price_display }}</a>
+          <a class="wp-btn wp-btn-glass" href="/?mode=free">무료 계산 · 0원</a>
+        </div>
+      </section>
+    </article>
+  </main>
+
+  <footer class="wp-footer">
+    <div class="wp-footer-brand" aria-hidden="true">fairprove</div>
+    <div class="wp-footer-bottom">
+      <nav class="wp-footer-links" aria-label="정책 및 약관">
+        <a href="/home">소개</a>
+        <a href="/privacy">개인정보처리방침</a>
+        <a href="/terms">이용약관</a>
+        <a href="/refund">환불정책</a>
+      </nav>
+      <p class="wp-footer-copy">© 2026 FairProve</p>
+    </div>
+  </footer>
+</div>
+{% endblock %}

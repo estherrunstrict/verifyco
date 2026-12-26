@@ -1323,6 +1323,14 @@ html[data-inapp="kakao"] .app {
   min-height: 100vh;
   min-height: 100dvh;
 }
+.copy-scratch {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}
 .webonly-shell[hidden],
 main[hidden] {
   display: none !important;

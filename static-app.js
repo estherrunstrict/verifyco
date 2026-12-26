@@ -61,6 +61,9 @@
   function openStaticExternalBrowser(manualTap) {
     const extUrl = staticHandoffUrl || window.location.href;
     const ua = navigator.userAgent || "";
+    try {
+      sessionStorage.setItem("verify:webonly_handed_off", "1");
+    } catch {}
     if (/KAKAOTALK/i.test(ua)) {
       window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
       scheduleStaticInAppClose();
@@ -96,7 +99,9 @@
     if (!isStaticInAppWebView()) return false;
     if (!staticHandoffUrl) staticHandoffUrl = window.location.href;
     staticWebOnlyLocked = true;
+    let alreadyHandedOff = false;
     try {
+      alreadyHandedOff = sessionStorage.getItem("verify:webonly_handed_off") === "1";
       history.replaceState(null, "", location.pathname + location.search);
     } catch {}
     const mainEl = one("#fp-app");
@@ -106,9 +111,9 @@
     }
     const gate = one("[data-webonly-gate]");
     if (gate) gate.hidden = false;
-    window.setTimeout(() => {
-      openStaticExternalBrowser(false);
-    }, 60);
+    if (alreadyHandedOff) {
+      window.setTimeout(closeStaticInAppBrowser, 80);
+    }
     return true;
   }
   let liveApiOrigin = null;
@@ -215,7 +220,10 @@
     }
   }
 
-  function detectLiveBackend() {
+  function detectLiveBackend(forceRefresh) {
+    if (forceRefresh && !liveApiOrigin) {
+      liveBackendPromise = null;
+    }
     if (liveBackendPromise) return liveBackendPromise;
     liveBackendPromise = (async () => {
       const candidates = [];
@@ -233,7 +241,7 @@
       for (const origin of candidates) {
         try {
           const ctrl = new AbortController();
-          const tid = setTimeout(() => ctrl.abort(), 3000);
+          const tid = setTimeout(() => ctrl.abort(), 6500);
           const res = await fetch(origin + "/api/health", { cache: "no-store", signal: ctrl.signal });
           clearTimeout(tid);
           if (res.ok) {
@@ -950,9 +958,8 @@
   function copyFallback(text) {
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.className = "copy-scratch";
     ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.left = "-9999px";
     document.body.appendChild(ta);
     ta.select();
     let ok = false;
@@ -1206,11 +1213,11 @@
     }
 
     if (t.dataset.startMode === "VERIFIED") {
-      if (!liveApiOrigin && liveBackendPromise) {
+      if (!liveApiOrigin) {
         const origHtml = t.innerHTML;
         t.disabled = true;
         t.textContent = "실시간 인증 서버 연결 확인 중…";
-        await liveBackendPromise;
+        await detectLiveBackend(true);
         t.disabled = false;
         t.innerHTML = origHtml;
       }
@@ -1223,11 +1230,11 @@
       state.mine = null;
       showView("checkout");
     } else if (t.dataset.startMode === "SELF_TYPED") {
-      if (!liveApiOrigin && liveBackendPromise) {
-        await liveBackendPromise;
+      if (!liveApiOrigin) {
+        await detectLiveBackend(true);
       }
       if (liveApiOrigin) {
-        location.assign(liveApiOrigin + "/?mode=free");
+        location.assign(liveApiOrigin + "/?start=free");
         return;
       }
       state.mode = "SELF_TYPED";
@@ -1396,9 +1403,15 @@
     openPersonalPreview();
   });
 
-  window.addEventListener("pageshow", () => {
+  window.addEventListener("pageshow", (event) => {
     if (staticWebOnlyLocked || isStaticInAppWebView()) {
-      closeStaticInAppBrowser();
+      if (event.persisted) {
+        try {
+          if (sessionStorage.getItem("verify:webonly_handed_off") === "1") {
+            closeStaticInAppBrowser();
+          }
+        } catch {}
+      }
     }
   });
   window.addEventListener("hashchange", () => {

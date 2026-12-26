@@ -1102,6 +1102,29 @@ button { font: inherit; }
   height: auto;
   font-family: var(--font-sans);
 }
+.fp-motion-desktop { display: none; }
+.fp-motion-mobile { display: block; max-width: 440px; margin: 0 auto; }
+.fp-mob-pipe-in { fill: none; stroke: rgba(0, 113, 227, 0.26); stroke-width: 3; stroke-linecap: round; }
+.fp-mob-pipe-out { fill: none; stroke: rgba(5, 150, 105, 0.34); stroke-width: 3.5; stroke-linecap: round; }
+.fp-mob-title { font-size: 16px; font-weight: 850; fill: #1d1d1f; letter-spacing: -0.025em; }
+.fp-mob-vault-title { font-size: 18px; font-weight: 850; fill: #1d1d1f; letter-spacing: -0.03em; }
+.fp-mob-sub { font-size: 13.5px; font-weight: 750; fill: #424245; }
+.fp-mob-chip-blue { font-size: 13px; font-weight: 800; fill: #0071e3; }
+.fp-mob-chip-muted { font-size: 13px; font-weight: 750; fill: #6e6e73; }
+.fp-mob-x { font-size: 14px; font-weight: 900; fill: #dc2626; }
+.fp-mob-pill-white { font-size: 12.5px; font-weight: 850; fill: #ffffff; }
+.fp-mob-wipe-title { font-size: 14.5px; font-weight: 850; fill: #1d1d1f; }
+.fp-mob-doc-dead { font-size: 12px; font-weight: 750; fill: #6e6e73; text-decoration: line-through; }
+.fp-mob-zero { font-size: 11px; font-weight: 850; fill: #ffffff; }
+.fp-mob-db-txt { font-size: 12.5px; font-weight: 850; fill: #dc2626; }
+.fp-mob-out-kicker { font-size: 12.5px; font-weight: 750; fill: #059669; }
+.fp-mob-out-band { font-size: 24px; font-weight: 900; fill: #1d1d1f; letter-spacing: -0.035em; }
+.fp-mob-pkt { font-size: 13px; font-weight: 850; fill: #ffffff; }
+
+@media (min-width: 760px) {
+  .fp-motion-desktop { display: block; }
+  .fp-motion-mobile { display: none; }
+}
 .fp-svg-pipe-in {
   fill: none;
   stroke: url(#fpPipeBlue);

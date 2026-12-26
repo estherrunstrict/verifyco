@@ -230,11 +230,12 @@
         <section class="fp-arch" id="dataflow" aria-label="개인정보 무저장 데이터 흐름 모션 그래픽">
       <div class="fp-arch-head">
         <p class="wp-eyebrow">ZERO-STORAGE FLOW</p>
-        <h2 class="fp-section-title">원본은 벽 앞에서 사라지고, 구간만 통과해요.</h2>
+        <h2 class="fp-section-title">3번 인증한 서류는 어디로 갈까요?</h2>
+        <p class="fp-arch-sub">서류 파일은 저장하지 않아요. 서울 독립 보안 서버의 임시 메모리에서 읽자마자 지워져요.</p>
       </div>
 
       <div class="fp-motion-frame">
-        <svg class="fp-motion-svg" viewBox="0 0 960 408" role="img" aria-label="나와 상대의 원본 숫자가 독립 보안 메모리에서 합산된 뒤 원본은 즉시 소거되어 DB에 닿지 않고, 넓은 합산 구간만 동시 공개되는 흐름도">
+        <svg class="fp-motion-svg" viewBox="0 0 960 432" role="img" aria-label="내 휴대폰과 상대 휴대폰에서 3건 승인한 공적 서류가 서울 독립 보안 서버의 임시 메모리에서만 합산되고, 홈택스·건보·위택스 원본 서류는 즉시 0x00으로 파기되어 DB나 파일로 저장되지 않으며, 두 사람 폰에는 합산 구간만 동시 공개되는 모션 그래픽">
           <defs>
             <linearGradient id="fpPipeBlue" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stop-color="#0071e3" stop-opacity="0.22"/>
@@ -261,17 +262,17 @@
               <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.08"/>
             </filter>
             <clipPath id="fpVaultClip">
-              <rect x="372" y="42" width="216" height="214" rx="28"/>
+              <rect x="366" y="36" width="228" height="222" rx="28"/>
             </clipPath>
-            <path id="fpPathInA" d="M 212 96 C 288 96, 296 132, 372 132"/>
-            <path id="fpPathInB" d="M 212 292 C 288 292, 296 196, 372 196"/>
-            <path id="fpPathDrop" d="M 480 256 L 480 318"/>
-            <path id="fpPathOut" d="M 588 164 L 742 164"/>
+            <path id="fpPathInA" d="M 222 92 C 292 92, 298 128, 366 128"/>
+            <path id="fpPathInB" d="M 222 288 C 292 288, 298 194, 366 194"/>
+            <path id="fpPathDrop" d="M 480 258 L 480 324"/>
+            <path id="fpPathOut" d="M 594 162 L 738 162"/>
           </defs>
 
-          <!-- Background ambient glow -->
-          <ellipse cx="480" cy="160" rx="200" ry="120" fill="#0071e3" fill-opacity="0.045"/>
-          <ellipse cx="838" cy="168" rx="130" ry="105" fill="#059669" fill-opacity="0.055"/>
+          <!-- Ambient glow -->
+          <ellipse cx="480" cy="156" rx="210" ry="124" fill="#0071e3" fill-opacity="0.045"/>
+          <ellipse cx="838" cy="164" rx="130" ry="105" fill="#059669" fill-opacity="0.055"/>
 
           <!-- Pipes -->
           <use href="#fpPathInA" class="fp-svg-pipe-in"/>
@@ -279,124 +280,133 @@
           <use href="#fpPathDrop" class="fp-svg-pipe-drop"/>
           <use href="#fpPathOut" class="fp-svg-pipe-out"/>
 
-          <!-- Subtle directional dashed flow -->
+          <!-- Directional dashed flow -->
           <use href="#fpPathInA" class="fp-svg-dash-in"/>
           <use href="#fpPathInB" class="fp-svg-dash-in"/>
           <use href="#fpPathDrop" class="fp-svg-dash-drop"/>
           <use href="#fpPathOut" class="fp-svg-dash-out"/>
 
-          <!-- Left Top: Partner A -->
+          <!-- Left Top: My Phone -->
           <g filter="url(#fpSoftShadow)">
-            <rect x="24" y="42" width="188" height="108" rx="24" fill="#ffffff" fill-opacity="0.94" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
+            <rect x="20" y="38" width="202" height="108" rx="24" fill="#ffffff" fill-opacity="0.94" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
           </g>
-          <image href="./icon-phone.png" x="38" y="64" width="62" height="62"/>
-          <text x="112" y="88" class="fp-svg-title">나</text>
-          <rect x="108" y="99" width="84" height="28" rx="14" fill="#0071e3" fill-opacity="0.1"/>
-          <text x="150" y="117" text-anchor="middle" class="fp-svg-chip-blue">₩ 420만</text>
+          <image href="./icon-phone.png" x="32" y="60" width="60" height="60"/>
+          <text x="102" y="84" class="fp-svg-title">내 휴대폰</text>
+          <rect x="100" y="96" width="108" height="28" rx="14" fill="#0071e3" fill-opacity="0.1"/>
+          <text x="154" y="114" text-anchor="middle" class="fp-svg-chip-blue">3건 승인 · 서류</text>
 
-          <!-- Physical Privacy Divider between A and B -->
-          <line x1="36" y1="194" x2="200" y2="194" stroke="#dc2626" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="5 5"/>
-          <rect x="64" y="178" width="108" height="32" rx="16" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.25" stroke-width="1.2"/>
-          <text x="118" y="199" text-anchor="middle" class="fp-svg-wall-txt">✕ 서로 비공개</text>
+          <!-- Physical Privacy Divider -->
+          <line x1="34" y1="190" x2="208" y2="190" stroke="#dc2626" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="5 5"/>
+          <rect x="64" y="174" width="114" height="32" rx="16" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.25" stroke-width="1.2"/>
+          <text x="121" y="195" text-anchor="middle" class="fp-svg-wall-txt">✕ 서로 비공개</text>
 
-          <!-- Left Bottom: Partner B -->
+          <!-- Left Bottom: Partner Phone -->
           <g filter="url(#fpSoftShadow)">
-            <rect x="24" y="238" width="188" height="108" rx="24" fill="#ffffff" fill-opacity="0.94" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
+            <rect x="20" y="234" width="202" height="108" rx="24" fill="#ffffff" fill-opacity="0.94" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
           </g>
-          <image href="./icon-phone.png" x="38" y="260" width="62" height="62"/>
-          <text x="112" y="284" class="fp-svg-title">상대</text>
-          <rect x="108" y="295" width="84" height="28" rx="14" fill="#0f172a" fill-opacity="0.06"/>
-          <text x="150" y="313" text-anchor="middle" class="fp-svg-chip-muted">비공개</text>
+          <image href="./icon-phone.png" x="32" y="256" width="60" height="60"/>
+          <text x="102" y="280" class="fp-svg-title">상대 휴대폰</text>
+          <rect x="100" y="292" width="108" height="28" rx="14" fill="#0f172a" fill-opacity="0.06"/>
+          <text x="154" y="310" text-anchor="middle" class="fp-svg-chip-muted">3건 승인 · 비공개</text>
 
-          <!-- Center: Isolated RAM Enclave Vault -->
+          <!-- Center: Seoul Stateless Enclave Server -->
           <g filter="url(#fpSoftShadow)">
-            <rect x="372" y="42" width="216" height="214" rx="28" fill="url(#fpVaultFill)" stroke="#0071e3" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="7 5"/>
+            <rect x="366" y="36" width="228" height="222" rx="28" fill="url(#fpVaultFill)" stroke="#0071e3" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="7 5"/>
           </g>
-          <!-- Sweeping laser scanner inside Enclave -->
+          <!-- Laser scan inside Enclave -->
           <g clip-path="url(#fpVaultClip)">
-            <rect x="372" y="42" width="216" height="44" fill="url(#fpScanBeam)">
-              <animate attributeName="y" values="36;218;36" dur="4.2s" repeatCount="indefinite"/>
+            <rect x="366" y="36" width="228" height="44" fill="url(#fpScanBeam)">
+              <animate attributeName="y" values="30;220;30" dur="4.2s" repeatCount="indefinite"/>
             </rect>
           </g>
-          <!-- Physical right-edge filter wall (blocks raw data from exiting right) -->
-          <rect x="580" y="66" width="8" height="166" rx="4" fill="#0071e3" fill-opacity="0.22"/>
-          <rect x="580" y="128" width="8" height="72" rx="4" fill="#059669" fill-opacity="0.72"/>
+          <!-- Physical right-edge filter wall -->
+          <rect x="586" y="62" width="8" height="170" rx="4" fill="#0071e3" fill-opacity="0.22"/>
+          <rect x="586" y="126" width="8" height="72" rx="4" fill="#059669" fill-opacity="0.72"/>
 
-          <rect x="434" y="58" width="92" height="24" rx="12" fill="#0071e3"/>
-          <text x="480" y="74" text-anchor="middle" class="fp-svg-pill-white">RAM ONLY</text>
-          <image href="./icon-lock.png" x="444" y="92" width="72" height="72"/>
-          <text x="480" y="186" text-anchor="middle" class="fp-svg-title">보안 메모리 합산</text>
-          <rect x="408" y="202" width="144" height="30" rx="15" fill="#0f172a" fill-opacity="0.055"/>
-          <text x="480" y="221" text-anchor="middle" class="fp-svg-sub">디스크 · 로그 0%</text>
+          <rect x="405" y="52" width="150" height="26" rx="13" fill="#0071e3"/>
+          <text x="480" y="69" text-anchor="middle" class="fp-svg-pill-white">독립 보안 서버 · 서울</text>
+          <image href="./icon-lock.png" x="444" y="88" width="72" height="72"/>
+          <text x="480" y="182" text-anchor="middle" class="fp-svg-title">임시 메모리만 사용</text>
+          <rect x="394" y="198" width="172" height="30" rx="15" fill="#0f172a" fill-opacity="0.055"/>
+          <text x="480" y="217" text-anchor="middle" class="fp-svg-sub">디스크 · DB · 로그 없음</text>
 
-          <!-- Physical Red Blocker Bar above DB (proves zero persistence) -->
-          <line x1="398" y1="316" x2="562" y2="316" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-opacity="0.72"/>
+          <!-- Solid Red Blocker Bar above DB -->
+          <line x1="376" y1="322" x2="584" y2="322" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-opacity="0.78"/>
 
-          <!-- Bottom: Zeroize + Blocked DB Pod -->
+          <!-- Bottom: Fate of the 3 Authenticated Documents -->
           <g filter="url(#fpSoftShadow)">
-            <rect x="310" y="326" width="340" height="64" rx="20" fill="#ffffff" fill-opacity="0.94" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
+            <rect x="228" y="332" width="504" height="82" rx="22" fill="#ffffff" fill-opacity="0.96" stroke="#0f172a" stroke-opacity="0.08" stroke-width="1.5"/>
           </g>
-          <image href="./icon-wipe.png" x="324" y="336" width="44" height="44"/>
-          <text x="378" y="354" class="fp-svg-wipe-title">원본 즉시 소거</text>
-          <text x="378" y="374" class="fp-svg-wipe-sub">연봉 · 잔고 · 주소 → 0x00</text>
-          <!-- Crossed-out DB cylinder -->
-          <g transform="translate(534, 336)">
-            <rect x="0" y="0" width="102" height="44" rx="14" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.24" stroke-width="1.2"/>
-            <g transform="translate(11, 10)" fill="none" stroke="#424245" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <image href="./icon-wipe.png" x="242" y="348" width="50" height="50"/>
+          <text x="302" y="364" class="fp-svg-wipe-title">인증 서류 3건의 행방 · 읽자마자 완전 파기</text>
+          <!-- 3 Struck-through document chips -->
+          <rect x="302" y="375" width="74" height="24" rx="12" fill="#0f172a" fill-opacity="0.06"/>
+          <text x="339" y="391" text-anchor="middle" class="fp-svg-doc-dead">홈택스</text>
+          <rect x="382" y="375" width="74" height="24" rx="12" fill="#0f172a" fill-opacity="0.06"/>
+          <text x="419" y="391" text-anchor="middle" class="fp-svg-doc-dead">건보료</text>
+          <rect x="462" y="375" width="74" height="24" rx="12" fill="#0f172a" fill-opacity="0.06"/>
+          <text x="499" y="391" text-anchor="middle" class="fp-svg-doc-dead">위택스</text>
+          <rect x="542" y="375" width="52" height="24" rx="12" fill="#1d1d1f"/>
+          <text x="568" y="391" text-anchor="middle" class="fp-svg-pill-white">0x00</text>
+
+          <!-- Crossed-out DB / File badge -->
+          <g transform="translate(608, 349)">
+            <rect x="0" y="0" width="110" height="48" rx="15" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.25" stroke-width="1.2"/>
+            <g transform="translate(10, 12)" fill="none" stroke="#424245" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <ellipse cx="10" cy="4" rx="6.5" ry="2.6"/>
               <path d="M3.5 4v12c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6V4"/>
               <path d="M3.5 10c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6"/>
               <line x1="1" y1="1" x2="19" y2="19" stroke="#dc2626" stroke-width="2.4"/>
             </g>
-            <text x="40" y="27" class="fp-svg-db-txt">DB 0%</text>
+            <text x="38" y="29" class="fp-svg-db-txt">파일·DB 0%</text>
           </g>
 
-          <!-- Right: Shared Banded Output Card -->
+          <!-- Right: Shared Banded Output on Both Phones -->
           <g filter="url(#fpSoftShadow)">
-            <rect x="742" y="64" width="196" height="202" rx="28" fill="url(#fpOutFill)" stroke="#059669" stroke-opacity="0.38" stroke-width="2">
+            <rect x="738" y="58" width="202" height="206" rx="28" fill="url(#fpOutFill)" stroke="#059669" stroke-opacity="0.38" stroke-width="2">
               <animate attributeName="stroke-opacity" values="0.3;0.3;0.95;0.3" keyTimes="0;0.72;0.86;1" dur="5s" repeatCount="indefinite"/>
             </rect>
           </g>
-          <image href="./icon-pair.png" x="782" y="82" width="66" height="66"/>
-          <image href="./icon-shield.png" x="850" y="96" width="44" height="44"/>
-          <text x="840" y="170" text-anchor="middle" class="fp-svg-out-kicker">합산 구간만 동시 공개</text>
-          <text x="840" y="202" text-anchor="middle" class="fp-svg-out-band">월 250~400만</text>
-          <rect x="766" y="218" width="76" height="26" rx="13" fill="#059669"/>
-          <text x="804" y="235" text-anchor="middle" class="fp-svg-pill-white">클린 패스</text>
-          <rect x="848" y="218" width="68" height="26" rx="13" fill="#0f172a" fill-opacity="0.07"/>
-          <text x="882" y="235" text-anchor="middle" class="fp-svg-chip-muted">역산 불가</text>
+          <image href="./icon-pair.png" x="780" y="76" width="66" height="66"/>
+          <image href="./icon-shield.png" x="848" y="90" width="44" height="44"/>
+          <text x="839" y="166" text-anchor="middle" class="fp-svg-out-kicker">두 사람 폰에 구간만 공개</text>
+          <text x="839" y="198" text-anchor="middle" class="fp-svg-out-band">월 250~400만</text>
+          <rect x="763" y="216" width="76" height="26" rx="13" fill="#059669"/>
+          <text x="801" y="233" text-anchor="middle" class="fp-svg-pill-white">클린 패스</text>
+          <rect x="845" y="216" width="70" height="26" rx="13" fill="#0f172a" fill-opacity="0.07"/>
+          <text x="880" y="233" text-anchor="middle" class="fp-svg-chip-muted">서류 없음</text>
 
-          <!-- ANIMATED MOTION PACKET 1: Raw A enters Enclave & stops at wall -->
+          <!-- MOTION PACKET 1: Authenticated 3 docs from My Phone stop at Enclave wall -->
           <g opacity="0">
-            <rect x="-36" y="-14" width="72" height="28" rx="14" fill="#0071e3"/>
-            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">₩420만</text>
+            <rect x="-40" y="-14" width="80" height="28" rx="14" fill="#0071e3"/>
+            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">3건 서류</text>
             <animateMotion dur="5s" repeatCount="indefinite" keyPoints="0;1;1;1" keyTimes="0;0.34;0.99;1" calcMode="linear">
               <mpath href="#fpPathInA"/>
             </animateMotion>
             <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.05;0.3;0.36;1" dur="5s" repeatCount="indefinite"/>
           </g>
 
-          <!-- ANIMATED MOTION PACKET 2: Raw B enters Enclave & stops at wall -->
+          <!-- MOTION PACKET 2: Authenticated 3 docs from Partner Phone stop at Enclave wall -->
           <g opacity="0">
-            <rect x="-34" y="-14" width="68" height="28" rx="14" fill="#424245"/>
-            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">비공개</text>
+            <rect x="-40" y="-14" width="80" height="28" rx="14" fill="#424245"/>
+            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">3건 서류</text>
             <animateMotion dur="5s" repeatCount="indefinite" keyPoints="0;1;1;1" keyTimes="0;0.34;0.99;1" calcMode="linear">
               <mpath href="#fpPathInB"/>
             </animateMotion>
             <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;0.05;0.3;0.36;1" dur="5s" repeatCount="indefinite"/>
           </g>
 
-          <!-- ANIMATED MOTION PACKET 3: Raw data drops down & dissolves to 0x00 BEFORE hitting DB -->
+          <!-- MOTION PACKET 3: Raw document contents drop & vaporize to 0x00 BEFORE hitting DB -->
           <g opacity="0">
-            <rect x="-36" y="-13" width="72" height="26" rx="13" fill="#1d1d1f"/>
-            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">0x00 소거</text>
+            <rect x="-46" y="-13" width="92" height="26" rx="13" fill="#1d1d1f"/>
+            <text x="0" y="4" text-anchor="middle" class="fp-svg-pkt">서류 → 0x00</text>
             <animateMotion dur="5s" repeatCount="indefinite" keyPoints="0;0;0.92;0.92;1" keyTimes="0;0.38;0.64;0.99;1" calcMode="linear">
               <mpath href="#fpPathDrop"/>
             </animateMotion>
             <animate attributeName="opacity" values="0;0;1;0.95;0;0" keyTimes="0;0.38;0.43;0.58;0.66;1" dur="5s" repeatCount="indefinite"/>
           </g>
 
-          <!-- ANIMATED MOTION PACKET 4: ONLY Banded Range exits right to Shared Report -->
+          <!-- MOTION PACKET 4: ONLY Banded Range exits right to Both Phones -->
           <g opacity="0">
             <rect x="-46" y="-15" width="92" height="30" rx="15" fill="#059669"/>
             <text x="0" y="5" text-anchor="middle" class="fp-svg-pkt">250~400만</text>

@@ -1213,9 +1213,105 @@ button { font: inherit; }
   font-variant-numeric: tabular-nums;
 }
 
+/* Factual DB & Log Audit Proof Cards */
+.fp-audit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.fp-audit-card {
+  border-radius: 22px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-hairline);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fp-audit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fp-audit-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ap-ink);
+}
+.fp-audit-ico {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ap-ink-2);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.fp-audit-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.09);
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.fp-log-sample {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #1d1d1f;
+  color: #e5e7eb;
+  font-size: 12px;
+  overflow-x: auto;
+}
+.fp-log-sample code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+.fp-audit-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.fp-audit-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--glass-hairline);
+  font-size: 13px;
+}
+.fp-audit-rows li:last-child { border-bottom: 0; padding-bottom: 0; }
+.fp-audit-rows span { color: var(--ap-muted); font-weight: 600; }
+.fp-audit-rows strong { color: var(--ap-ink); font-weight: 800; text-align: right; }
+.fp-audit-rows code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--ap-ink);
+}
+.fp-audit-foot {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--ap-muted);
+  word-break: keep-all;
+}
+
 @media (min-width: 900px) {
   .fp-arch { padding: 44px 44px 36px; }
   .fp-motion-frame { padding: 18px 20px; }
+  .fp-audit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

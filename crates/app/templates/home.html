@@ -462,16 +462,16 @@
           <rect x="542" y="375" width="52" height="24" rx="12" fill="#1d1d1f"/>
           <text x="568" y="391" text-anchor="middle" class="fp-svg-pill-white">0x00</text>
 
-          <!-- Crossed-out DB / File badge -->
-          <g transform="translate(608, 349)">
-            <rect x="0" y="0" width="110" height="48" rx="15" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.25" stroke-width="1.2"/>
-            <g transform="translate(10, 12)" fill="none" stroke="#424245" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Crossed-out DB / Log badge -->
+          <g transform="translate(604, 349)">
+            <rect x="0" y="0" width="118" height="48" rx="15" fill="#fff1f2" stroke="#dc2626" stroke-opacity="0.25" stroke-width="1.2"/>
+            <g transform="translate(9, 12)" fill="none" stroke="#424245" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <ellipse cx="10" cy="4" rx="6.5" ry="2.6"/>
               <path d="M3.5 4v12c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6V4"/>
               <path d="M3.5 10c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6"/>
               <line x1="1" y1="1" x2="19" y2="19" stroke="#dc2626" stroke-width="2.4"/>
             </g>
-            <text x="38" y="29" class="fp-svg-db-txt">파일·DB 0%</text>
+            <text x="35" y="29" class="fp-svg-db-txt">DB·로그 0%</text>
           </g>
 
           <!-- Right: Shared Banded Output on Both Phones -->
@@ -529,6 +529,49 @@
             <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.46;0.52;0.78;0.85;1" dur="5s" repeatCount="indefinite"/>
           </g>
         </svg>
+      </div>
+
+      <div class="fp-audit-grid" aria-label="DB와 서버 로그 실제 보관 상태">
+        <div class="fp-audit-card">
+          <div class="fp-audit-top">
+            <span class="fp-audit-title">
+              <svg class="fp-audit-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="7.5" ry="3"/>
+                <path d="M4.5 5v14c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V5"/>
+                <path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>
+              </svg>
+              해킹 표적 1 · DB 테이블
+            </span>
+            <span class="fp-audit-badge">원본 0건</span>
+          </div>
+          <ul class="fp-audit-rows">
+            <li><span>이름 · 주민번호 · 휴대폰</span><strong>컬럼 자체 없음</strong></li>
+            <li><span>서류 · 연봉 · 잔고 · 주소</span><strong>저장 안 함 (0건)</strong></li>
+            <li><span>복호화 키 (<code>#key</code>)</span><strong>DB 미저장 · 폰에만</strong></li>
+          </ul>
+          <p class="fp-audit-foot">DB에는 해시된 토큰과 암호화된 임시 상태(열림·7일 만료 시 삭제)만 남아요.</p>
+        </div>
+
+        <div class="fp-audit-card">
+          <div class="fp-audit-top">
+            <span class="fp-audit-title">
+              <svg class="fp-audit-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3"/>
+                <path d="M8 9h8M8 13h6M8 17h4"/>
+              </svg>
+              해킹 표적 2 · 서버 로그
+            </span>
+            <span class="fp-audit-badge">개인정보 0줄</span>
+          </div>
+          <div class="fp-log-sample" aria-label="실제 앱 서버 로그 형식 예시">
+            <code>GET route="/r/{token}" status=200</code>
+          </div>
+          <ul class="fp-audit-rows">
+            <li><span>보안 계산 서버 (Enclave)</span><strong>로그 기능 미포함 (0줄)</strong></li>
+            <li><span>조회 원문 · 금액 · <code>#key</code></span><strong>전송·출력 불가</strong></li>
+          </ul>
+          <p class="fp-audit-foot">앱 로그에도 경로 패턴과 상태 코드만 남아, 로그가 털려도 개인정보는 없어요.</p>
+        </div>
       </div>
     </section>
 

@@ -1323,6 +1323,53 @@ html[data-inapp="kakao"] .app {
   min-height: 100vh;
   min-height: 100dvh;
 }
+.kakao-escape-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff9cc 0%, #fee500 100%);
+  border: 1px solid rgba(25, 25, 25, 0.16);
+  color: #191919;
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.22);
+}
+.kakao-escape-copy {
+  flex: 1 1 190px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kakao-escape-copy strong {
+  font-size: 12.5px;
+  font-weight: 850;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+.kakao-escape-copy span {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: rgba(25, 25, 25, 0.82);
+  word-break: keep-all;
+}
+.kakao-escape-btn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 0;
+  background: #191919;
+  color: #ffffff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .kakao-entry-banner {
   display: flex;
   align-items: center;

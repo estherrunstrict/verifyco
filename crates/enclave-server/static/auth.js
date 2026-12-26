@@ -521,7 +521,9 @@
         ? {
             icon: FLOW_ICONS.chat,
             name: "카톡",
-            sub: "카톡 '카카오톡 지갑' 채팅방에서 서명해 주세요",
+            sub: inKakaoWebView
+              ? "카톡 내부에선 상단 알람이 생략돼요 · 아래 토스·PASS 변경 권장"
+              : "카톡 '카카오톡 지갑' 채팅방에서 서명해 주세요",
             cta: "카톡 열기 →",
             isKakao: true,
           }
@@ -648,7 +650,7 @@
       }
       if (tip) {
         tip.textContent = inKakaoWebView
-          ? "카톡 인앱에선 배너 대신 '카카오톡 지갑' 채팅에 도착해요"
+          ? "카톡 내부에선 배너가 안 떠요 · 아래 [인증 앱 변경] → 토스·PASS 권장"
           : "PC카톡 활성 시 폰 배너가 생략돼요 · 카톡 지갑 확인";
       }
       return;
@@ -3133,16 +3135,16 @@
 
   function syncKakaoInAppSheet() {
     const ua = navigator.userAgent || "";
-    const params = new URLSearchParams(window.location.search);
-    let active = ua.includes("KAKAOTALK") || params.get("inapp") === "kakao";
+    const active = /KAKAOTALK/i.test(ua);
     if (!active) {
+      delete document.documentElement.dataset.inapp;
       try {
-        active = sessionStorage.getItem("verify:inapp") === "kakao";
+        sessionStorage.removeItem("verify:inapp");
       } catch {
-        active = false;
+        // Restricted WebView storage.
       }
+      return;
     }
-    if (!active) return;
     document.documentElement.dataset.inapp = "kakao";
     try {
       sessionStorage.setItem("verify:inapp", "kakao");
@@ -3151,8 +3153,11 @@
     }
     const banner = one("[data-kakao-inapp-banner]");
     if (banner) banner.hidden = false;
-    const kakaoRadio = one('input[name="method"][value="kakao"]');
-    if (kakaoRadio) kakaoRadio.checked = true;
+    // Inside KakaoTalk's foreground WebView, Android/iOS suppresses KakaoTalk's own OS push banner
+    // and closing the WebView to open '카카오톡 지갑' drops the active tab. Pre-select Toss (a
+    // separate app whose OS push banner rings on top of KakaoTalk WebView) as default.
+    const tossRadio = one('input[name="method"][value="toss"]');
+    if (tossRadio) tossRadio.checked = true;
   }
 
   // ---- TASIS Wage Percentile & Zero-Storage Statement / Prefill Helpers ----

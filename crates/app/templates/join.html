@@ -2,10 +2,17 @@
 {% block title %}초대장 · FairProve{% endblock %}
 {% block og_title %}우리 둘이 함께하면 어떤 미래일까? · FairProve{% endblock %}
 {% block og_description %}서로의 연봉과 잔고는 비공개로 두고, 합산 결과만 함께 확인해요.{% endblock %}
-{% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% endblock %}
+{% block body %}data-page="join" data-token="{{ token }}" data-needs-key{% if verified %} data-verified-room="true"{% endif %}{% endblock %}
 {% block main %}
 <header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대장</span></header>
 <div class="content flow-screen">
+<div class="kakao-escape-bar" data-kakao-escape-banner hidden>
+<div class="kakao-escape-copy">
+<strong>카톡 내부에선 카톡 인증 알람이 울리지 않아요</strong>
+<span>외부 브라우저로 열어야 갤럭시·아이폰 카톡 알람이 정상 표시돼요</span>
+</div>
+<button type="button" class="kakao-escape-btn" data-action="open-external-browser">외부 브라우저 열기 →</button>
+</div>
 <div class="flow-head">
 {% if other_done %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 초대한 분이 먼저 참여했어요</span>{% else %}<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 초대한 분이 방을 만들었어요</span>{% endif %}
 <h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-pair.png" alt="" width="36" height="36"> <span>함께 미래를 맞춰볼까요?</span></h1>

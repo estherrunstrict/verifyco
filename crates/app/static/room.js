@@ -134,39 +134,71 @@
 
   const INAPP_KEY = "verify:inapp";
 
-  function detectKakaoInApp() {
-    const ua = navigator.userAgent || "";
-    const params = new URLSearchParams(location.search);
-    let active =
-      ua.includes("KAKAOTALK") ||
-      params.get("inapp") === "kakao" ||
-      document.body.dataset.inappEntry === "kakao";
-    if (!active) {
-      try {
-        active = sessionStorage.getItem(INAPP_KEY) === "kakao";
-      } catch {
-        active = false;
-      }
+  function isActualKakaoWebView() {
+    return /KAKAOTALK/i.test(navigator.userAgent || "");
+  }
+
+  function buildCleanExternalUrl() {
+    try {
+      const parsed = new URL(window.location.href);
+      parsed.searchParams.delete("inapp");
+      return parsed.toString();
+    } catch {
+      return window.location.href;
     }
-    if (active) {
+  }
+
+  function openInExternalBrowser() {
+    const extUrl = buildCleanExternalUrl();
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) {
+      window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
+      return true;
+    }
+    if (/Android/i.test(ua)) {
+      const stripped = extUrl.replace(/^https?:\/\//i, "");
+      const scheme = /^https:/i.test(extUrl) ? "https" : "http";
+      window.location.href =
+        "intent://" +
+        stripped +
+        "#Intent;scheme=" +
+        scheme +
+        ";S.browser_fallback_url=" +
+        encodeURIComponent(extUrl) +
+        ";end";
+      return true;
+    }
+    return false;
+  }
+
+  function detectKakaoInApp() {
+    const realWebView = isActualKakaoWebView();
+    const entryPage = document.body.dataset.inappEntry === "kakao";
+    if (realWebView || entryPage) {
       document.documentElement.dataset.inapp = "kakao";
       try {
         sessionStorage.setItem(INAPP_KEY, "kakao");
       } catch {
         // Storage unavailable in restricted browser mode.
       }
+      return true;
     }
-    return active;
+    delete document.documentElement.dataset.inapp;
+    try {
+      sessionStorage.removeItem(INAPP_KEY);
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+    return false;
   }
 
   function isKakaoInApp() {
-    return document.documentElement.dataset.inapp === "kakao";
+    return isActualKakaoWebView();
   }
 
   function inviteLink(frag) {
     if (!frag.key || !frag.peer) return null;
-    const suffix = isKakaoInApp() ? "?inapp=kakao" : "";
-    return location.origin + "/r/" + frag.peer + suffix + "#" + frag.key;
+    return location.origin + "/r/" + frag.peer + "#" + frag.key;
   }
 
   let authInFlight = false;
@@ -214,6 +246,35 @@
     }
     const missing = one("[data-missing-key]");
     if (missing) missing.hidden = Boolean(frag.key);
+
+    // When opened inside KakaoTalk's embedded WebView on Android (Galaxy) or iOS for a VERIFIED
+    // Simple-Auth room, KakaoTalk suppresses its own foreground OS push notification banner and
+    // closing the WebView to open '카카오톡 지갑' kills the session. Auto-pop out to the phone's
+    // external browser (Samsung Internet / Chrome / Safari) with `#key` preserved.
+    const needsExternalForPush =
+      isActualKakaoWebView() &&
+      ((page() === "join" && document.body.dataset.verifiedRoom === "true") ||
+        page() === "consent" ||
+        page() === "notice");
+    const escapeBanner = one("[data-kakao-escape-banner]");
+    if (escapeBanner) {
+      escapeBanner.hidden = !needsExternalForPush;
+    }
+    if (needsExternalForPush && frag.key) {
+      const guardKey = "verify:auto_ext:" + (token() || "") + ":" + page();
+      let alreadyTried = false;
+      try {
+        alreadyTried = sessionStorage.getItem(guardKey) === "1";
+        sessionStorage.setItem(guardKey, "1");
+      } catch {
+        alreadyTried = false;
+      }
+      if (!alreadyTried) {
+        window.setTimeout(() => {
+          openInExternalBrowser();
+        }, 120);
+      }
+    }
 
     const link = inviteLink(frag);
     for (const el of all("[data-show-with-key]")) el.hidden = !frag.key;
@@ -1332,7 +1393,7 @@
 
   function kakaoInviteLink(frag) {
     if (!frag.key || !frag.peer) return null;
-    return location.origin + "/r/" + frag.peer + "?inapp=kakao#" + frag.key;
+    return location.origin + "/r/" + frag.peer + "#" + frag.key;
   }
 
   async function sendViaKakao() {
@@ -1898,6 +1959,7 @@
     if (!target || target.disabled) return;
     if (target.dataset.kakaoPreset) selectKakaoPreset(target);
     else if (target.dataset.action === "create") create(target);
+    else if (target.dataset.action === "open-external-browser") openInExternalBrowser();
     else if (target.dataset.action === "toss-pay") requestTossPayment(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "next-input-step") nextInputStep();

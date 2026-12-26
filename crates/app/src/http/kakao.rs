@@ -167,7 +167,7 @@ impl AlimtalkQueue {
                     "templateCode": template_code,
                     "senderKey": self.config.alimtalk_sender_key,
                     "to": recipient.phone.as_str(),
-                    "text": "[FairProve] 두 분이 모두 참여해 합산 통계 리포트가 열렸어요.\n원본 서류와 1인 금액은 이미 소거되었으며, 아래 버튼으로 카카오톡 안에서 바로 리포트를 확인할 수 있어요.",
+                    "text": "[FairProve] 두 분이 모두 참여해 합산 통계 리포트가 열렸어요.\n원본 서류와 1인 금액은 이미 소거되었으며, 아래 버튼으로 합산 리포트를 바로 확인할 수 있어요.",
                     "buttons": [
                         {
                             "type": "WL",

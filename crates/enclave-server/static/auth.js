@@ -1097,7 +1097,7 @@
       const now = Date.now();
       const awayMs = hiddenSince ? now - hiddenSince : 0;
       hiddenSince = null;
-      if (awayMs >= 4500 && now - stepEnteredAt >= 4500 && !latestChecking && latestRetries < 2) {
+      if (awayMs >= 2000 && now - stepEnteredAt >= 2500 && !latestChecking && latestRetries < 2) {
         const orbStage = one("[data-orb-stage]");
         if (orbStage) orbStage.dataset.phaseTone = "scanning";
         const iconEl = one("[data-approve-icon]");
@@ -1108,7 +1108,7 @@
         if (feedEl) feedEl.textContent = "인증 앱 복귀 감지 · 서명 완료 여부를 대조하고 있어요…";
         window.setTimeout(() => {
           if (!document.hidden) safeAutoConfirm();
-        }, 1400);
+        }, 1200);
       }
     }
 
@@ -2667,7 +2667,7 @@
         const data = await ansRes.json().catch(() => ({}));
         if (returnWithError(data.return_url, data.reason || "provider_error")) return;
         showBox("[data-questions-error]", "[data-questions-error-text]", "입력한 값을 다시 확인해 주세요.");
-        button.disabled = false;
+        for (const btn of submitButtons) btn.disabled = false;
         return;
       }
 
@@ -2679,7 +2679,7 @@
         const data = await finRes.json().catch(() => ({}));
         if (returnWithError(data.return_url, data.reason || "provider_error")) return;
         showBox("[data-questions-error]", "[data-questions-error-text]", "결과를 계산하지 못했어요. 다시 시도해 주세요.");
-        button.disabled = false;
+        for (const btn of submitButtons) btn.disabled = false;
         return;
       }
       const preview = await finRes.json();
@@ -2690,7 +2690,7 @@
       renderPreview(preview);
     } catch {
       showBox("[data-questions-error]", "[data-questions-error-text]", "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.");
-      button.disabled = false;
+      for (const btn of submitButtons) btn.disabled = false;
     }
   }
 
@@ -3035,6 +3035,11 @@
     const ua = navigator.userAgent || "";
     const isTls = window.location.protocol === "https:";
     const hostAndRest = extUrl.replace(/^[a-z]+:\/\//i, "");
+    try {
+      sessionStorage.setItem("verify:webonly_handed_off", "1");
+    } catch {
+      // Restricted WebView storage.
+    }
     if (/KAKAOTALK/i.test(ua)) {
       window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
       scheduleEnclaveInAppClose();
@@ -3070,7 +3075,9 @@
     }
     enclaveWebOnlyLocked = true;
     delete document.documentElement.dataset.inapp;
+    let alreadyHandedOff = false;
     try {
+      alreadyHandedOff = sessionStorage.getItem("verify:webonly_handed_off") === "1";
       sessionStorage.removeItem("verify:inapp");
     } catch {
       // Restricted WebView storage.
@@ -3094,13 +3101,13 @@
       card.className = "card glass-card enclave-webonly-card";
       const chip = document.createElement("span");
       chip.className = "glass-chip enclave-webonly-chip";
-      chip.textContent = "인앱 중복 실행 방지";
+      chip.textContent = "인앱 충돌 · 초기화 방지";
       const h1 = document.createElement("h1");
       h1.className = "enclave-webonly-title";
-      h1.textContent = "웹 브라우저로 이동했어요";
+      h1.textContent = "기본 웹 브라우저에서 열어 주세요";
       const desc = document.createElement("p");
       desc.className = "enclave-webonly-desc";
-      desc.textContent = "앱 내부 화면이 남아 생기는 오류를 막기 위해 Safari · Chrome · 삼성 인터넷 등 기본 웹 브라우저에서만 동작해요.";
+      desc.textContent = "카카오톡 인증 시 화면이 덮어씌워지거나 처음부터 다시 시작되는 오류를 막기 위해 기본 웹 브라우저에서만 진행돼요.";
       card.append(chip, h1, desc);
 
       const dock = document.createElement("div");
@@ -3120,9 +3127,9 @@
       wrap.append(card, dock);
       mainEl.append(header, wrap);
     }
-    window.setTimeout(() => {
-      openEnclaveInExternalBrowser();
-    }, 60);
+    if (alreadyHandedOff) {
+      window.setTimeout(closeEnclaveInAppBrowser, 80);
+    }
     return true;
   }
 
@@ -3485,7 +3492,15 @@
 
   window.addEventListener("pageshow", (event) => {
     if (enclaveWebOnlyLocked || isEnclaveInAppWebView()) {
-      closeEnclaveInAppBrowser();
+      if (event.persisted) {
+        try {
+          if (sessionStorage.getItem("verify:webonly_handed_off") === "1") {
+            closeEnclaveInAppBrowser();
+          }
+        } catch {
+          // Restricted WebView storage.
+        }
+      }
       return;
     }
     if (event.persisted) window.location.reload();

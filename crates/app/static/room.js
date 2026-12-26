@@ -16,6 +16,8 @@
   }
 
   const FRAG_TTL_MS = 30 * 60 * 1000;
+  const ACTIVE_AUTH_TTL_MS = 10 * 60 * 1000;
+  const HANDOFF_DONE_KEY = "verify:webonly_handed_off";
 
   function fragStorageKey() {
     const tok = token();
@@ -27,12 +29,42 @@
     return tok ? "verify:frag_ttl:" + tok : null;
   }
 
+  function activeAuthKey() {
+    const tok = token();
+    return tok ? "verify:active_auth:" + tok : null;
+  }
+
+  function suppressJoinResumeKey() {
+    const tok = token();
+    return tok ? "verify:suppress_join_resume:" + tok : null;
+  }
+
+  function markSuppressJoinResume() {
+    const k = suppressJoinResumeKey();
+    if (!k) return;
+    try {
+      sessionStorage.setItem(k, "1");
+    } catch {
+      // Restricted mode.
+    }
+  }
+
+  function clearSuppressJoinResume() {
+    const k = suppressJoinResumeKey();
+    if (!k) return;
+    try {
+      sessionStorage.removeItem(k);
+    } catch {
+      // Restricted mode.
+    }
+  }
+
   function sweepExpiredFallbackFragments() {
     try {
       const now = Date.now();
       for (let i = localStorage.length - 1; i >= 0; i -= 1) {
         const k = localStorage.key(i);
-        if (!k || !k.startsWith("verify:frag_ttl:")) continue;
+        if (!k || (!k.startsWith("verify:frag_ttl:") && !k.startsWith("verify:active_auth:"))) continue;
         try {
           const parsed = JSON.parse(localStorage.getItem(k) || "{}");
           if (!parsed.exp || parsed.exp < now) localStorage.removeItem(k);
@@ -40,6 +72,107 @@
           localStorage.removeItem(k);
         }
       }
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+  }
+
+  function saveActiveAuth(url) {
+    const k = activeAuthKey();
+    if (!k || !url) return;
+    const payload = JSON.stringify({ url, exp: Date.now() + ACTIVE_AUTH_TTL_MS, lastResumeAt: 0 });
+    try {
+      sessionStorage.setItem(k, payload);
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+    try {
+      localStorage.setItem(k, payload);
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+  }
+
+  function consumeActiveAuthForJoin() {
+    const supKey = suppressJoinResumeKey();
+    if (supKey) {
+      try {
+        if (sessionStorage.getItem(supKey) === "1") {
+          sessionStorage.removeItem(supKey);
+          return { mode: "stay", url: null };
+        }
+      } catch {
+        // Restricted mode.
+      }
+    }
+    const k = activeAuthKey();
+    if (!k) return { mode: "none", url: null };
+    const now = Date.now();
+    let found = null;
+    for (const store of [sessionStorage, localStorage]) {
+      try {
+        const raw = store.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.url === "string" && parsed.exp && parsed.exp > now) {
+          found = parsed;
+          break;
+        }
+        store.removeItem(k);
+      } catch {
+        // Restricted mode.
+      }
+    }
+    if (!found) return { mode: "none", url: null };
+    if (found.lastResumeAt && now - Number(found.lastResumeAt) < 15000) {
+      clearActiveAuth();
+      return { mode: "consent", url: null };
+    }
+    const updated = JSON.stringify({
+      url: found.url,
+      exp: found.exp,
+      lastResumeAt: now,
+    });
+    for (const store of [sessionStorage, localStorage]) {
+      try {
+        store.setItem(k, updated);
+      } catch {
+        // Restricted mode.
+      }
+    }
+    return { mode: "resume", url: found.url };
+  }
+
+  function readActiveAuth() {
+    const k = activeAuthKey();
+    if (!k) return null;
+    const now = Date.now();
+    for (const store of [sessionStorage, localStorage]) {
+      try {
+        const raw = store.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.url === "string" && parsed.exp && parsed.exp > now) {
+          return parsed.url;
+        }
+        store.removeItem(k);
+      } catch {
+        // Storage unavailable in restricted browser mode.
+      }
+    }
+    return null;
+  }
+
+  function clearActiveAuth() {
+    const k = activeAuthKey();
+    if (!k) return;
+    try {
+      sessionStorage.removeItem(k);
+    } catch {
+      // Storage unavailable in restricted browser mode.
+    }
+    try {
+      localStorage.removeItem(k);
     } catch {
       // Storage unavailable in restricted browser mode.
     }
@@ -117,18 +250,24 @@
     if (curPage === "return" && document.body.dataset.returnErrorMode !== "true") {
       return;
     }
+    if (fragment().key) {
+      saveFragment();
+      return;
+    }
     const saved = readSavedFragment();
-    if (!fragment().key && saved) {
+    if (saved && saved.key) {
       const normalized = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
       history.replaceState(null, "", location.pathname + location.search + normalized);
-    }
-    if (curPage !== "checkout") {
-      clearSavedFragment();
+      saveFragment();
     }
   }
 
   const page = () => document.body.dataset.page;
-  const token = () => document.body.dataset.token;
+  const token = () => {
+    if (document.body.dataset.token) return document.body.dataset.token;
+    const m = /^\/r\/([0-9a-f]{64})(?:\/|$)/i.exec(location.pathname || "");
+    return m ? m[1].toLowerCase() : undefined;
+  };
   const all = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const one = (sel, root = document) => root.querySelector(sel);
 
@@ -216,6 +355,11 @@
   function openInExternalBrowser(manualTap) {
     const extUrl = handoffTargetUrl || buildCleanExternalUrl();
     const ua = navigator.userAgent || "";
+    try {
+      sessionStorage.setItem(HANDOFF_DONE_KEY, "1");
+    } catch {
+      // Restricted WebView mode.
+    }
     if (/KAKAOTALK/i.test(ua)) {
       window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
       scheduleInAppAutoClose();
@@ -258,13 +402,28 @@
 
   function enforceWebOnlyGate() {
     if (!isInAppWebView() || !isWebOnlyPage()) return false;
-    restoreFragment();
     if (!handoffTargetUrl) {
-      handoffTargetUrl = buildCleanExternalUrl();
+      const saved = readSavedFragment();
+      if (!fragment().key && saved && saved.key) {
+        const normalized = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
+        handoffTargetUrl = location.origin + location.pathname + location.search + normalized;
+        try {
+          const parsed = new URL(handoffTargetUrl);
+          parsed.searchParams.delete("inapp");
+          handoffTargetUrl = parsed.toString();
+        } catch {
+          // Keep constructed URL.
+        }
+      } else {
+        handoffTargetUrl = buildCleanExternalUrl();
+      }
     }
     webOnlyLocked = true;
     clearSavedFragment();
+    clearActiveAuth();
+    let alreadyHandedOff = false;
     try {
+      alreadyHandedOff = sessionStorage.getItem(HANDOFF_DONE_KEY) === "1";
       sessionStorage.removeItem(INAPP_KEY);
       const scrubbed = new URL(window.location.href);
       scrubbed.searchParams.delete("inapp");
@@ -282,9 +441,13 @@
       gate.hidden = false;
     }
     document.body.dataset.webonlyLocked = "true";
-    window.setTimeout(() => {
-      openInExternalBrowser(false);
-    }, 60);
+    // Never auto-fire `openExternal` on page load/resume: a dormant KakaoTalk In-App WebView
+    // waking up when the user opens KakaoTalk to sign a Simple-Auth certificate would hijack
+    // the active external web browser back onto the invite URL. If this WebView was already
+    // handed off earlier, silently dismiss it without touching the external browser.
+    if (alreadyHandedOff) {
+      window.setTimeout(closeInAppBrowser, 80);
+    }
     return true;
   }
 
@@ -369,6 +532,13 @@
           create(vBtn);
           return;
         }
+      } else if (startNow === "free") {
+        const fBtn = one('[data-action="create"][data-level="SELF_TYPED"]');
+        if (fBtn && !fBtn.disabled) {
+          history.replaceState(null, "", location.pathname + "?mode=free");
+          create(fBtn);
+          return;
+        }
       }
       const mode = params.get("mode");
       const targetLevel = mode === "verified" ? "VERIFIED" : mode === "free" ? "SELF_TYPED" : null;
@@ -385,9 +555,55 @@
       initHome();
       return;
     }
-    if (page() === "join") initJoinStory();
-    if (page() === "consent") syncConsent();
-    if (page() === "return") {
+    const curPage = page();
+    if (
+      curPage === "return" ||
+      curPage === "waiting" ||
+      curPage === "invite" ||
+      curPage === "private" ||
+      curPage === "report" ||
+      curPage === "hold" ||
+      curPage === "notice"
+    ) {
+      clearActiveAuth();
+    }
+    if (curPage === "expired") {
+      clearActiveAuth();
+      clearSavedFragment();
+      clearSuppressJoinResume();
+      if (location.hash) {
+        try {
+          history.replaceState(null, "", location.pathname + location.search);
+        } catch {
+          // Ignore if blocked.
+        }
+      }
+    }
+    if (curPage === "join") {
+      if (!new URLSearchParams(location.search).has("fresh") && frag.key) {
+        const decision = consumeActiveAuthForJoin();
+        if (decision.mode === "resume" && decision.url) {
+          saveFragment();
+          location.replace(decision.url);
+          return;
+        }
+        if (decision.mode === "consent") {
+          saveFragment();
+          location.replace("/r/" + token() + "/consent" + location.hash);
+          return;
+        }
+      }
+      initJoinStory();
+    }
+    if (curPage === "consent") {
+      markSuppressJoinResume();
+      const resumeBar = one("[data-resume-auth-bar]");
+      if (resumeBar) {
+        resumeBar.hidden = !Boolean(readActiveAuth() && frag.key);
+      }
+      syncConsent();
+    }
+    if (curPage === "return") {
       startAppStageMorph("return");
       handleReturn();
     }
@@ -552,13 +768,12 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.redirect_url) {
-        const nextUrl = isKakaoInApp()
-          ? data.redirect_url + (data.redirect_url.includes("?") ? "&" : "?") + "inapp=kakao"
-          : data.redirect_url;
-        location.assign(nextUrl);
+        clearSuppressJoinResume();
+        saveActiveAuth(data.redirect_url);
+        location.assign(data.redirect_url);
         return;
       }
-      clearSavedFragment();
+      clearActiveAuth();
       if (res.status === 429 && data.limit_url) {
         location.assign(data.limit_url);
         return;
@@ -572,7 +787,6 @@
       }
       if (errorBox) errorBox.hidden = false;
     } catch {
-      clearSavedFragment();
       if (errorText) errorText.textContent = "연결이 끊겼어요. 잠시 후 다시 시도해 주세요.";
       if (errorBox) errorBox.hidden = false;
     }
@@ -627,7 +841,6 @@
 
     const restoredHash = "#" + saved.key + (saved.peer ? "." + saved.peer : "");
     if (!partnerToken) {
-      clearSavedFragment();
       history.replaceState(null, "", location.pathname + restoredHash);
       showReturnError("인증 결과를 찾지 못했어요", "간편인증을 다시 진행해 주세요.", null);
       return;
@@ -652,7 +865,7 @@
         });
         if (res.ok) {
           pendingRetry = null;
-          clearSavedFragment();
+          clearActiveAuth();
           const out = await res.json();
           history.replaceState(null, "", location.pathname);
           if (out.to === "WAITING_FOR_PARTNER") {
@@ -667,20 +880,27 @@
         const { error } = await res.json().catch(() => ({}));
         if (error === "token_mismatch") {
           pendingRetry = null;
+          clearActiveAuth();
           clearSavedFragment();
           history.replaceState(null, "", location.pathname);
           if (loading) loading.hidden = true;
           if (mismatch) mismatch.hidden = false;
           return;
         }
-        if (error === "already_submitted" || error === "closed" || error === "expired") {
+        if (error === "expired") {
           pendingRetry = null;
+          clearActiveAuth();
           clearSavedFragment();
+          location.replace("/r/" + token());
+          return;
+        }
+        if (error === "already_submitted" || error === "closed") {
+          pendingRetry = null;
+          clearActiveAuth();
           location.replace("/r/" + token() + restoredHash);
           return;
         }
         if (res.status < 500) {
-          clearSavedFragment();
           history.replaceState(null, "", location.pathname + restoredHash);
           showReturnError(
             "결과를 반영하지 못했어요",
@@ -1407,12 +1627,8 @@
   function copyWithTextareaFallback(text) {
     const area = document.createElement("textarea");
     area.value = text;
+    area.className = "copy-scratch";
     area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "0";
-    area.style.left = "-9999px";
-    area.style.opacity = "0";
-    area.style.fontSize = "16px";
     document.body.appendChild(area);
     area.focus();
     area.select();
@@ -1740,6 +1956,8 @@
         cache: "no-store",
       });
       if (!res.ok) throw new Error(String(res.status));
+      clearActiveAuth();
+      clearSavedFragment();
       location.reload();
     } catch {
       button.disabled = false;
@@ -2198,6 +2416,17 @@
     if (target.dataset.kakaoPreset) selectKakaoPreset(target);
     else if (target.dataset.action === "create") create(target);
     else if (target.dataset.action === "toss-pay") requestTossPayment(target);
+    else if (target.dataset.action === "resume-auth") {
+      const resumeUrl = readActiveAuth();
+      if (resumeUrl) {
+        clearSuppressJoinResume();
+        saveFragment();
+        location.assign(resumeUrl);
+      } else {
+        const bar = one("[data-resume-auth-bar]");
+        if (bar) bar.hidden = true;
+      }
+    }
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "next-input-step") nextInputStep();
     else if (target.dataset.action === "prev-input-step") switchInputStep(1);
@@ -2259,7 +2488,6 @@
       if (netEl) {
         netEl.value = String(Math.max(0, fin) - Math.max(0, debt));
         updateWonPreview(netEl);
-        syncInputStep1Ready();
       }
       return;
     }
@@ -2465,7 +2693,15 @@
 
   window.addEventListener("pageshow", (event) => {
     if (webOnlyLocked || (isInAppWebView() && isWebOnlyPage())) {
-      closeInAppBrowser();
+      if (event.persisted) {
+        try {
+          if (sessionStorage.getItem(HANDOFF_DONE_KEY) === "1") {
+            closeInAppBrowser();
+          }
+        } catch {
+          // Restricted WebView mode.
+        }
+      }
       return;
     }
     if (event.persisted) location.reload();

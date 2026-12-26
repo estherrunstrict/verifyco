@@ -19,14 +19,6 @@
 </div>
 <div class="content flow-screen flow-center" data-approve-stage>
 {% if fact_only %}
-<div class="push-toast" role="status" aria-live="assertive" data-push-toast hidden>
-<img class="fp-emo fp-emo-md push-toast-icon" src="/static/icon-phone.png" alt="" width="30" height="30" data-push-toast-icon>
-<div class="push-toast-copy">
-<strong class="one-line" data-push-toast-title>1차 인증 요청이 도착했어요</strong>
-<span class="one-line" data-push-toast-sub>인증 앱 알림함을 열어 서명해 주세요</span>
-</div>
-<button type="button" class="push-toast-cta" data-action="open-auth-app" data-push-toast-cta>앱 열기 →</button>
-</div>
 <div class="orb-stage" data-orb-stage data-phase-tone="waiting">
 <div class="glass-orb-wrap" role="button" tabindex="0" aria-label="서명 상태 즉시 확인" data-approve-orb>
 <span class="glass-orb-ring" aria-hidden="true"></span>
@@ -41,7 +33,6 @@
 <span class="wave-bars" aria-hidden="true"><i></i><i></i><i></i></span>
 <span data-live-feed>1차 푸시 발송됨 · 앱 서명 대기 중</span>
 </div>
-<button type="button" class="push-app-btn" data-action="open-auth-app" data-open-app-btn hidden><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20" data-open-app-icon> <span data-open-app-label>카톡 열고 '카카오톡 지갑' 확인 →</span></button>
 <p class="push-quiet-tip" data-push-quiet-tip>배너가 안 뜨면 인증 앱 알림·채팅방을 열어 주세요</p>
 <div class="cycle-dots" aria-hidden="true" data-cycle-dots>
 <span class="cycle-dot is-on"></span>

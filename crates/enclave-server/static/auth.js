@@ -504,79 +504,7 @@
     }
   }
 
-  function showPushToastBanner(stepNum, isReminder) {
-    const toast = one("[data-push-toast]");
-    if (!toast) return;
-    const iconEl = one("[data-push-toast-icon]", toast);
-    const titleEl = one("[data-push-toast-title]", toast);
-    const subEl = one("[data-push-toast-sub]", toast);
-    const ctaEl = one("[data-push-toast-cta]", toast);
-
-    const method = readSelectedAuthMethod();
-    const inKakaoWebView = document.documentElement.dataset.inapp === "kakao";
-    const onMobile = isMobileTouchDevice();
-    const stepPrefix = stepNum === 3 ? "3차 주택 " : stepNum === 2 ? "2차 연말정산 " : "1차 ";
-    const appMeta =
-      method === "kakao"
-        ? {
-            icon: FLOW_ICONS.chat,
-            name: "카톡",
-            sub: inKakaoWebView
-              ? "카톡 내부에선 상단 알람이 생략돼요 · 아래 토스·PASS 변경 권장"
-              : "카톡 '카카오톡 지갑' 채팅방에서 서명해 주세요",
-            cta: "카톡 열기 →",
-            isKakao: true,
-          }
-        : method === "toss"
-          ? {
-              icon: FLOW_ICONS.card,
-              name: "토스",
-              sub: "토스 앱 알림함에서 서명해 주세요",
-              cta: "토스 열기 →",
-              isKakao: false,
-            }
-          : method === "naver"
-            ? {
-                icon: FLOW_ICONS.shield,
-                name: "네이버",
-                sub: "네이버 앱 알림·인증서에서 서명해 주세요",
-                cta: "네이버 열기 →",
-                isKakao: false,
-              }
-            : {
-                icon: FLOW_ICONS.phone,
-                name: "PASS",
-                sub: "통신사 PASS 앱을 열어 서명해 주세요",
-                cta: "PASS 열기 →",
-                isKakao: false,
-              };
-
-    if (iconEl) iconEl.setAttribute("src", appMeta.icon);
-    if (titleEl) {
-      titleEl.textContent = isReminder
-        ? stepPrefix + appMeta.name + " 서명 대기 중이에요"
-        : stepPrefix + appMeta.name + " 인증 요청이 도착했어요";
-    }
-    if (subEl) subEl.textContent = appMeta.sub;
-    if (ctaEl) {
-      const canLaunch = onMobile && !(method === "kakao" && inKakaoWebView);
-      ctaEl.hidden = !canLaunch;
-      ctaEl.textContent = appMeta.cta;
-      ctaEl.classList.toggle("is-alt", !appMeta.isKakao);
-    }
-
-    toast.hidden = false;
-    toast.classList.remove("is-ringing");
-    void toast.offsetWidth;
-    toast.classList.add("is-ringing");
-  }
-
-  function hidePushToastBanner() {
-    const toast = one("[data-push-toast]");
-    if (toast) toast.hidden = true;
-  }
-
-  function firePushArrivalSignal(stepNum, isReminder) {
+  function firePushArrivalSignal() {
     playPushChimeSound();
     try {
       if (typeof navigator.vibrate === "function") {
@@ -591,7 +519,6 @@
       void orbEl.offsetWidth;
       orbEl.classList.add("is-push-alert");
     }
-    showPushToastBanner(stepNum || 1, Boolean(isReminder));
   }
 
   function readSelectedAuthMethod() {
@@ -603,114 +530,33 @@
     }
   }
 
-  function readSelectedCarrier() {
-    if (activeAuthCarrier) return activeAuthCarrier;
-    try {
-      return sessionStorage.getItem("verify:auth_carrier") || "kt";
-    } catch {
-      return "kt";
-    }
-  }
-
-  function isMobileTouchDevice() {
-    const ua = navigator.userAgent || "";
-    return /Android|iPhone|iPad|iPod/i.test(ua);
-  }
-
   function syncPushChannelGuide(checking, finalizing) {
-    const btn = one("[data-open-app-btn]");
-    const btnIcon = one("[data-open-app-icon]");
-    const btnLabel = one("[data-open-app-label]");
     const tip = one("[data-push-quiet-tip]");
-    if (checking || finalizing) {
-      hidePushToastBanner();
-    }
-    if (!btn && !tip) return;
+    if (!tip) return;
 
     if (checking || finalizing) {
-      if (btn) btn.hidden = true;
-      if (tip) tip.textContent = "서명 응답을 확인하고 다음 단계를 준비해요";
+      tip.textContent = "서명 응답을 확인하고 다음 단계를 준비해요";
       return;
     }
 
     const method = readSelectedAuthMethod();
     const inKakaoWebView = document.documentElement.dataset.inapp === "kakao";
-    const onMobile = isMobileTouchDevice();
 
     if (method === "kakao") {
-      if (btn) {
-        if (onMobile && !inKakaoWebView) {
-          btn.hidden = false;
-          btn.classList.remove("is-dark-app");
-          if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.chat);
-          if (btnLabel) btnLabel.textContent = "카톡 열고 '카카오톡 지갑' 확인 →";
-        } else {
-          btn.hidden = true;
-        }
-      }
-      if (tip) {
-        tip.textContent = inKakaoWebView
-          ? "카톡 내부에선 배너가 안 떠요 · 아래 [인증 앱 변경] → 토스·PASS 권장"
-          : "PC카톡 활성 시 폰 배너가 생략돼요 · 카톡 지갑 확인";
-      }
+      tip.textContent = inKakaoWebView
+        ? "카톡 내부에선 배너가 안 떠요 · 아래 [인증 앱 변경] → 토스·PASS 권장"
+        : "배너가 안 뜨면 카톡 '카카오톡 지갑' 채팅방에서 서명해 주세요";
       return;
     }
-
     if (method === "toss") {
-      if (btn) {
-        btn.hidden = !onMobile;
-        btn.classList.add("is-dark-app");
-        if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.card);
-        if (btnLabel) btnLabel.textContent = "토스 앱 바로 열기 →";
-      }
-      if (tip) tip.textContent = "배너가 안 뜨면 토스 앱 알림함을 직접 열어 주세요";
+      tip.textContent = "배너가 안 뜨면 토스 앱 알림함에서 서명해 주세요";
       return;
     }
-
     if (method === "naver") {
-      if (btn) {
-        btn.hidden = !onMobile;
-        btn.classList.add("is-dark-app");
-        if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.shield);
-        if (btnLabel) btnLabel.textContent = "네이버 앱 바로 열기 →";
-      }
-      if (tip) tip.textContent = "배너가 안 뜨면 네이버 앱 알림·인증서를 열어 주세요";
+      tip.textContent = "배너가 안 뜨면 네이버 앱 알림·인증서에서 서명해 주세요";
       return;
     }
-
-    if (btn) {
-      btn.hidden = !onMobile;
-      btn.classList.add("is-dark-app");
-      if (btnIcon) btnIcon.setAttribute("src", FLOW_ICONS.phone);
-      if (btnLabel) btnLabel.textContent = "통신사 PASS 앱 바로 열기 →";
-    }
-    if (tip) tip.textContent = "배너가 안 뜨면 통신사 PASS 앱을 직접 열어 주세요";
-  }
-
-  function launchSelectedAuthApp() {
-    if (!isMobileTouchDevice()) return;
-    const method = readSelectedAuthMethod();
-    const carrier = readSelectedCarrier();
-    let scheme = null;
-    if (method === "kakao") {
-      if (document.documentElement.dataset.inapp === "kakao") return;
-      scheme = ["kakaotalk", ""].join("://");
-    } else if (method === "toss") {
-      scheme = ["supertoss", ""].join("://");
-    } else if (method === "naver") {
-      scheme = ["naversearchapp", "default?version=1"].join("://");
-    } else if (method === "pass") {
-      const passHost =
-        carrier === "skt"
-          ? "tauthlink"
-          : carrier === "lg_uplus"
-            ? "upluscorporation"
-            : "ktauthexternalcall";
-      scheme = [passHost, ""].join("://");
-    }
-    if (scheme) {
-      window.location.href = scheme;
-    }
+    tip.textContent = "배너가 안 뜨면 통신사 PASS 앱에서 서명해 주세요";
   }
 
   function preloadApproveIcons() {
@@ -2937,11 +2783,6 @@
 
   document.addEventListener("click", (event) => {
     primePushAlarmFromGesture();
-    const toast = event.target.closest("[data-push-toast]");
-    if (toast && !event.target.closest("[data-action]")) {
-      launchSelectedAuthApp();
-      return;
-    }
     const orb = event.target.closest("[data-approve-orb]");
     if (orb) {
       if (typeof triggerInteractivePing === "function") triggerInteractivePing();
@@ -3039,8 +2880,6 @@
         }
       }
       return;
-    } else if (target.dataset.action === "open-auth-app") {
-      launchSelectedAuthApp();
     } else if (target.dataset.action === "mint-token") {
       mintToken(target, null);
     } else if (target.dataset.action === "choose-disclosure") {

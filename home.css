@@ -1,7 +1,7 @@
 /* FairProve Home — Apple Minimal Crystal-Clear Liquid Glass Design System */
 @font-face {
   font-family: "Pretendard";
-  src: url("/static/PretendardVariable.woff2") format("woff2");
+  src: url("./PretendardVariable.woff2") format("woff2");
   font-weight: 45 920;
   font-display: swap;
 }
@@ -164,7 +164,7 @@ button { font: inherit; }
   height: 26px;
   border-radius: 8px;
   flex: none;
-  background: #ffffff url("/static/fairprove-logo.jpg?v=2") center / 22px 22px no-repeat;
+  background: #ffffff url("./fairprove-logo.jpg?v=2") center / 22px 22px no-repeat;
   box-shadow: 0 2px 6px rgba(0, 113, 227, 0.14), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 .wp-nav-right {

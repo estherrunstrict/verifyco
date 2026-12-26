@@ -8,6 +8,109 @@
   let approveAutoTimer = null;
   let joinStoryTimer = null;
   let joinStoryBound = false;
+  let staticWebOnlyLocked = false;
+  let staticHandoffUrl = null;
+  let staticCloseTimer = null;
+  let staticVisBound = false;
+
+  function isStaticInAppWebView() {
+    const ua = navigator.userAgent || "";
+    return /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps/i.test(ua);
+  }
+
+  function closeStaticInAppBrowser() {
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) {
+      if (/iPad|iPhone|iPod/i.test(ua)) {
+        window.location.href = ["kakaoweb", "closeBrowser"].join("://");
+      } else {
+        window.location.href = ["kakaotalk", "inappbrowser/close"].join("://");
+      }
+      window.setTimeout(() => {
+        try { window.close(); } catch {}
+      }, 150);
+      return;
+    }
+    if (/NAVER\(inapp/i.test(ua)) {
+      window.location.href = "naversearchapp://inappbrowser?action=close";
+      return;
+    }
+    try { window.close(); } catch {}
+  }
+
+  function scheduleStaticInAppClose() {
+    if (staticCloseTimer !== null) clearTimeout(staticCloseTimer);
+    staticCloseTimer = window.setTimeout(() => {
+      staticCloseTimer = null;
+      closeStaticInAppBrowser();
+    }, 750);
+    if (!staticVisBound) {
+      staticVisBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          if (staticCloseTimer !== null) {
+            clearTimeout(staticCloseTimer);
+            staticCloseTimer = null;
+          }
+          window.setTimeout(closeStaticInAppBrowser, 160);
+        }
+      });
+    }
+  }
+
+  function openStaticExternalBrowser(manualTap) {
+    const extUrl = staticHandoffUrl || window.location.href;
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) {
+      window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
+      scheduleStaticInAppClose();
+      return true;
+    }
+    if (/Android/i.test(ua)) {
+      const stripped = extUrl.replace(/^https?:\/\//i, "");
+      const scheme = /^https:/i.test(extUrl) ? "https" : "http";
+      window.location.href =
+        "intent://" +
+        stripped +
+        "#Intent;scheme=" +
+        scheme +
+        ";S.browser_fallback_url=" +
+        encodeURIComponent(extUrl) +
+        ";end";
+      scheduleStaticInAppClose();
+      return true;
+    }
+    if (manualTap && /iPhone|iPad|iPod/i.test(ua) && /^https:\/\//i.test(extUrl)) {
+      window.location.href = extUrl.replace(/^https:\/\//i, "x-safari-https://");
+      window.setTimeout(async () => {
+        const ok = await writeClipboard(extUrl);
+        const note = one("[data-webonly-copied]");
+        if (note && ok) note.hidden = false;
+      }, 450);
+      return true;
+    }
+    return false;
+  }
+
+  function enforceStaticWebOnlyGate() {
+    if (!isStaticInAppWebView()) return false;
+    if (!staticHandoffUrl) staticHandoffUrl = window.location.href;
+    staticWebOnlyLocked = true;
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch {}
+    const mainEl = one("#fp-app");
+    if (mainEl) {
+      mainEl.replaceChildren();
+      mainEl.hidden = true;
+    }
+    const gate = one("[data-webonly-gate]");
+    if (gate) gate.hidden = false;
+    window.setTimeout(() => {
+      openStaticExternalBrowser(false);
+    }, 60);
+    return true;
+  }
   let liveApiOrigin = null;
   let liveBackendPromise = null;
   let state = {
@@ -1049,6 +1152,9 @@
   }
 
   function init() {
+    if (enforceStaticWebOnlyGate()) {
+      return;
+    }
     detectLiveBackend();
     const m = /^#fp=([A-Za-z0-9_-]+)$/.exec(location.hash || "");
     if (m) {
@@ -1075,6 +1181,16 @@
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
+
+    if (t.hasAttribute("data-webonly-open")) {
+      openStaticExternalBrowser(true);
+      return;
+    }
+    if (t.hasAttribute("data-webonly-close")) {
+      closeStaticInAppBrowser();
+      return;
+    }
+    if (staticWebOnlyLocked) return;
 
     if (t.hasAttribute("data-start-kakao")) {
       if (!liveApiOrigin && liveBackendPromise) await liveBackendPromise;
@@ -1280,7 +1396,15 @@
     openPersonalPreview();
   });
 
-  window.addEventListener("hashchange", init);
+  window.addEventListener("pageshow", () => {
+    if (staticWebOnlyLocked || isStaticInAppWebView()) {
+      closeStaticInAppBrowser();
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    if (staticWebOnlyLocked) return;
+    init();
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

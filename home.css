@@ -552,6 +552,15 @@ button { font: inherit; }
   font-weight: 550;
   color: var(--ap-muted);
 }
+.fp-sim-calc {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ap-blue-soft);
+  color: var(--ap-blue);
+  font-size: 13px;
+  font-weight: 750;
+  text-align: center;
+}
 
 /* Luminous Crystal Prism Stage (Replaces old dark brown gradient stage) */
 .fp-preview-stage {

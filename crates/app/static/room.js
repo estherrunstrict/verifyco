@@ -208,14 +208,7 @@
 
   function initCookieNotice() {
     const notice = one("[data-cookie-notice]");
-    if (!notice) return;
-    let acked = false;
-    try {
-      acked = localStorage.getItem(COOKIE_ACK_KEY) === "1";
-    } catch {
-      acked = false;
-    }
-    notice.hidden = acked;
+    if (notice) notice.hidden = true;
   }
 
   function ackCookieNotice() {
@@ -2193,18 +2186,21 @@
 
   function savingBandLabel(monthlyMan) {
     if (monthlyMan < 100) return "월 100만 원 미만";
-    if (monthlyMan < 180) return "월 100만~180만 원";
-    if (monthlyMan < 260) return "월 180만~260만 원";
-    if (monthlyMan < 400) return "월 250만~400만 원";
-    if (monthlyMan < 600) return "월 400만~600만 원";
-    if (monthlyMan < 850) return "월 600만~850만 원";
-    return "월 850만 원 이상";
+    if (monthlyMan < 200) return "월 100만~200만 원";
+    if (monthlyMan < 300) return "월 200만~300만 원";
+    if (monthlyMan < 500) return "월 300만~500만 원";
+    if (monthlyMan < 700) return "월 500만~700만 원";
+    if (monthlyMan < 1000) return "월 700만~1,000만 원";
+    return "월 1,000만 원 이상";
   }
 
   function rateBandLabel(rate) {
-    const lo = Math.max(5, Math.floor((rate - 5) / 5) * 5);
-    const hi = Math.min(80, lo + 10);
-    return "저축률 " + lo + "~" + hi + "% 구간";
+    if (rate < 10) return "저축률 10% 미만";
+    if (rate < 20) return "저축률 10~20% 구간";
+    if (rate < 30) return "저축률 20~30% 구간";
+    if (rate < 40) return "저축률 30~40% 구간";
+    if (rate < 50) return "저축률 40~50% 구간";
+    return "저축률 50% 이상";
   }
 
   function initHome() {
@@ -2214,6 +2210,7 @@
     const meOut = one('[data-sim-out="me"]');
     const partnerOut = one('[data-sim-out="partner"]');
     const rateOut = one('[data-sim-out="rate"]');
+    const sumOut = one("[data-sim-sum]");
     const bandOut = one("[data-sim-band]");
     const metaOut = one("[data-sim-meta]");
     const mineVal = one("[data-sim-mine-val]");
@@ -2229,11 +2226,20 @@
       const me = Number(meInput.value) || 420;
       const partner = Number(partnerInput.value) || 380;
       const rate = Number(rateInput.value) || 40;
-      const combinedSaving = Math.round(((me + partner) * rate) / 100);
+      const combinedIncome = me + partner;
+      const combinedSaving = Math.round((combinedIncome * rate) / 100);
 
       if (meOut) meOut.textContent = me.toLocaleString("ko-KR") + "만 원";
       if (partnerOut) partnerOut.textContent = partner.toLocaleString("ko-KR") + "만 원";
       if (rateOut) rateOut.textContent = rate + "%";
+      if (sumOut) {
+        sumOut.textContent =
+          "합산 월 실수령 " +
+          combinedIncome.toLocaleString("ko-KR") +
+          "만 원 · 예상 월 저축 " +
+          combinedSaving.toLocaleString("ko-KR") +
+          "만 원";
+      }
       if (mineVal) mineVal.textContent = me.toLocaleString("ko-KR") + "만 원";
       if (bandOut) bandOut.textContent = savingBandLabel(combinedSaving);
       if (metaOut) {

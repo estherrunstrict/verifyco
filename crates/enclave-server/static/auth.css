@@ -946,6 +946,45 @@ a.btn-secondary:hover { color: var(--ink); }
 
 html[data-inapp="kakao"] body { padding: 0; background: var(--bg); }
 html[data-inapp="kakao"] .app { border-radius: 0; min-height: 100vh; min-height: 100dvh; }
+.enclave-webonly-screen {
+  flex: 1;
+  justify-content: space-between;
+}
+.enclave-webonly-card {
+  margin: auto 0;
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.glass-chip.enclave-webonly-chip {
+  align-self: center;
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+.enclave-webonly-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 850;
+  line-height: 1.32;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.enclave-webonly-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.56;
+  color: var(--ink-2);
+  word-break: keep-all;
+  max-width: 320px;
+}
+.enclave-webonly-actions {
+  gap: 8px;
+}
+
 .kakao-inapp-strip {
   display: flex;
   flex-direction: column;

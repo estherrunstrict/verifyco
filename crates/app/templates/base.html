@@ -24,6 +24,22 @@
 <body {% block body %}{% endblock %}>
 {% block shell %}
 <div class="app">
+<section class="webonly-shell" aria-label="웹 브라우저 전용 안내" data-webonly-gate hidden>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 웹 브라우저 전용</span></header>
+<div class="content flow-screen webonly-screen">
+<div class="card glass-card webonly-card">
+<div class="webonly-art-wrap"><img class="webonly-art" src="/static/icon-spark.png" alt="" width="72" height="72"></div>
+<span class="glass-chip webonly-chip">인앱 중복 실행 방지</span>
+<h1 class="webonly-title">웹 브라우저로 이동했어요</h1>
+<p class="webonly-desc">앱 내부 화면이 남아 생기는 오류를 막기 위해 Safari · Chrome · 삼성 인터넷 등 기본 웹 브라우저에서만 동작해요.</p>
+</div>
+<div class="flow-dock webonly-actions">
+<button type="button" class="btn" data-action="webonly-open"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> <span>웹 브라우저에서 열기</span></button>
+<button type="button" class="btn btn-secondary btn-compact" data-action="webonly-close">이 인앱 화면 닫기</button>
+<p class="invite-safe-foot" data-webonly-copied hidden>링크를 복사했어요. 기본 웹 브라우저 주소창에 붙여 넣어 주세요.</p>
+</div>
+</div>
+</section>
 <main>
 {% block main %}{% endblock %}
 </main>

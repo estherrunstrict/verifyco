@@ -2972,31 +2972,167 @@
     }
   }
 
-  function syncKakaoInAppSheet() {
+  let enclaveWebOnlyLocked = false;
+  let enclaveHandoffUrl = null;
+  let enclaveCloseTimer = null;
+  let enclaveVisBound = false;
+
+  function isEnclaveInAppWebView() {
     const ua = navigator.userAgent || "";
-    const active = /KAKAOTALK/i.test(ua);
-    if (!active) {
-      delete document.documentElement.dataset.inapp;
-      try {
-        sessionStorage.removeItem("verify:inapp");
-      } catch {
-        // Restricted WebView storage.
+    return /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps/i.test(ua);
+  }
+
+  function closeEnclaveInAppBrowser() {
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) {
+      if (/iPad|iPhone|iPod/i.test(ua)) {
+        window.location.href = ["kakaoweb", "closeBrowser"].join("://");
+      } else {
+        window.location.href = ["kakaotalk", "inappbrowser/close"].join("://");
       }
+      window.setTimeout(() => {
+        try {
+          window.close();
+        } catch {
+          // Restricted WebView policy.
+        }
+      }, 150);
       return;
     }
-    document.documentElement.dataset.inapp = "kakao";
+    if (/NAVER\(inapp/i.test(ua)) {
+      window.location.href = "naversearchapp://inappbrowser?action=close";
+      return;
+    }
     try {
-      sessionStorage.setItem("verify:inapp", "kakao");
+      window.close();
+    } catch {
+      // Restricted WebView policy.
+    }
+  }
+
+  function scheduleEnclaveInAppClose() {
+    if (enclaveCloseTimer !== null) clearTimeout(enclaveCloseTimer);
+    enclaveCloseTimer = window.setTimeout(() => {
+      enclaveCloseTimer = null;
+      closeEnclaveInAppBrowser();
+    }, 750);
+    if (!enclaveVisBound) {
+      enclaveVisBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          if (enclaveCloseTimer !== null) {
+            clearTimeout(enclaveCloseTimer);
+            enclaveCloseTimer = null;
+          }
+          window.setTimeout(closeEnclaveInAppBrowser, 160);
+        }
+      });
+    }
+  }
+
+  function openEnclaveInExternalBrowser() {
+    const extUrl = enclaveHandoffUrl || window.location.href;
+    const ua = navigator.userAgent || "";
+    const isTls = window.location.protocol === "https:";
+    const hostAndRest = extUrl.replace(/^[a-z]+:\/\//i, "");
+    if (/KAKAOTALK/i.test(ua)) {
+      window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
+      scheduleEnclaveInAppClose();
+      return true;
+    }
+    if (/Android/i.test(ua)) {
+      const scheme = isTls ? "https" : "http";
+      window.location.href =
+        ["intent", hostAndRest].join("://") +
+        "#Intent;scheme=" +
+        scheme +
+        ";S.browser_fallback_url=" +
+        encodeURIComponent(extUrl) +
+        ";end";
+      scheduleEnclaveInAppClose();
+      return true;
+    }
+    if (/iPhone|iPad|iPod/i.test(ua) && isTls) {
+      window.location.href = ["x-safari-https", hostAndRest].join("://");
+      return true;
+    }
+    return false;
+  }
+
+  function enforceEnclaveWebOnlyGate() {
+    if (!isEnclaveInAppWebView()) return false;
+    try {
+      const parsed = new URL(window.location.href);
+      parsed.searchParams.delete("inapp");
+      enclaveHandoffUrl = parsed.toString();
+    } catch {
+      enclaveHandoffUrl = window.location.href;
+    }
+    enclaveWebOnlyLocked = true;
+    delete document.documentElement.dataset.inapp;
+    try {
+      sessionStorage.removeItem("verify:inapp");
     } catch {
       // Restricted WebView storage.
     }
-    const banner = one("[data-kakao-inapp-banner]");
-    if (banner) banner.hidden = false;
-    // Inside KakaoTalk's foreground WebView, Android/iOS suppresses KakaoTalk's own OS push banner
-    // and closing the WebView to open '카카오톡 지갑' drops the active tab. Pre-select Toss (a
-    // separate app whose OS push banner rings on top of KakaoTalk WebView) as default.
-    const tossRadio = one('input[name="method"][value="toss"]');
-    if (tossRadio) tossRadio.checked = true;
+    const mainEl = one("main");
+    if (mainEl) {
+      mainEl.replaceChildren();
+      const header = document.createElement("header");
+      header.className = "top";
+      const brand = document.createElement("span");
+      brand.className = "brand";
+      brand.textContent = "fairprove";
+      const pill = document.createElement("span");
+      pill.className = "top-pill";
+      pill.textContent = "웹 브라우저 전용";
+      header.append(brand, pill);
+
+      const wrap = document.createElement("div");
+      wrap.className = "content flow-screen enclave-webonly-screen";
+      const card = document.createElement("div");
+      card.className = "card glass-card enclave-webonly-card";
+      const chip = document.createElement("span");
+      chip.className = "glass-chip enclave-webonly-chip";
+      chip.textContent = "인앱 중복 실행 방지";
+      const h1 = document.createElement("h1");
+      h1.className = "enclave-webonly-title";
+      h1.textContent = "웹 브라우저로 이동했어요";
+      const desc = document.createElement("p");
+      desc.className = "enclave-webonly-desc";
+      desc.textContent = "앱 내부 화면이 남아 생기는 오류를 막기 위해 Safari · Chrome · 삼성 인터넷 등 기본 웹 브라우저에서만 동작해요.";
+      card.append(chip, h1, desc);
+
+      const dock = document.createElement("div");
+      dock.className = "flow-dock enclave-webonly-actions";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn";
+      openBtn.textContent = "웹 브라우저에서 열기";
+      openBtn.addEventListener("click", () => openEnclaveInExternalBrowser());
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "btn btn-secondary";
+      closeBtn.textContent = "이 인앱 화면 닫기";
+      closeBtn.addEventListener("click", () => closeEnclaveInAppBrowser());
+      dock.append(openBtn, closeBtn);
+
+      wrap.append(card, dock);
+      mainEl.append(header, wrap);
+    }
+    window.setTimeout(() => {
+      openEnclaveInExternalBrowser();
+    }, 60);
+    return true;
+  }
+
+  function syncKakaoInAppSheet() {
+    delete document.documentElement.dataset.inapp;
+    try {
+      sessionStorage.removeItem("verify:inapp");
+    } catch {
+      // Restricted WebView storage.
+    }
   }
 
   // ---- TASIS Wage Percentile & Zero-Storage Statement / Prefill Helpers ----
@@ -3327,6 +3463,9 @@
   }
 
   function init() {
+    if (enforceEnclaveWebOnlyGate()) {
+      return;
+    }
     syncKakaoInAppSheet();
     if (page() === "identity") {
       ensureBellAudio();
@@ -3345,6 +3484,10 @@
   }
 
   window.addEventListener("pageshow", (event) => {
+    if (enclaveWebOnlyLocked || isEnclaveInAppWebView()) {
+      closeEnclaveInAppBrowser();
+      return;
+    }
     if (event.persisted) window.location.reload();
   });
 

@@ -133,9 +133,23 @@
   const one = (sel, root = document) => root.querySelector(sel);
 
   const INAPP_KEY = "verify:inapp";
+  let webOnlyLocked = false;
+  let handoffTargetUrl = null;
+  let handoffCloseTimer = null;
+  let handoffVisBound = false;
 
   function isActualKakaoWebView() {
     return /KAKAOTALK/i.test(navigator.userAgent || "");
+  }
+
+  function isInAppWebView() {
+    const ua = navigator.userAgent || "";
+    return /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps/i.test(ua);
+  }
+
+  function isWebOnlyPage() {
+    const cur = page();
+    return Boolean(cur && cur !== "home" && cur !== "legal");
   }
 
   function buildCleanExternalUrl() {
@@ -148,11 +162,63 @@
     }
   }
 
-  function openInExternalBrowser() {
-    const extUrl = buildCleanExternalUrl();
+  function closeInAppBrowser() {
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) {
+      if (/iPad|iPhone|iPod/i.test(ua)) {
+        window.location.href = ["kakaoweb", "closeBrowser"].join("://");
+      } else {
+        window.location.href = ["kakaotalk", "inappbrowser/close"].join("://");
+      }
+      window.setTimeout(() => {
+        try {
+          window.close();
+        } catch {
+          // Ignore if blocked by WebView policy.
+        }
+      }, 150);
+      return;
+    }
+    if (/NAVER\(inapp/i.test(ua)) {
+      window.location.href = "naversearchapp://inappbrowser?action=close";
+      return;
+    }
+    try {
+      window.close();
+    } catch {
+      // Ignore if blocked by WebView policy.
+    }
+  }
+
+  function scheduleInAppAutoClose() {
+    if (handoffCloseTimer !== null) {
+      clearTimeout(handoffCloseTimer);
+    }
+    handoffCloseTimer = window.setTimeout(() => {
+      handoffCloseTimer = null;
+      closeInAppBrowser();
+    }, 750);
+
+    if (!handoffVisBound) {
+      handoffVisBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          if (handoffCloseTimer !== null) {
+            clearTimeout(handoffCloseTimer);
+            handoffCloseTimer = null;
+          }
+          window.setTimeout(closeInAppBrowser, 160);
+        }
+      });
+    }
+  }
+
+  function openInExternalBrowser(manualTap) {
+    const extUrl = handoffTargetUrl || buildCleanExternalUrl();
     const ua = navigator.userAgent || "";
     if (/KAKAOTALK/i.test(ua)) {
       window.location.href = ["kakaotalk", "web/openExternal?url=" + encodeURIComponent(extUrl)].join("://");
+      scheduleInAppAutoClose();
       return true;
     }
     if (/Android/i.test(ua)) {
@@ -166,23 +232,63 @@
         ";S.browser_fallback_url=" +
         encodeURIComponent(extUrl) +
         ";end";
+      scheduleInAppAutoClose();
+      return true;
+    }
+    if (manualTap && /iPhone|iPad|iPod/i.test(ua) && /^https:\/\//i.test(extUrl)) {
+      window.location.href = extUrl.replace(/^https:\/\//i, "x-safari-https://");
+      window.setTimeout(async () => {
+        let copied = false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          try {
+            await navigator.clipboard.writeText(extUrl);
+            copied = true;
+          } catch {
+            copied = false;
+          }
+        }
+        if (!copied) copied = copyWithTextareaFallback(extUrl);
+        const note = one("[data-webonly-copied]");
+        if (note && copied) note.hidden = false;
+      }, 450);
       return true;
     }
     return false;
   }
 
-  function detectKakaoInApp() {
-    const realWebView = isActualKakaoWebView();
-    const entryPage = document.body.dataset.inappEntry === "kakao";
-    if (realWebView || entryPage) {
-      document.documentElement.dataset.inapp = "kakao";
-      try {
-        sessionStorage.setItem(INAPP_KEY, "kakao");
-      } catch {
-        // Storage unavailable in restricted browser mode.
-      }
-      return true;
+  function enforceWebOnlyGate() {
+    if (!isInAppWebView() || !isWebOnlyPage()) return false;
+    restoreFragment();
+    if (!handoffTargetUrl) {
+      handoffTargetUrl = buildCleanExternalUrl();
     }
+    webOnlyLocked = true;
+    clearSavedFragment();
+    try {
+      sessionStorage.removeItem(INAPP_KEY);
+      const scrubbed = new URL(window.location.href);
+      scrubbed.searchParams.delete("inapp");
+      history.replaceState(null, "", scrubbed.pathname + scrubbed.search);
+    } catch {
+      // Restricted WebView mode.
+    }
+    const mainEl = one("main");
+    if (mainEl) {
+      mainEl.replaceChildren();
+      mainEl.hidden = true;
+    }
+    const gate = one("[data-webonly-gate]");
+    if (gate) {
+      gate.hidden = false;
+    }
+    document.body.dataset.webonlyLocked = "true";
+    window.setTimeout(() => {
+      openInExternalBrowser(false);
+    }, 60);
+    return true;
+  }
+
+  function detectKakaoInApp() {
     delete document.documentElement.dataset.inapp;
     try {
       sessionStorage.removeItem(INAPP_KEY);
@@ -193,7 +299,7 @@
   }
 
   function isKakaoInApp() {
-    return isActualKakaoWebView();
+    return false;
   }
 
   function inviteLink(frag) {
@@ -227,6 +333,9 @@
     detectKakaoInApp();
     sweepExpiredFallbackFragments();
     initCookieNotice();
+    if (enforceWebOnlyGate()) {
+      return;
+    }
     restoreFragment();
     if (page() === "checkout") {
       saveFragment();
@@ -239,35 +348,6 @@
     }
     const missing = one("[data-missing-key]");
     if (missing) missing.hidden = Boolean(frag.key);
-
-    // When opened inside KakaoTalk's embedded WebView on Android (Galaxy) or iOS for a VERIFIED
-    // Simple-Auth room, KakaoTalk suppresses its own foreground OS push notification banner and
-    // closing the WebView to open '카카오톡 지갑' kills the session. Auto-pop out to the phone's
-    // external browser (Samsung Internet / Chrome / Safari) with `#key` preserved.
-    const needsExternalForPush =
-      isActualKakaoWebView() &&
-      ((page() === "join" && document.body.dataset.verifiedRoom === "true") ||
-        page() === "consent" ||
-        page() === "notice");
-    const escapeBanner = one("[data-kakao-escape-banner]");
-    if (escapeBanner) {
-      escapeBanner.hidden = !needsExternalForPush;
-    }
-    if (needsExternalForPush && frag.key) {
-      const guardKey = "verify:auto_ext:" + (token() || "") + ":" + page();
-      let alreadyTried = false;
-      try {
-        alreadyTried = sessionStorage.getItem(guardKey) === "1";
-        sessionStorage.setItem(guardKey, "1");
-      } catch {
-        alreadyTried = false;
-      }
-      if (!alreadyTried) {
-        window.setTimeout(() => {
-          openInExternalBrowser();
-        }, 120);
-      }
-    }
 
     const link = inviteLink(frag);
     for (const el of all("[data-show-with-key]")) el.hidden = !frag.key;
@@ -1413,7 +1493,7 @@
           },
           buttons: [
             {
-              title: "카톡 안에서 바로 참여하기",
+              title: "웹에서 초대장 열기",
               link: {
                 mobileWebUrl: link,
                 webUrl: link,
@@ -2106,9 +2186,17 @@
     }
     const target = event.target.closest("[data-action], [data-go], [data-copy], [data-keep-hash], [data-kakao-preset]");
     if (!target || target.disabled) return;
+    if (target.dataset.action === "webonly-open" || target.dataset.action === "open-external-browser") {
+      openInExternalBrowser(true);
+      return;
+    }
+    if (target.dataset.action === "webonly-close") {
+      closeInAppBrowser();
+      return;
+    }
+    if (webOnlyLocked) return;
     if (target.dataset.kakaoPreset) selectKakaoPreset(target);
     else if (target.dataset.action === "create") create(target);
-    else if (target.dataset.action === "open-external-browser") openInExternalBrowser();
     else if (target.dataset.action === "toss-pay") requestTossPayment(target);
     else if (target.dataset.action === "start-auth") startAuth(target);
     else if (target.dataset.action === "next-input-step") nextInputStep();
@@ -2376,6 +2464,10 @@
   }
 
   window.addEventListener("pageshow", (event) => {
+    if (webOnlyLocked || (isInAppWebView() && isWebOnlyPage())) {
+      closeInAppBrowser();
+      return;
+    }
     if (event.persisted) location.reload();
   });
 

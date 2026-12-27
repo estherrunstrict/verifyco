@@ -65,11 +65,7 @@
       <div class="fp-sim-head">
         <div>
           <p class="wp-eyebrow">INTERACTIVE PREVIEW</p>
-          <h2 class="fp-section-title">움직여 보세요.<br>이렇게 가려져요.</h2>
-        </div>
-        <div class="fp-seg" role="tablist" aria-label="리포트 시점 선택">
-          <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-home-view="couple">둘이 보는 화면</button>
-          <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-home-view="mine">나만 보는 화면</button>
+          <h2 class="fp-section-title">실제 결과 리포트를<br>미리 움직여 보세요.</h2>
         </div>
       </div>
 
@@ -82,20 +78,40 @@
           <p class="fp-sim-note" data-sim-note>2인 방 1회 결제 · 7일 미완료 100% 자동 환불</p>
 
           <div class="fp-sliders">
-            <div class="fp-control-group">
-              <div class="fp-control-top">
-                <label for="sim-me">내 월 실수령</label>
-                <strong class="tnum" data-sim-out="me">420만 원</strong>
+            <div class="fp-sliders-pair">
+              <div class="fp-control-group">
+                <div class="fp-control-top">
+                  <label for="sim-me-net">내 순자산</label>
+                  <strong class="tnum" data-sim-out="me_net">1억 6,000만 원</strong>
+                </div>
+                <input id="sim-me-net" class="fp-range" type="range" min="0" max="60000" step="1000" value="16000" data-sim-input="me_net">
               </div>
-              <input id="sim-me" class="fp-range" type="range" min="200" max="1000" step="20" value="420" data-sim-input="me">
+
+              <div class="fp-control-group" data-partner-control>
+                <div class="fp-control-top">
+                  <label for="sim-partner-net">상대 순자산</label>
+                  <strong class="tnum" data-sim-out="partner_net">1억 6,000만 원</strong>
+                </div>
+                <input id="sim-partner-net" class="fp-range" type="range" min="0" max="60000" step="1000" value="16000" data-sim-input="partner_net">
+              </div>
             </div>
 
-            <div class="fp-control-group">
-              <div class="fp-control-top">
-                <label for="sim-partner">상대 월 실수령</label>
-                <strong class="tnum" data-sim-out="partner">380만 원</strong>
+            <div class="fp-sliders-pair">
+              <div class="fp-control-group">
+                <div class="fp-control-top">
+                  <label for="sim-me">내 월 실수령</label>
+                  <strong class="tnum" data-sim-out="me">420만 원</strong>
+                </div>
+                <input id="sim-me" class="fp-range" type="range" min="200" max="1000" step="20" value="420" data-sim-input="me">
               </div>
-              <input id="sim-partner" class="fp-range" type="range" min="200" max="1000" step="20" value="380" data-sim-input="partner">
+
+              <div class="fp-control-group" data-partner-control>
+                <div class="fp-control-top">
+                  <label for="sim-partner">상대 월 실수령</label>
+                  <strong class="tnum" data-sim-out="partner">380만 원</strong>
+                </div>
+                <input id="sim-partner" class="fp-range" type="range" min="200" max="1000" step="20" value="380" data-sim-input="partner">
+              </div>
             </div>
 
             <div class="fp-control-group">
@@ -107,54 +123,575 @@
             </div>
           </div>
 
-          <div class="fp-sim-calc tnum" data-sim-sum>합산 월 실수령 800만 원 · 예상 월 저축 320만 원</div>
+          <div class="fp-sim-calc tnum" data-sim-sum>합산 순자산 3.2억 · 월 실수령 800만 · 월 저축 320만</div>
+          <p class="fp-sim-privacy-tip" data-sim-privacy-tip>내·상대 개별 숫자는 비공개로 가려지고, 실제 리포트에는 넓은 합산 구간만 열려요.</p>
 
           <a class="wp-btn wp-btn-orange wp-btn-full" href="./start.html?mode=verified" data-sim-cta>간편인증 시작 · 9,900원</a>
         </div>
 
         <div class="fp-preview-stage">
-          <div class="fp-preview-card" data-view-panel="couple">
-            <div class="fp-preview-top">
-              <span class="fp-badge-soft" data-sim-badge>3개년 실측 예시</span>
-              <span class="fp-badge-green">동시 공개</span>
+          <div class="fp-seg fp-seg-stage" role="tablist" aria-label="리포트 시점 선택">
+            <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-home-view="couple"><span>둘이 보는 화면</span><em class="fp-seg-tag">2인</em></button>
+            <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-home-view="mine"><span>나만 보는 화면</span><em class="fp-seg-tag">1인</em></button>
+          </div>
+
+          <!-- 2-Person Couple Report Preview (mirrors templates/report.html) -->
+          <div class="fp-report-shell" data-view-panel="couple" aria-label="2인 결혼 준비 리포트 미리보기">
+            <div class="ed-header">
+              <span class="ed-header-title">결혼 준비 리포트</span>
+              <span class="ed-header-date tnum">2026.12</span>
             </div>
-            <div class="fp-preview-hero">
-              <span class="fp-preview-kicker">둘이 함께 모을 힘</span>
-              <strong class="fp-preview-val tnum" data-sim-band>월 300만~500만 원</strong>
-              <span class="fp-preview-meta" data-sim-meta>저축률 40~50% 구간 · 안정 상승</span>
-            </div>
-            <div class="fp-preview-rows">
-              <div class="fp-preview-row">
-                <span>내 · 상대 월 실수령</span>
-                <strong class="is-locked">비공개 · 소거됨</strong>
-              </div>
-              <div class="fp-preview-row">
-                <span>클린 패스</span>
-                <strong class="is-ok" data-sim-clean>두 분 모두 이상 없음</strong>
-              </div>
+
+            <div class="ed-main">
+              <section class="ed-section" aria-label="우리 둘의 현재 위치">
+                <div class="ed-pill-row">
+                  <span class="ed-eyebrow-pill">가구주 30대 가구 중 합친 순자산 위치</span>
+                  <span class="ed-eyebrow-pill ed-pill-blue" data-sim-c-badge-verified>간편인증 실측 · 직접 입력 0개</span>
+                  <span class="ed-eyebrow-pill" data-sim-c-badge-free hidden>숫자 직접 입력 · 예상치</span>
+                  <span class="ed-eyebrow-pill" data-sim-c-badge-pub hidden>추정(공표통계 기반)</span>
+                </div>
+
+                <h3 class="ed-h1">우리 둘의 합산 순자산 구간은</h3>
+                <div class="ed-hero-val-row">
+                  <p class="ed-hero-num tnum" data-sim-c-hero-val>3억~3.5억 원</p>
+                  <span class="tier" data-sim-c-tier>Prime</span>
+                </div>
+
+                <p class="ed-hero-sub">
+                  <span data-sim-c-hero-lead>상위 11~30% 구간이에요 · 동일 연령대 중앙값(1.55억)보다 </span><strong class="ed-blue-strong" data-sim-c-hero-accent>약 +1.7억 높은 구간이에요</strong>
+                </p>
+
+                <div class="ed-gauge-wrap">
+                  <svg class="ed-gauge-svg" viewBox="0 0 360 46" role="img" aria-label="동일 연령대 기준 합산 위치 게이지" data-sim-c-gauge>
+                    <rect x="8" y="10" width="344" height="6" rx="3" class="ed-gauge-track"/>
+                    <rect x="8" y="10" width="256" height="6" rx="3" class="ed-gauge-fill" data-g-fill/>
+                    <rect x="180" y="5" width="2" height="16" rx="1" class="ed-gauge-tick" data-g-tick/>
+                    <circle cx="264" cy="13" r="7" class="ed-gauge-dot" data-g-dot/>
+                    <text x="160" y="38" text-anchor="middle" class="ed-gauge-peer-lbl" data-g-peer>연령 중앙 1.55억</text>
+                    <text x="276" y="38" text-anchor="middle" class="ed-gauge-user-lbl" data-g-user>우리 3억~3.5억</text>
+                  </svg>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="주거 현실 진단">
+                <div class="ed-head-split">
+                  <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
+                  <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거 지역 선택">
+                    <button type="button" class="ed-seg-chip is-on" data-sim-region="mapo">서울 마포·성동</button>
+                    <button type="button" class="ed-seg-chip" data-sim-region="seoul">서울 평균</button>
+                    <button type="button" class="ed-seg-chip" data-sim-region="metro">수도권 역세권</button>
+                  </div>
+                </div>
+                <h4 class="ed-h2" data-sim-c-housing-h>서울 마포·성동에서<br>전세 24평까지 바로 가능해요</h4>
+                <p class="ed-sec-sub">두 사람 합산 순자산 구간과 2026 정책자금·주기형 주담대 한도를 함께 반영한 진단이에요.</p>
+
+                <div class="ed-ready-stack">
+                  <div class="ed-ready-card">
+                    <div class="ed-ready-top">
+                      <div>
+                        <p class="ed-ready-title">신혼 전세 <span class="ed-ready-unit">(24평 평균)</span></p>
+                        <p class="ed-ready-meta tnum" data-sim-c-jeonse-meta>예상 필요 ~6.5억 원 · 전세대출 ~3.7억 필요</p>
+                      </div>
+                      <span class="ed-ready-badge is-blue tnum" data-sim-c-jeonse-pct>42% 준비됨</span>
+                    </div>
+                    <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="134" height="6" rx="3" class="ed-gauge-fill" data-sim-c-jeonse-bar/></svg>
+                  </div>
+
+                  <div class="ed-ready-card">
+                    <div class="ed-ready-top">
+                      <div>
+                        <p class="ed-ready-title">아파트 매매 <span class="ed-ready-unit">(24평 평균)</span></p>
+                        <p class="ed-ready-meta tnum" data-sim-c-buy-meta>예상 필요 ~13.5억 원 · 대출 외 추가 자금 ~4.0억 필요</p>
+                      </div>
+                      <span class="ed-ready-badge tnum" data-sim-c-buy-pct>20% 준비됨</span>
+                    </div>
+                    <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="64" height="6" rx="3" class="ed-bar-peer" data-sim-c-buy-bar/></svg>
+                  </div>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="합산 자산 성격 및 유동성 배분">
+                <p class="ed-sec-kicker">자산 성격 · 유동성 구조</p>
+                <h4 class="ed-h2">신혼집 계약금과 예식비를<br>침범 없이 나누는 구조예요</h4>
+                <p class="ed-sec-sub">각자의 계좌·종목·부동산 원본은 비공개로 보호하며, 합산 가용 자금의 최적 유동성 비중을 제안해요.</p>
+
+                <svg class="ed-split-svg ed-mt14" viewBox="0 0 360 12" role="img" aria-label="주거·예식·비상 유동성 비중 바">
+                  <rect x="0" y="0" width="282" height="12" rx="4" class="ed-split-blue"/>
+                  <rect x="286" y="0" width="35" height="12" rx="4" class="ed-split-teal"/>
+                  <rect x="325" y="0" width="35" height="12" rx="4" class="ed-split-slate"/>
+                </svg>
+
+                <ul class="ed-comp-list">
+                  <li class="ed-comp-row">
+                    <div class="ed-comp-left">
+                      <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+                      <div>
+                        <span class="ed-comp-name">주거 계약·잔금 가용분</span>
+                        <span class="ed-comp-tag">(전세보증금·매매 자기자본)</span>
+                      </div>
+                    </div>
+                    <div class="ed-comp-right tnum">
+                      <strong data-sim-c-alloc-80>2.4~2.8억 원</strong>
+                      <span class="ed-flow-pct-blue">80%</span>
+                    </div>
+                  </li>
+                  <li class="ed-comp-row">
+                    <div class="ed-comp-left">
+                      <span class="ed-dot ed-dot-teal" aria-hidden="true"></span>
+                      <div>
+                        <span class="ed-comp-name">예식·혼수 즉시 현금분</span>
+                        <span class="ed-comp-tag">(단기 CMA·예적금 권장)</span>
+                      </div>
+                    </div>
+                    <div class="ed-comp-right tnum">
+                      <strong data-sim-c-alloc-10a>3,000만~3,500만 원</strong>
+                      <span class="ed-flow-pct-muted">10%</span>
+                    </div>
+                  </li>
+                  <li class="ed-comp-row">
+                    <div class="ed-comp-left">
+                      <span class="ed-dot ed-dot-slate" aria-hidden="true"></span>
+                      <div>
+                        <span class="ed-comp-name">입주·가족 안전 예비금</span>
+                        <span class="ed-comp-tag">(6개월 생활·의료 완충)</span>
+                      </div>
+                    </div>
+                    <div class="ed-comp-right tnum">
+                      <strong data-sim-c-alloc-10b>3,000만~3,500만 원</strong>
+                      <span class="ed-flow-pct-muted">10%</span>
+                    </div>
+                  </li>
+                </ul>
+                <p class="ed-pub-note ed-mt8">원본 금액은 비공개로 합산되었어요 · 누구의 자산이 얼마인지는 서로에게 절대 공개되지 않아요</p>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="월 현금흐름 및 저축률 비교">
+                <p class="ed-sec-kicker">월 현금흐름 · 저축 체력</p>
+                <h4 class="ed-h2">월 소득의 <span data-sim-c-rate-obj>40~50%를</span><br>저축하고 있어요</h4>
+                <p class="ed-sec-sub">
+                  <span data-sim-c-vs-lead>전국 가구 평균(27.3%)보다 </span><strong class="ed-blue-strong" data-sim-c-vs-accent>약 18%p 더 높아요</strong>
+                </p>
+
+                <div class="ed-split-block">
+                  <div class="ed-split-meta tnum">
+                    <span>월 합산 현금흐름 비중</span>
+                    <span class="ed-split-meta-val" data-sim-c-split-meta>저축 약 45% · 지출 약 55%</span>
+                  </div>
+                  <svg class="ed-split-svg" viewBox="0 0 360 12" role="img" aria-label="월 저축 및 소비 비중 바">
+                    <rect x="0" y="0" width="160" height="12" rx="5" class="ed-split-blue" data-sim-c-split-sav/>
+                    <rect x="163" y="0" width="197" height="12" rx="5" class="ed-split-gray" data-sim-c-split-spend/>
+                  </svg>
+                </div>
+
+                <ul class="ed-flow-list">
+                  <li class="ed-flow-item">
+                    <div class="ed-flow-top-line">
+                      <div class="ed-flow-title-wrap">
+                        <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+                        <p class="ed-flow-title">월 저축·투자</p>
+                      </div>
+                      <div class="ed-flow-right tnum">
+                        <span class="ed-flow-amt" data-sim-band>300만~500만 원</span>
+                        <span class="ed-flow-pct-blue" data-sim-c-rate>40~50%</span>
+                      </div>
+                    </div>
+                    <p class="ed-flow-sub ed-flow-sub-indent" data-sim-c-accum1y>현재 속도면 1년간 +0.36~0.60억 추가</p>
+                  </li>
+                  <li class="ed-flow-item">
+                    <div class="ed-flow-top-line">
+                      <div class="ed-flow-title-wrap">
+                        <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+                        <p class="ed-flow-title">월 소비·지출</p>
+                      </div>
+                      <div class="ed-flow-right tnum">
+                        <span class="ed-flow-amt" data-sim-c-spend-share>실수령의 약 55%</span>
+                      </div>
+                    </div>
+                    <p class="ed-flow-sub ed-flow-sub-indent" data-sim-c-spend-sub>연말정산 카드·현금영수증 및 고정 이체 반영</p>
+                  </li>
+                </ul>
+
+                <div class="ed-compare-box ed-mt12" aria-label="2인 합산 월 고정 이체 세부 구간">
+                  <p class="ed-compare-title">2인 합산 월 고정 이체 세부 구간</p>
+                  <div class="ed-fam-summary">
+                    <div class="ed-fam-line">
+                      <span>양가 가족 지원 (부모님 용돈·부양)</span>
+                      <strong class="tnum">없음~30만 원</strong>
+                    </div>
+                    <div class="ed-fam-line">
+                      <span>기존 대출·보험 정기 이체</span>
+                      <strong class="tnum">없음~30만 원</strong>
+                    </div>
+                    <div class="ed-fam-line">
+                      <span>신혼 동거 기준 월세 이체</span>
+                      <strong class="tnum">없음~50만 원</strong>
+                    </div>
+                  </div>
+                  <p class="ed-pub-note ed-mt8">각 항목은 두 사람 합산 범위로만 표시되어 어느 쪽의 이체 내역인지 역산되지 않아요.</p>
+                </div>
+
+                <div class="ed-compare-box">
+                  <p class="ed-compare-title">또래 대비 저축률 비교</p>
+                  <div class="ed-compare-rows">
+                    <div class="ed-compare-row">
+                      <div class="ed-compare-head">
+                        <div class="ed-compare-label-wrap">
+                          <span class="ed-compare-label-main">우리 저축률</span>
+                          <span class="ed-tint-badge" data-sim-c-rate-badge>▲ 상위 고저축(40%+)</span>
+                        </div>
+                        <span class="ed-compare-val-blue tnum" data-sim-c-rate-val>40~50%</span>
+                      </div>
+                      <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+                        <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+                        <rect x="0" y="0" width="144" height="8" rx="4" class="ed-gauge-fill" data-sim-c-rate-bar/>
+                      </svg>
+                    </div>
+
+                    <div class="ed-compare-row">
+                      <div class="ed-compare-head">
+                        <span class="ed-compare-label-muted">전국 가구 평균 흑자율</span>
+                        <span class="ed-compare-val-muted tnum">27.3%</span>
+                      </div>
+                      <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+                        <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+                        <rect x="0" y="0" width="87" height="8" rx="4" class="ed-bar-peer"/>
+                      </svg>
+                    </div>
+                  </div>
+                  <p class="ed-compare-insight">
+                    지금의 저축 흐름을 유지하면 <strong class="ed-ink-strong" data-sim-c-accum3y>3년간 +1.08~1.80억 규모의 주거·결혼 자금</strong>을 추가로 마련할 수 있어요.
+                  </p>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="2026 신혼 주거 정책자금 및 스트레스 DSR 설계">
+                <div class="ed-pill-row">
+                  <span class="ed-sec-kicker ed-m0">2026.10 개편 정책자금 · 스트레스 DSR 3단계</span>
+                  <span class="ed-tint-badge" data-sim-c-solo-badge hidden>1인 소득 특례 작동 ✓</span>
+                </div>
+                <h4 class="ed-h2">우리 둘에게 열리는<br>최적 주택자금 조달 전략</h4>
+                <p class="ed-sec-sub">
+                  추정 합산 세전 연소득 <strong class="tnum" data-sim-c-gross>1억~1.3억 원</strong> 기준 · <strong class="ed-blue-strong" data-sim-c-rec-title>1순위 추천 · 보금자리론 생애최초·신혼 (최대 4.2억 · 순자산 무제한)</strong>
+                </p>
+
+                <div class="ed-loan-table" aria-label="정책자금 적격 판정표">
+                  <div class="ed-loan-row">
+                    <div class="ed-loan-top">
+                      <strong class="ed-loan-name">신혼전용 버팀목 (전세)</strong>
+                      <span class="ed-tint-badge" data-sim-loan="beotimmok">순자산 경계 확인</span>
+                    </div>
+                    <div class="ed-loan-mid tnum" data-sim-loan-rate="beotimmok">최대 2.5억 · 연 1.90~3.30%</div>
+                    <p class="ed-loan-note">합산 7,500만 / 1인 특례 5,000만 · 순자산 3.45억 이하</p>
+                  </div>
+                  <div class="ed-loan-row">
+                    <div class="ed-loan-top">
+                      <strong class="ed-loan-name">신혼전용 디딤돌 (매매 6억↓)</strong>
+                      <span class="ed-tint-badge" data-sim-loan="didimdol">1인 소득 특례 적격</span>
+                    </div>
+                    <div class="ed-loan-mid tnum">최대 3.2억 · 연 2.55~3.85%</div>
+                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 6,000만 · 순자산 5.11억 이하</p>
+                  </div>
+                  <div class="ed-loan-row">
+                    <div class="ed-loan-top">
+                      <strong class="ed-loan-name">보금자리론 생애최초 (매매 6억↓)</strong>
+                      <span class="ed-tint-badge" data-sim-loan="bogeumjari">1인 소득 특례 적격</span>
+                    </div>
+                    <div class="ed-loan-mid tnum">최대 4.2억 · 연 4.90~5.20%</div>
+                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 7,000만 · 순자산 제한 없음</p>
+                  </div>
+                  <div class="ed-loan-row">
+                    <div class="ed-loan-top">
+                      <strong class="ed-loan-name">신생아 특례 (출산 연계 · 9억↓)</strong>
+                      <span class="ed-tint-badge ed-badge-green" data-sim-loan="newborn">2인 합산 적격</span>
+                    </div>
+                    <div class="ed-loan-mid tnum">최대 4.0억 · 연 1.80~4.50%</div>
+                    <p class="ed-loan-note">맞벌이 2.0억(각 1.3억↓) · 순자산 5.11억 이하</p>
+                  </div>
+                </div>
+
+                <div class="ed-compare-box ed-mt14">
+                  <p class="ed-compare-title">수도권 시중은행 주담대 한도 (스트레스 DSR 3단계)</p>
+                  <div class="ed-dsr-grid">
+                    <div class="ed-dsr-cell is-best">
+                      <span>5년 주기형 (+1.2%p 가산)</span>
+                      <strong class="tnum" data-sim-c-dsr-periodic>6억~7.5억 원</strong>
+                    </div>
+                    <div class="ed-dsr-cell">
+                      <span>변동형 (+3.0%p 가산)</span>
+                      <strong class="tnum" data-sim-c-dsr-variable>5억~6억 원</strong>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section ed-next-section" aria-label="공동 클린 패스 및 다음 액션">
+                <div class="ed-clean-box is-clear" data-sim-c-clean-box aria-label="공동 클린 패스">
+                  <div class="ed-clean-head">
+                    <span class="ed-clean-title">공동 클린 패스</span>
+                    <span class="ed-tint-badge ed-badge-green">두 분 모두 이상 없음</span>
+                  </div>
+                  <p class="ed-clean-copy">국세·지방세·건강보험료 체납 없음</p>
+                </div>
+
+                <div class="ed-action-box">
+                  <h4 class="ed-action-heading">지금 우리에게 가장 유리한 선택</h4>
+                  <div class="ed-action-list">
+                    <div class="ed-action-row">
+                      <span class="ed-action-num">1</span>
+                      <div>
+                        <p class="ed-action-title">신혼 가구 버팀목·주택 정책자금 검토</p>
+                        <p class="ed-action-desc">2인 합산 소득 및 자산 기준에 맞는 우대 금리 대상인지 먼저 확인해 보세요.</p>
+                      </div>
+                    </div>
+                    <div class="ed-action-row">
+                      <span class="ed-action-num">2</span>
+                      <div>
+                        <p class="ed-action-title">결혼 자금 통장 분리</p>
+                        <p class="ed-action-desc" data-sim-c-action2>월 300만~500만 원 저축 흐름에서 주거용과 예식·비상금 계좌를 나누면 예산 초과를 막을 수 있어요.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <p class="ed-pub-note">출처: 국가데이터처·금융감독원·한국은행 「2026년 가계금융복지조사」 · KOSIS DT_1HDAAA06</p>
+              </section>
             </div>
           </div>
 
-          <div class="fp-preview-card is-mine" data-view-panel="mine" hidden>
-            <div class="fp-preview-top">
-              <span class="fp-badge-soft">내 화면 전용</span>
-              <span class="fp-badge-orange">봉인 전 확인</span>
+          <!-- 1-Person Private Report Preview (mirrors templates/private.html) -->
+          <div class="fp-report-shell" data-view-panel="mine" aria-label="1인 자산 리포트 미리보기" hidden>
+            <div class="ed-header">
+              <span class="ed-header-title">1인 자산 리포트</span>
+              <span class="ed-header-date tnum">2026.12</span>
             </div>
-            <div class="fp-preview-hero">
-              <span class="fp-preview-kicker">내 월 실수령 (3년 평균)</span>
-              <strong class="fp-preview-val tnum" data-sim-mine-val>420만 원</strong>
-              <span class="fp-preview-meta">나만 보고 구간 토큰으로 봉인해요</span>
+
+            <div class="ed-main">
+              <section class="ed-section" aria-label="나의 현재 위치">
+                <div class="ed-pill-row">
+                  <span class="ed-eyebrow-pill">1인 가구 중 순자산</span>
+                  <span class="ed-eyebrow-pill ed-pill-blue" data-sim-m-badge>나만 보는 1인 분석</span>
+                </div>
+
+                <h3 class="ed-h1" data-sim-m-headline>나의 현재 순자산 위치는</h3>
+                <p class="ed-hero-num tnum" data-sim-m-hero-val>상위 35%</p>
+
+                <p class="ed-hero-sub">
+                  <span data-sim-m-hero-lead>1인 0.81~2.34억 구간 · </span><strong class="ed-blue-strong" data-sim-m-hero-accent>1인 중앙값(0.81억) 이상 구간이에요</strong>
+                </p>
+                <p class="ed-pub-note">추정(공표통계 기반) · 5% 단위로 보여 드려요</p>
+
+                <div class="ed-gauge-wrap">
+                  <svg class="ed-gauge-svg" viewBox="0 0 360 46" role="img" aria-label="1인 가구 순자산 위치 게이지" data-sim-m-gauge>
+                    <rect x="8" y="10" width="344" height="6" rx="3" class="ed-gauge-track"/>
+                    <rect x="8" y="10" width="215" height="6" rx="3" class="ed-gauge-fill" data-g-fill/>
+                    <rect x="180" y="5" width="2" height="16" rx="1" class="ed-gauge-tick" data-g-tick/>
+                    <circle cx="223" cy="13" r="7" class="ed-gauge-dot" data-g-dot/>
+                    <text x="148" y="38" text-anchor="middle" class="ed-gauge-peer-lbl" data-g-peer>1인 중앙 0.81억</text>
+                    <text x="264" y="38" text-anchor="middle" class="ed-gauge-user-lbl" data-g-user>내 위치 상위 35%</text>
+                  </svg>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="1인 월 현금흐름 및 저축 기준">
+                <p class="ed-sec-kicker" data-sim-m-cf-kicker>1인 가구 현금흐름 · 저축 기준</p>
+                <h4 class="ed-h2" data-sim-m-cf-h>1인 평균 저축 여력은 39%<br>수준으로 집계돼요</h4>
+                <p class="ed-sec-sub">
+                  <span data-sim-m-cf-sub-lead>원본 소득·지출은 즉시 소거되어 </span><strong class="ed-blue-strong" data-sim-m-cf-sub-accent>KOSIS 1인 가구 평균 기준선으로 보여 드려요</strong>
+                </p>
+
+                <div class="ed-split-block">
+                  <div class="ed-split-meta tnum">
+                    <span data-sim-m-split-left>1인 월 처분가능 평균</span>
+                    <span class="ed-split-meta-val" data-sim-m-split-right>278만 원</span>
+                  </div>
+                  <svg class="ed-split-svg" viewBox="0 0 360 12" role="img" aria-label="1인 저축 및 소비 비중">
+                    <rect x="0" y="0" width="139" height="12" rx="5" class="ed-split-blue" data-sim-m-split-sav/>
+                    <rect x="142" y="0" width="218" height="12" rx="5" class="ed-split-gray" data-sim-m-split-spend/>
+                  </svg>
+                </div>
+
+                <ul class="ed-flow-list">
+                  <li class="ed-flow-item">
+                    <div class="ed-flow-left">
+                      <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
+                      <div>
+                        <p class="ed-flow-title" data-sim-m-r1-title>1인 평균 월 저축 여력</p>
+                        <p class="ed-flow-sub" data-sim-m-r1-sub>연간 약 +1,308만 원 축적 기준</p>
+                      </div>
+                    </div>
+                    <div class="ed-flow-right tnum">
+                      <span class="ed-flow-amt" data-sim-m-r1-amt>109만 원</span>
+                      <span class="ed-flow-pct-blue" data-sim-m-r1-pct>39%</span>
+                    </div>
+                  </li>
+                  <li class="ed-flow-item">
+                    <div class="ed-flow-left">
+                      <span class="ed-dot ed-dot-gray" aria-hidden="true"></span>
+                      <div>
+                        <p class="ed-flow-title" data-sim-m-r2-title>1인 평균 월 소비지출</p>
+                        <p class="ed-flow-sub" data-sim-m-r2-sub>1인 자산 비중: 금융 34.1% · 실물 65.9%</p>
+                      </div>
+                    </div>
+                    <div class="ed-flow-right tnum">
+                      <span class="ed-flow-amt" data-sim-m-r2-amt>169만 원</span>
+                      <span class="ed-flow-pct-muted" data-sim-m-r2-pct>61%</span>
+                    </div>
+                  </li>
+                </ul>
+
+                <div class="ed-compare-box">
+                  <p class="ed-compare-title" data-sim-m-cmp-title>국가통계 저축률 기준선</p>
+                  <div class="ed-compare-rows">
+                    <div class="ed-compare-row">
+                      <div class="ed-compare-head">
+                        <div class="ed-compare-label-wrap">
+                          <span class="ed-compare-label-main" data-sim-m-cmp-lbl>1인 평균 저축률</span>
+                          <span class="ed-tint-badge" data-sim-m-cmp-badge>KOSIS 기준</span>
+                        </div>
+                        <span class="ed-compare-val-blue tnum" data-sim-m-cmp-rate>39%</span>
+                      </div>
+                      <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+                        <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+                        <rect x="0" y="0" width="125" height="8" rx="4" class="ed-gauge-fill" data-sim-m-cmp-bar/>
+                      </svg>
+                    </div>
+                    <div class="ed-compare-row">
+                      <div class="ed-compare-head">
+                        <span class="ed-compare-label-muted">전국 가구 평균 흑자율</span>
+                        <span class="ed-compare-val-muted tnum">27.3%</span>
+                      </div>
+                      <svg class="ed-bar8-svg" viewBox="0 0 320 8" aria-hidden="true">
+                        <rect x="0" y="0" width="320" height="8" rx="4" class="ed-gauge-track"/>
+                        <rect x="0" y="0" width="87" height="8" rx="4" class="ed-bar-peer"/>
+                      </svg>
+                    </div>
+                  </div>
+                  <p class="ed-compare-insight">
+                    <span data-sim-m-cmp-pre>상대와 함께 마친 2인 합산 리포트에서는 </span><strong class="ed-ink-strong" data-sim-m-cmp-strong>두 사람의 실제 3개년 합산 저축률과 월 순저축 구간</strong><span data-sim-m-cmp-suf>을 바로 확인할 수 있어요.</span>
+                  </p>
+                </div>
+
+                <!-- TASIS Wage Percentile Card (shown in Free mode, mirrors private.html) -->
+                <div class="ed-compare-box ed-mt12" data-sim-m-tasis hidden>
+                  <div class="ed-head-split">
+                    <p class="ed-compare-title ed-m0">공식 근로소득 통계(TASIS) 분위 비교</p>
+                    <div class="ed-chip-toggle" role="group" aria-label="근로소득 비교 모수 선택">
+                      <button type="button" class="ed-mini-chip is-on" data-sim-tasis-btn="full">1년 만근(1,423만명)</button>
+                      <button type="button" class="ed-mini-chip" data-sim-tasis-btn="all">전체(2,107만명)</button>
+                    </div>
+                  </div>
+                  <p class="ed-sec-sub ed-mt8">
+                    추정 세전 연봉(<strong class="tnum" data-sim-m-tasis-gross>5,950만 원</strong>)은 <span data-sim-m-tasis-basis>1년 만근 직장인(중위 4,608만 원) 기준</span> <strong class="ed-blue-strong">상위 약 <span data-sim-m-tasis-top>40</span>%권</strong>이에요.
+                  </p>
+                  <p class="ed-pub-note ed-mt4">프리랜서·사업소득자 참고: 자영업 가구 평균 순자산 6.27억 · 상용근로 가구 평균 5.30억</p>
+                </div>
+
+                <!-- Personal Clean Pass Check (shown in Verified mode, mirrors private.html) -->
+                <div class="ed-clean-box is-clear ed-mt12" data-sim-m-clean-box>
+                  <div class="ed-clean-head">
+                    <span class="ed-clean-title">내 공공 확인 결과</span>
+                    <span class="ed-tint-badge ed-badge-green">나만 열람 · 이상 없음</span>
+                  </div>
+                  <p class="ed-clean-copy">국세·지방세·건강보험료 체납 없음</p>
+                  <p class="ed-clean-note">상대에게 내 개별 결과는 공개되지 않고 봉인 토큰으로만 합산돼요</p>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="부모 부양 정보 및 가족 재무 가이드">
+                <p class="ed-sec-kicker">부모 부양 · 가족 재무 점검</p>
+                <h4 class="ed-h2">결혼 전 부모 부양 기준선을<br>미리 맞추면 예산이 흔들리지 않아요</h4>
+                <div class="ed-compare-box ed-mt12">
+                  <div class="ed-fam-checklist ed-m0">
+                    <ul class="ed-fam-check-ul">
+                      <li><strong>노후 연금·실손보험</strong> — 부모님 국민·퇴직·주택연금 및 실손의료보험 유지 여부 점검</li>
+                      <li><strong>정기 용돈 vs 경조사 한도</strong> — 매월 고정 지원금과 명절·생신 예산 기준선을 2인 리포트에서 함께 대조</li>
+                      <li><strong>혼인 증여 비과세(1인 1.5억)</strong> — 양가 합산 최대 3.0억 비과세 한도 및 정책자금 자산상한(3.45억/5.11억) 확인</li>
+                    </ul>
+                  </div>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section" aria-label="권장 예산 배분">
+                <p class="ed-sec-kicker" data-sim-m-alloc-eyebrow>1인 0.81~2.34억 구간 기준</p>
+                <h4 class="ed-h2">비상금까지 지키는<br>가장 안전한 배분이에요</h4>
+                <div class="ed-alloc-list">
+                  <div class="ed-alloc-item">
+                    <div class="ed-alloc-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+                    </div>
+                    <div class="ed-alloc-body">
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-80>0.65~1.87억 원</span> <span class="ed-alloc-pct">(80%)</span></p></div>
+                      <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+                    </div>
+                  </div>
+                  <div class="ed-alloc-item">
+                    <div class="ed-alloc-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+                    </div>
+                    <div class="ed-alloc-body">
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10a>810만~2,340만 원</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+                      <p class="ed-alloc-desc">주거 예산을 지키는 무리 없는 예식·혼수 기준선이에요.</p>
+                    </div>
+                  </div>
+                  <div class="ed-alloc-item">
+                    <div class="ed-alloc-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    </div>
+                    <div class="ed-alloc-body">
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10b>810만~2,340만 원</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+                      <p class="ed-alloc-desc">입주 후 6개월치 예비 생활비로 남겨두는 안전판이에요.</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div class="ed-divider"></div>
+
+              <section class="ed-section ed-next-section" aria-label="다음 액션 가이드">
+                <div class="ed-action-box">
+                  <h4 class="ed-action-heading">지금 나에게 가장 유리한 선택</h4>
+                  <div class="ed-action-list">
+                    <div class="ed-action-row">
+                      <span class="ed-action-num">1</span>
+                      <div>
+                        <p class="ed-action-title" data-sim-m-act1-t>2인 합산 리포트에서 주택 예산 확정</p>
+                        <p class="ed-action-desc" data-sim-m-act1-b>두 사람의 합산 저축 체력과 순자산 구간을 기준으로 전세·매매 한도를 맞춰 보세요.</p>
+                      </div>
+                    </div>
+                    <div class="ed-action-row">
+                      <span class="ed-action-num">2</span>
+                      <div>
+                        <p class="ed-action-title">결혼 준비 전용 통장 분리</p>
+                        <p class="ed-action-desc" data-sim-m-act2-b>주거 기여분(80%), 예식·혼수(10%), 비상금(10%) 계좌를 미리 나누면 예산 초과를 막을 수 있어요.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <p class="ed-privacy-caption">1인 순위와 개인 수치는 나만 보며 2인 리포트에는 합산 구간만 열려요</p>
+                <p class="ed-pub-note">출처: 국가데이터처·금융감독원·한국은행 「2026년 가계금융복지조사」 · KOSIS DT_1HDAAA04</p>
+              </section>
             </div>
-            <div class="fp-preview-rows">
-              <div class="fp-preview-row">
-                <span>국세 · 지방세 · 건보</span>
-                <strong class="is-ok">이상 없음</strong>
-              </div>
-              <div class="fp-preview-row">
-                <span>상대 노출 · 원본 보관</span>
-                <strong class="is-locked">없음 · 즉시 삭제</strong>
-              </div>
-            </div>
+          </div>
+
+          <div class="fp-preview-bar">
+            <span class="fp-preview-bar-dot" aria-hidden="true"></span>
+            <span data-sim-bar-label>실제 2인 결혼 준비 리포트 미리보기 · 아래로 스크롤해 전체 항목을 보세요</span>
           </div>
         </div>
       </div>

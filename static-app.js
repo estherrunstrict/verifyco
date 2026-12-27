@@ -3,7 +3,7 @@
   const one = (s, r = document) => r.querySelector(s);
   const all = (s, r = document) => Array.from(r.querySelectorAll(s));
 
-  const DEFAULT_LIVE_API_ORIGIN = "https://chelsea-bold-leo-repairs.trycloudflare.com";
+  const DEFAULT_LIVE_API_ORIGIN = "https://riverside-pitch-observer-futures.trycloudflare.com";
   let approveTicker = null;
   let approveAutoTimer = null;
   let joinStoryTimer = null;
@@ -234,6 +234,21 @@
       if (typeof window.FAIRPROVE_API_ORIGIN === "string" && window.FAIRPROVE_API_ORIGIN.trim()) {
         candidates.push(window.FAIRPROVE_API_ORIGIN.trim().replace(/\/+$/, ""));
       }
+      try {
+        const epCtrl = new AbortController();
+        const epTid = setTimeout(() => epCtrl.abort(), 3500);
+        const epRes = await fetch("./live-endpoint.json?t=" + Date.now(), {
+          cache: "no-store",
+          signal: epCtrl.signal,
+        });
+        clearTimeout(epTid);
+        if (epRes.ok) {
+          const epJson = await epRes.json();
+          if (epJson && typeof epJson.api_origin === "string" && /^https:\/\/[a-z0-9.-]+$/i.test(epJson.api_origin.trim())) {
+            candidates.push(epJson.api_origin.trim().replace(/\/+$/, ""));
+          }
+        }
+      } catch {}
       candidates.push(DEFAULT_LIVE_API_ORIGIN);
       if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
         candidates.push("http://127.0.0.1:3000");

@@ -3,7 +3,7 @@
   const one = (s, r = document) => r.querySelector(s);
   const all = (s, r = document) => Array.from(r.querySelectorAll(s));
 
-  const DEFAULT_LIVE_API_ORIGIN = "https://riverside-pitch-observer-futures.trycloudflare.com";
+  const DEFAULT_LIVE_API_ORIGIN = "https://app.fairprove.com";
   let approveTicker = null;
   let approveAutoTimer = null;
   let joinStoryTimer = null;

@@ -570,9 +570,9 @@
   }
 
   function methodDisplayName(m) {
-    if (m === "toss") return "토스 간편인증";
+    if (m === "naver") return "네이버 간편인증";
     if (m === "pass") return "PASS 간편인증";
-    return "카카오 간편인증";
+    return "카톡 간편인증";
   }
 
   function startApproveFlow() {
@@ -1357,7 +1357,7 @@
       syncConsent();
     } else if (e.target.matches('input[name="method"]')) {
       const box = one("[data-carrier-box]");
-      if (box) box.hidden = e.target.value !== "pass";
+      if (box) box.hidden = e.target.value !== "pass" && e.target.value !== "naver";
     }
   });
 
@@ -1404,7 +1404,7 @@
 
       const method = one('input[name="method"]:checked', idForm)?.value || "kakao";
       const carrier = one('input[name="carrier"]:checked', idForm)?.value || "";
-      if (method === "pass" && !carrier) {
+      if ((method === "pass" || method === "naver") && !carrier) {
         setFieldError(idForm, "carrier", "통신사를 골라 주세요");
         ok = false;
       } else {

@@ -14,7 +14,7 @@
 <link rel="icon" href="./fairprove-logo.jpg?v=2" type="image/jpeg">
 <link rel="preload" href="./PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./room.css">
-<script src="./static-app.js?v=20261227live" defer></script>
+<script src="./static-app.js?v=20261229auth" defer></script>
 </head>
 <body data-page="start">
 <div class="app">
@@ -155,7 +155,7 @@
   </div>
 
   <div class="card glass-card gap-8" data-static-sim-banner>
-    <p class="note">오프라인 시뮬레이션 모드입니다. 실시간 서버 연결 시 외부 휴대폰으로 실제 카카오·토스·PASS 인증이 발송됩니다.</p>
+    <p class="note">오프라인 시뮬레이션 모드입니다. 실시간 서버 연결 시 외부 휴대폰으로 실제 카톡·네이버·PASS 인증이 발송됩니다.</p>
   </div>
 
   <div class="card glass-card gap-12">
@@ -196,13 +196,13 @@
     <fieldset class="choice" data-field="method">
       <legend class="field-label">간편인증 수단</legend>
       <div class="pills pills-grid-3">
-        <label class="pill"><input type="radio" name="method" value="kakao" checked>카카오</label>
-        <label class="pill"><input type="radio" name="method" value="toss">토스</label>
+        <label class="pill"><input type="radio" name="method" value="kakao" checked>카톡</label>
+        <label class="pill"><input type="radio" name="method" value="naver">네이버</label>
         <label class="pill"><input type="radio" name="method" value="pass">PASS</label>
       </div>
     </fieldset>
     <fieldset class="choice" data-field="carrier" data-carrier-box hidden>
-      <legend class="field-label">통신사 (PASS 전용)</legend>
+      <legend class="field-label">통신사 (네이버 · PASS)</legend>
       <div class="pills pills-grid-3">
         <label class="pill"><input type="radio" name="carrier" value="skt">SKT · 알뜰폰</label>
         <label class="pill"><input type="radio" name="carrier" value="kt">KT · 알뜰폰</label>

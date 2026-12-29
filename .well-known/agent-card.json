@@ -50,7 +50,7 @@
     "cleanPassChecks": ["national_tax", "local_tax", "health_insurance"],
     "languages": ["ko", "en"],
     "region": "KR",
-    "authMethods": ["kakao", "toss", "pass"],
+    "authMethods": ["kakao", "naver", "pass"],
     "estimatedMinutes": 3,
     "refundSummary": "7일 이내 미완료 시 전액 자동 환불",
     "homeUrl": "https://fairprove.com/",

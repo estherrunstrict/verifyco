@@ -2,7 +2,7 @@
   "protocolVersion": "0.3.0",
   "name": "FairProve (Verify.co) Couple Report Agent",
   "description": "결혼 전 서로의 연봉과 잔고는 비공개로 두고, 공적자료로 합산 저축 여력과 클린 패스만 동시에 확인하는 무저장 커플 재무 리포트. Zero-storage couple financial compatibility and public-record Clean Pass report.",
-  "url": "https://fairprove.com/start.html",
+  "url": "https://app.fairprove.com/a2a/jsonrpc",
   "preferredTransport": "JSONRPC",
   "version": "0.1.0",
   "provider": {
@@ -55,6 +55,8 @@
     "refundSummary": "인증 전 미완료 전액 자동 환불 · 1인 완료 후 미참여 시 파트너분 4,000원 자동 환불",
     "homeUrl": "https://fairprove.com/",
     "llmsTxtUrl": "https://fairprove.com/llms.txt",
+    "mcpEndpointUrl": "https://app.fairprove.com/mcp",
+    "mcpDiscoveryUrl": "https://fairprove.com/.well-known/mcp.json",
     "privacyPolicyUrl": "https://fairprove.com/privacy.html",
     "refundPolicyUrl": "https://fairprove.com/refund.html"
   }

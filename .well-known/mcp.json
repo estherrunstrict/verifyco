@@ -1,0 +1,39 @@
+{
+  "mcpVersion": "2025-06-18",
+  "supportedProtocolVersions": ["2025-06-18", "2025-03-26", "2024-11-05"],
+  "name": "fairprove-mcp",
+  "title": "FairProve (Verify.co) Couple Financial Compatibility MCP Server",
+  "version": "0.1.0",
+  "description": "Zero-storage couple financial alignment, public-record Clean Pass room orchestration, and Korean newlywed housing/budget simulator for AI agents.",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://app.fairprove.com/mcp"
+  },
+  "a2aAgentCardUrl": "https://fairprove.com/.well-known/agent-card.json",
+  "documentationUrl": "https://fairprove.com/llms.txt",
+  "humanAuthRequired": true,
+  "authMethods": ["kakao", "naver", "pass"],
+  "tools": [
+    "create_couple_room",
+    "get_couple_room_status",
+    "simulate_couple_housing_budget",
+    "get_market_snapshot"
+  ],
+  "resources": [
+    "fairprove://market/current",
+    "fairprove://policy/privacy-and-refund",
+    "fairprove://guide/pre-marriage-finance"
+  ],
+  "prompts": [
+    "propose_pre_marriage_finance_talk",
+    "analyze_newlywed_housing_plan"
+  ],
+  "clientConfig": {
+    "mcpServers": {
+      "fairprove": {
+        "type": "http",
+        "url": "https://app.fairprove.com/mcp"
+      }
+    }
+  }
+}

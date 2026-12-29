@@ -29,3 +29,6 @@
 - [이용약관](https://fairprove.com/terms.html)
 - [환불정책](https://fairprove.com/refund.html)
 - [A2A Agent Card (JSON)](https://fairprove.com/.well-known/agent-card.json)
+- [A2A JSON-RPC Endpoint](https://app.fairprove.com/a2a/jsonrpc)
+- [MCP Discovery Manifest (JSON)](https://fairprove.com/.well-known/mcp.json)
+- [MCP Streamable HTTP Endpoint](https://app.fairprove.com/mcp) — AI 에이전트 간 도구(`create_couple_room`, `get_couple_room_status`, `simulate_couple_housing_budget`, `get_market_snapshot`)·리소스·프롬프트 표준 연동 서버

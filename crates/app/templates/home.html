@@ -65,7 +65,7 @@
           "@type": "HowToStep",
           "position": 2,
           "name": "휴대폰 승인",
-          "text": "카카오·토스·PASS 앱에서 본인 공적자료 서명을 직접 승인해요."
+          "text": "카톡·네이버·PASS 앱에서 본인 공적자료 서명을 직접 승인해요."
         },
         {
           "@type": "HowToStep",
@@ -122,7 +122,7 @@
           "name": "비용과 환불 조건은 어떻게 되나요?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "무료 계산은 0원이며, 간편인증 리포트는 2인 방 기준 1회 {{ verified_price_display }}이에요. 7일 안에 두 사람이 완료하지 않으면 전액 자동 환불돼요."
+            "text": "무료 계산은 0원이며, 간편인증 리포트는 2인 커플 패키지 1회 {{ verified_price_display }}(1인당 4,950원 · 1인 단독 기준 5,900원 대비 할인)이에요. 본인 인증 전 미완료 시 전액, 1인 리포트 확인 후 7일 내 파트너 미참여 시 파트너 추가분 4,000원이 자동 환불돼요."
           }
         }
       ]
@@ -134,7 +134,7 @@
 {% block title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
 {% block og_title %}FairProve · 숫자는 비공개로, 확신은 공적자료로{% endblock %}
 {% block og_description %}연봉·잔고 없이 공적자료로 두 사람의 합산 저축 여력과 클린 패스만 함께 열어요.{% endblock %}
-{% block stylesheet %}<link rel="stylesheet" href="/static/home.css">{% endblock %}
+{% block stylesheet %}<link rel="stylesheet" href="/static/home.css?v={{ crate::http::room::HOME_CSS_HASH }}">{% endblock %}
 {% block body %}class="wp-canvas" data-page="home"{% endblock %}
 {% block shell %}
 <div class="wp-frame">
@@ -188,7 +188,7 @@
             <button type="button" class="fp-chip-btn is-active" data-home-mode="verified">간편인증 · {{ verified_price_display }}</button>
             <button type="button" class="fp-chip-btn" data-home-mode="free">무료 계산 · 0원</button>
           </div>
-          <p class="fp-sim-note" data-sim-note>2인 방 1회 결제 · 7일 미완료 100% 자동 환불</p>
+          <p class="fp-sim-note" data-sim-note>2인 커플 할인(1인당 4,950원) · 파트너 미참여 시 4,000원 자동 환불</p>
 
           <div class="fp-sliders">
             <div class="fp-sliders-pair">
@@ -243,6 +243,7 @@
         </div>
 
         <div class="fp-preview-stage">
+          <div class="fp-preview-stage-inner">
           <div class="fp-seg fp-seg-stage" role="tablist" aria-label="리포트 시점 선택">
             <button type="button" class="fp-seg-btn is-active" role="tab" aria-selected="true" data-home-view="couple"><span>둘이 보는 화면</span><em class="fp-seg-tag">2인</em></button>
             <button type="button" class="fp-seg-btn" role="tab" aria-selected="false" data-home-view="mine"><span>나만 보는 화면</span><em class="fp-seg-tag">1인</em></button>
@@ -288,24 +289,26 @@
 
               <div class="ed-divider"></div>
 
-              <section class="ed-section" aria-label="주거 현실 진단">
-                <div class="ed-head-split">
-                  <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
-                  <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거 지역 선택">
-                    <button type="button" class="ed-seg-chip is-on" data-sim-region="mapo">서울 마포·성동</button>
-                    <button type="button" class="ed-seg-chip" data-sim-region="seoul">서울 평균</button>
-                    <button type="button" class="ed-seg-chip" data-sim-region="metro">수도권 역세권</button>
-                  </div>
+              <section class="ed-section" aria-label="주거 현실 진단" data-home-market data-market-json="{{ market_json }}">
+                <div class="ed-pill-row">
+                  <p class="ed-sec-kicker ed-m0">서울·수도권 주거 현실 진단</p>
+                  <span class="ed-tint-badge tnum">{{ market_edition }} 월간 시황 · 매월 갱신</span>
                 </div>
-                <h4 class="ed-h2" data-sim-c-housing-h>서울 마포·성동에서<br>전세 24평까지 바로 가능해요</h4>
-                <p class="ed-sec-sub">두 사람 합산 순자산 구간과 2026 정책자금·주기형 주담대 한도를 함께 반영한 진단이에요.</p>
+                <h4 class="ed-h2" data-sim-c-housing-h>서울 영등포·동작·강동에서<br>신혼 전세 24평까지 바로 가능해요</h4>
+                <p class="ed-sec-sub" data-sim-c-housing-sub>{{ market_unit_label }} · 예식·비상금 제외 후 주거 자기자본과 취득 부대비용·생애최초 LTV 70%·주담대 상한 반영</p>
+
+                <div class="ed-region-chips" role="group" aria-label="희망 신혼 주거 권역 선택">
+                  {% for reg in market_regions %}
+                  <button type="button" class="ed-seg-chip{% if loop.index0 == 2 %} is-on{% endif %}" data-sim-region="{{ reg.id }}">{{ reg.chip }}</button>
+                  {% endfor %}
+                </div>
 
                 <div class="ed-ready-stack">
                   <div class="ed-ready-card">
                     <div class="ed-ready-top">
                       <div>
                         <p class="ed-ready-title">신혼 전세 <span class="ed-ready-unit">(24평 평균)</span></p>
-                        <p class="ed-ready-meta tnum" data-sim-c-jeonse-meta>예상 필요 ~6.5억 원 · 전세대출 ~3.7억 필요</p>
+                        <p class="ed-ready-meta tnum" data-sim-c-jeonse-meta>시세 ~5.8억 (+입주비 ~350만) · 시중 전세대출 ~3.4억 활용 가능</p>
                       </div>
                       <span class="ed-ready-badge is-blue tnum" data-sim-c-jeonse-pct>42% 준비됨</span>
                     </div>
@@ -316,26 +319,101 @@
                     <div class="ed-ready-top">
                       <div>
                         <p class="ed-ready-title">아파트 매매 <span class="ed-ready-unit">(24평 평균)</span></p>
-                        <p class="ed-ready-meta tnum" data-sim-c-buy-meta>예상 필요 ~13.5억 원 · 대출 외 추가 자금 ~4.0억 필요</p>
+                        <p class="ed-ready-meta tnum" data-sim-c-buy-meta>시세 ~11.4억 (+부대비 ~4,800만) · 주기형 주담대(6억 상한) 외 ~3.4억 추가 필요</p>
                       </div>
-                      <span class="ed-ready-badge tnum" data-sim-c-buy-pct>20% 준비됨</span>
+                      <span class="ed-ready-badge tnum" data-sim-c-buy-pct>21% 준비됨</span>
                     </div>
-                    <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="64" height="6" rx="3" class="ed-bar-peer" data-sim-c-buy-bar/></svg>
+                    <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="67" height="6" rx="3" class="ed-bar-peer" data-sim-c-buy-bar/></svg>
                   </div>
                 </div>
+
+                <div class="ed-region-matrix-box ed-mt12" aria-label="6대 권역 전세·매매 적합도 비교표">
+                  <div class="ed-head-split">
+                    <p class="ed-compare-title ed-m0">6대 권역 전세·매매 적합도 한눈에 비교</p>
+                    <span class="ed-matrix-unit tnum">{{ market_unit_label }}</span>
+                  </div>
+                  <div class="ed-region-table-wrap">
+                    <table class="ed-region-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">권역</th>
+                          <th scope="col" class="is-num">전세 시세 · 조달</th>
+                          <th scope="col" class="is-num">매매 시세 · 조달</th>
+                          <th scope="col" class="is-status">판정</th>
+                        </tr>
+                      </thead>
+                      <tbody data-sim-c-region-tbody>
+                        {% for reg in market_regions %}
+                        <tr class="ed-region-tr" data-sim-region-row="{{ reg.id }}">
+                          <th scope="row">
+                            <div class="ed-reg-name-wrap">
+                              <span class="ed-reg-name">{{ reg.chip }}</span>
+                              <em class="ed-reg-fit" data-sim-fit-pin hidden>맞춤</em>
+                            </div>
+                            <span class="ed-reg-hint">{{ reg.district_hint }}</span>
+                          </th>
+                          <td class="is-num tnum">
+                            <strong data-sim-row-jp>-</strong>
+                            <span class="ed-reg-sub" data-sim-row-j>-</span>
+                          </td>
+                          <td class="is-num tnum">
+                            <strong data-sim-row-bp>-</strong>
+                            <span class="ed-reg-sub" data-sim-row-b>-</span>
+                          </td>
+                          <td class="is-status">
+                            <span class="ed-tint-badge" data-sim-row-v>-</span>
+                          </td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <details class="ed-starter-box ed-mt10" data-sim-c-starter-details>
+                  <summary class="ed-starter-sum">
+                    <span data-sim-c-starter-title>초기 주거비 절감 대안 · SH 미리내집 · 소형 안전전세 비교</span>
+                    <span class="ed-starter-tag" data-sim-c-starter-tag>주거비 절감 대안</span>
+                  </summary>
+                  <div class="ed-starter-body">
+                    <div class="ed-timeline-strip" aria-label="24평 아파트 전세 진입 로드맵">
+                      <div class="ed-timeline-line">
+                        <span class="ed-timeline-dot is-blue" aria-hidden="true"></span>
+                        <span class="tnum" data-sim-c-timeline-metro>수도권 역세권(6억↓) 24평 전세: 현재 자기자본으로 즉시 진입 가능</span>
+                      </div>
+                      <div class="ed-timeline-line">
+                        <span class="ed-timeline-dot" aria-hidden="true"></span>
+                        <span class="tnum" data-sim-c-timeline-seoul>노원·강서·관악 24평 전세: 현재 자기자본으로 즉시 진입 가능</span>
+                      </div>
+                    </div>
+                    <div class="ed-starter-list">
+                      {% for st in market_starters %}
+                      <div class="ed-starter-card" data-sim-starter-row="{{ st.id }}">
+                        <div class="ed-loan-top">
+                          <strong class="ed-loan-name">{{ st.name }}</strong>
+                          <span class="ed-tint-badge" data-sim-starter-badge>바로 가능</span>
+                        </div>
+                        <div class="ed-starter-meta tnum">{{ st.target_label }}</div>
+                        <p class="ed-loan-note">{{ st.loan_and_cost_note }}</p>
+                        <p class="ed-starter-safe">{{ st.safety_note }}</p>
+                      </div>
+                      {% endfor %}
+                    </div>
+                  </div>
+                </details>
               </section>
 
               <div class="ed-divider"></div>
 
               <section class="ed-section" aria-label="합산 자산 성격 및 유동성 배분">
-                <p class="ed-sec-kicker">자산 성격 · 유동성 구조</p>
+                <p class="ed-sec-kicker">자산 성격 · 실전 누진 배분</p>
                 <h4 class="ed-h2">신혼집 계약금과 예식비를<br>침범 없이 나누는 구조예요</h4>
-                <p class="ed-sec-sub">각자의 계좌·종목·부동산 원본은 비공개로 보호하며, 합산 가용 자금의 최적 유동성 비중을 제안해요.</p>
+                <p class="ed-sec-sub">고정 80/10/10 착시 없이 예식·6개월 비상금 실소요 상한 캡만 분리하고 잔여 전액을 주거에 집중해요.</p>
 
                 <svg class="ed-split-svg ed-mt14" viewBox="0 0 360 12" role="img" aria-label="주거·예식·비상 유동성 비중 바">
-                  <rect x="0" y="0" width="282" height="12" rx="4" class="ed-split-blue"/>
-                  <rect x="286" y="0" width="35" height="12" rx="4" class="ed-split-teal"/>
-                  <rect x="325" y="0" width="35" height="12" rx="4" class="ed-split-slate"/>
+                  <rect x="0" y="0" width="268" height="12" rx="4" class="ed-split-blue" data-sim-c-alloc-svg-h/>
+                  <rect x="272" y="0" width="52" height="12" rx="4" class="ed-split-teal" data-sim-c-alloc-svg-w/>
+                  <rect x="328" y="0" width="32" height="12" rx="4" class="ed-split-slate" data-sim-c-alloc-svg-r/>
                 </svg>
 
                 <ul class="ed-comp-list">
@@ -344,12 +422,12 @@
                       <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
                       <div>
                         <span class="ed-comp-name">주거 계약·잔금 가용분</span>
-                        <span class="ed-comp-tag">(전세보증금·매매 자기자본)</span>
+                        <span class="ed-comp-tag">(전세보증금·매매 자기자본·취득부대비)</span>
                       </div>
                     </div>
                     <div class="ed-comp-right tnum">
-                      <strong data-sim-c-alloc-80>2.4~2.8억 원</strong>
-                      <span class="ed-flow-pct-blue">80%</span>
+                      <strong data-sim-c-alloc-80>2.28~2.68억 원</strong>
+                      <span class="ed-flow-pct-blue" data-sim-c-alloc-h-pct>76%</span>
                     </div>
                   </li>
                   <li class="ed-comp-row">
@@ -357,12 +435,12 @@
                       <span class="ed-dot ed-dot-teal" aria-hidden="true"></span>
                       <div>
                         <span class="ed-comp-name">예식·혼수 즉시 현금분</span>
-                        <span class="ed-comp-tag">(단기 CMA·예적금 권장)</span>
+                        <span class="ed-comp-tag">(실소요 상한 캡 · 단기 CMA 권장)</span>
                       </div>
                     </div>
                     <div class="ed-comp-right tnum">
-                      <strong data-sim-c-alloc-10a>3,000만~3,500만 원</strong>
-                      <span class="ed-flow-pct-muted">10%</span>
+                      <strong data-sim-c-alloc-10a>4,600만~4,900만 원</strong>
+                      <span class="ed-flow-pct-muted" data-sim-c-alloc-w-pct>15%</span>
                     </div>
                   </li>
                   <li class="ed-comp-row">
@@ -370,12 +448,12 @@
                       <span class="ed-dot ed-dot-slate" aria-hidden="true"></span>
                       <div>
                         <span class="ed-comp-name">입주·가족 안전 예비금</span>
-                        <span class="ed-comp-tag">(6개월 생활·의료 완충)</span>
+                        <span class="ed-comp-tag">(6개월 생활·의료 완충 상한 캡)</span>
                       </div>
                     </div>
                     <div class="ed-comp-right tnum">
-                      <strong data-sim-c-alloc-10b>3,000만~3,500만 원</strong>
-                      <span class="ed-flow-pct-muted">10%</span>
+                      <strong data-sim-c-alloc-10b>2,900만~3,150만 원</strong>
+                      <span class="ed-flow-pct-muted" data-sim-c-alloc-r-pct>9%</span>
                     </div>
                   </li>
                 </ul>
@@ -498,35 +576,43 @@
                 <div class="ed-loan-table" aria-label="정책자금 적격 판정표">
                   <div class="ed-loan-row">
                     <div class="ed-loan-top">
-                      <strong class="ed-loan-name">신혼전용 버팀목 (전세)</strong>
+                      <strong class="ed-loan-name">신혼전용 버팀목 (전세 · 보증금 4억↓)</strong>
                       <span class="ed-tint-badge" data-sim-loan="beotimmok">순자산 경계 확인</span>
                     </div>
                     <div class="ed-loan-mid tnum" data-sim-loan-rate="beotimmok">최대 2.5억 · 연 1.90~3.30%</div>
-                    <p class="ed-loan-note">합산 7,500만 / 1인 특례 5,000만 · 순자산 3.45억 이하</p>
+                    <p class="ed-loan-note">합산 7,500만 / 1인 특례 5,000만 · 순자산 3.45억 이하 · 보증금 80% 이내</p>
                   </div>
                   <div class="ed-loan-row">
                     <div class="ed-loan-top">
-                      <strong class="ed-loan-name">신혼전용 디딤돌 (매매 6억↓)</strong>
+                      <strong class="ed-loan-name">신혼전용 디딤돌 (매매 · 주택 6억↓)</strong>
                       <span class="ed-tint-badge" data-sim-loan="didimdol">1인 소득 특례 적격</span>
                     </div>
                     <div class="ed-loan-mid tnum">최대 3.2억 · 연 2.55~3.85%</div>
-                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 6,000만 · 순자산 5.11억 이하</p>
+                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 6,000만 · 순자산 5.11억 이하 · LTV 70%</p>
                   </div>
                   <div class="ed-loan-row">
                     <div class="ed-loan-top">
-                      <strong class="ed-loan-name">보금자리론 생애최초 (매매 6억↓)</strong>
+                      <strong class="ed-loan-name">보금자리론 생애최초 (매매 · 주택 6억↓)</strong>
                       <span class="ed-tint-badge" data-sim-loan="bogeumjari">1인 소득 특례 적격</span>
                     </div>
-                    <div class="ed-loan-mid tnum">최대 4.2억 · 연 4.90~5.20%</div>
-                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 7,000만 · 순자산 제한 없음</p>
+                    <div class="ed-loan-mid tnum">최대 4.2억 · 연 4.65~4.95%</div>
+                    <p class="ed-loan-note">합산 8,500만 / 1인 특례 7,000만 · 순자산 제한 없음 · DSR 미적용</p>
                   </div>
                   <div class="ed-loan-row">
                     <div class="ed-loan-top">
-                      <strong class="ed-loan-name">신생아 특례 (출산 연계 · 9억↓)</strong>
-                      <span class="ed-tint-badge ed-badge-green" data-sim-loan="newborn">2인 합산 적격</span>
+                      <strong class="ed-loan-name">신생아 특례 (출산 연계 · 매매 9억↓ / 전세 5억↓)</strong>
+                      <span class="ed-tint-badge" data-sim-loan="newborn">출산 시 적격</span>
                     </div>
                     <div class="ed-loan-mid tnum">최대 4.0억 · 연 1.80~4.50%</div>
-                    <p class="ed-loan-note">맞벌이 2.0억(각 1.3억↓) · 순자산 5.11억 이하</p>
+                    <p class="ed-loan-note">2년 내 출산 · 맞벌이 2억(각 1.3억↓) · 매매 순자산 5.11억↓ / 전세 3.45억↓</p>
+                  </div>
+                  <div class="ed-loan-row">
+                    <div class="ed-loan-top">
+                      <strong class="ed-loan-name">수도권 시중은행 5년 주기형 주담대 (6억↑ 매매 필수)</strong>
+                      <span class="ed-tint-badge ed-badge-green">상시 활용 가능</span>
+                    </div>
+                    <div class="ed-loan-mid tnum" data-sim-loan-commercial>실효 한도 ~6.0억 (수도권 상한 반영)</div>
+                    <p class="ed-loan-note">생애최초 LTV 70% · 시가 15억↓ 최대 6억 / 15~25억 최대 4억 규제 적용</p>
                   </div>
                 </div>
 
@@ -749,8 +835,8 @@
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
                     </div>
                     <div class="ed-alloc-body">
-                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-80>0.65~1.87억 원</span> <span class="ed-alloc-pct">(80%)</span></p></div>
-                      <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-80>0.53~1.83억 원</span> <span class="ed-alloc-pct" data-sim-m-alloc-h-pct>(74%)</span></p></div>
+                      <p class="ed-alloc-desc">예식·비상금 상한을 제외한 잔여 전액을 주거 종잣돈으로 보전해요.</p>
                     </div>
                   </div>
                   <div class="ed-alloc-item">
@@ -758,8 +844,8 @@
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
                     </div>
                     <div class="ed-alloc-body">
-                      <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10a>810만~2,340만 원</span> <span class="ed-alloc-pct">(10%)</span></p></div>
-                      <p class="ed-alloc-desc">주거 예산을 지키는 무리 없는 예식·혼수 기준선이에요.</p>
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10a>1,780만~3,810만 원</span> <span class="ed-alloc-pct" data-sim-m-alloc-w-pct>(16%)</span></p></div>
+                      <p class="ed-alloc-desc">실소요 상한 캡을 두어 주거 예산을 침범하지 않는 기준선이에요.</p>
                     </div>
                   </div>
                   <div class="ed-alloc-item">
@@ -767,7 +853,7 @@
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </div>
                     <div class="ed-alloc-body">
-                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10b>810만~2,340만 원</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+                      <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-sim-m-alloc-10b>1,050만~2,370만 원</span> <span class="ed-alloc-pct" data-sim-m-alloc-r-pct>(10%)</span></p></div>
                       <p class="ed-alloc-desc">입주 후 6개월치 예비 생활비로 남겨두는 안전판이에요.</p>
                     </div>
                   </div>
@@ -805,6 +891,7 @@
           <div class="fp-preview-bar">
             <span class="fp-preview-bar-dot" aria-hidden="true"></span>
             <span data-sim-bar-label>실제 2인 결혼 준비 리포트 미리보기 · 아래로 스크롤해 전체 항목을 보세요</span>
+          </div>
           </div>
         </div>
       </div>
@@ -1313,7 +1400,7 @@
         </details>
         <details class="fp-faq-item">
           <summary>비용과 환불 조건은 어떻게 되나요?</summary>
-          <p>무료 계산은 0원, 간편인증은 2인 방 1회 {{ verified_price_display }}이에요. 7일 안에 끝나지 않으면 자동 환불돼요.</p>
+          <p>무료 계산은 0원, 간편인증은 2인 커플 패키지 {{ verified_price_display }}(1인당 4,950원 · 1인 단독 5,900원 대비 할인)이에요. 인증 전 취소 시 전액, 1인 리포트 열람 후 파트너 미참여 시 4,000원이 자동 환불돼요.</p>
         </details>
       </div>
     </section>

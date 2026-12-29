@@ -62,17 +62,19 @@
 
   <div class="ed-divider"></div>
 
-  <section class="ed-section" aria-label="주거 현실 진단" data-couple-housing data-tier-mid="{{ view.plan.tier_mid_manwon }}" data-dsr-mid="{{ view.plan.dsr_periodic_mid_manwon }}">
-    <div class="ed-head-split">
-      <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
-      <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거 지역 선택">
-        <button type="button" class="ed-seg-chip is-on" data-r2-region="mapo">서울 마포·성동</button>
-        <button type="button" class="ed-seg-chip" data-r2-region="seoul">서울 평균</button>
-        <button type="button" class="ed-seg-chip" data-r2-region="metro">수도권 역세권</button>
-      </div>
+  <section class="ed-section" aria-label="주거 현실 진단" data-couple-housing data-market-json="{{ view.plan.market_json }}" data-active-region="{{ view.plan.active_region_id }}" data-tier-mid="{{ view.plan.tier_mid_manwon }}" data-dsr-mid="{{ view.plan.dsr_periodic_mid_manwon }}" data-gross-mid="{{ view.plan.combined_gross_mid_manwon }}" data-debt-annual="{{ view.plan.existing_debt_annual_manwon }}" data-savings-mid="{{ view.plan.monthly_savings_mid_manwon }}" data-rec-wed="{{ view.plan.recommended_wedding_manwon }}" data-rec-res="{{ view.plan.recommended_reserve_manwon }}" data-beot-ok="{{ view.plan.beotimmok_eligible }}" data-didim-ok="{{ view.plan.didimdol_eligible }}" data-bog-ok="{{ view.plan.bogeumjari_eligible }}" data-newb-ok="{{ view.plan.newborn_eligible }}">
+    <div class="ed-pill-row">
+      <p class="ed-sec-kicker ed-m0">서울·수도권 주거 현실 진단</p>
+      <span class="ed-tint-badge tnum">{{ view.plan.market_edition }} 월간 시황 · 매월 갱신</span>
     </div>
     <h2 class="ed-h2" data-r2-housing-headline>{{ view.plan.housing_headline_line1 }}<br>{{ view.plan.housing_headline_line2 }}</h2>
-    <p class="ed-sec-sub" data-r2-housing-sub>두 사람 합산 순자산 구간과 2026 정책자금·주기형 주담대 한도를 함께 반영한 진단이에요.</p>
+    <p class="ed-sec-sub" data-r2-housing-sub>{{ view.plan.housing_sub }}</p>
+
+    <div class="ed-region-chips" role="group" aria-label="희망 신혼 주거 권역 선택">
+      {% for reg in view.plan.regions %}
+      <button type="button" class="ed-seg-chip{% if reg.is_active %} is-on{% endif %}" data-r2-region="{{ reg.id }}">{{ reg.chip }}</button>
+      {% endfor %}
+    </div>
 
     <div class="ed-ready-stack">
       <div class="ed-ready-card">
@@ -97,6 +99,82 @@
         <svg class="ed-bar8-svg ed-mt8" viewBox="0 0 320 6" aria-hidden="true"><rect x="0" y="0" width="320" height="6" rx="3" class="ed-gauge-track"/><rect x="0" y="0" width="{{ view.plan.housing_buy_bar_w }}" height="6" rx="3" class="ed-bar-peer" data-r2-buy-bar/></svg>
       </div>
     </div>
+
+    <div class="ed-region-matrix-box ed-mt14" aria-label="서울 및 수도권 6대 권역 전세·매매 적합도 비교표">
+      <div class="ed-head-split">
+        <p class="ed-compare-title ed-m0">6대 권역 전세·매매 적합도 한눈에 비교</p>
+        <span class="ed-matrix-unit tnum">{{ view.plan.market_unit_label }}</span>
+      </div>
+      <div class="ed-region-table-wrap">
+        <table class="ed-region-table">
+          <thead>
+            <tr>
+              <th scope="col">권역</th>
+              <th scope="col" class="is-num">전세 시세 · 조달</th>
+              <th scope="col" class="is-num">매매 시세 · 조달</th>
+              <th scope="col" class="is-status">판정</th>
+            </tr>
+          </thead>
+          <tbody data-r2-region-tbody>
+            {% for reg in view.plan.regions %}
+            <tr class="ed-region-tr{% if reg.is_active %} is-active{% endif %}" data-r2-region-row="{{ reg.id }}">
+              <th scope="row">
+                <div class="ed-reg-name-wrap">
+                  <span class="ed-reg-name">{{ reg.chip }}</span>
+                  {% if reg.is_best_fit %}<em class="ed-reg-fit" data-r2-fit-pin>맞춤</em>{% endif %}
+                </div>
+                <span class="ed-reg-hint">{{ reg.district_hint }}</span>
+              </th>
+              <td class="is-num tnum">
+                <strong>{{ reg.jeonse_price }}</strong>
+                <span class="ed-reg-sub" data-r2-row-j>{{ reg.jeonse_detail }}</span>
+              </td>
+              <td class="is-num tnum">
+                <strong>{{ reg.buy_price }}</strong>
+                <span class="ed-reg-sub" data-r2-row-b>{{ reg.buy_detail }}</span>
+              </td>
+              <td class="is-status">
+                <span class="{{ reg.verdict_class }}" data-r2-row-v>{{ reg.verdict_badge }}</span>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="ed-pub-note ed-mt8">기준일 {{ view.plan.market_updated_on }} (다음 정기 점검 {{ view.plan.market_next_review_on }}) · {{ view.plan.market_price_source }} · 1주택자 수도권 전세대출은 보증한도 2억 제한 별도</p>
+    </div>
+
+    <details class="ed-starter-box ed-mt12{% if view.plan.starter_is_primary %} is-primary{% endif %}" data-r2-starter-details{% if view.plan.starter_default_open %} open{% endif %}>
+      <summary class="ed-starter-sum">
+        <span data-r2-starter-title>{{ view.plan.starter_summary_title }}</span>
+        <span class="ed-starter-tag" data-r2-starter-tag>{% if view.plan.starter_is_primary %}지금 바로 가능{% else %}주거비 절감 대안{% endif %}</span>
+      </summary>
+      <div class="ed-starter-body">
+        <div class="ed-timeline-strip" aria-label="24평 아파트 전세 진입 로드맵">
+          <div class="ed-timeline-line">
+            <span class="ed-timeline-dot is-blue" aria-hidden="true"></span>
+            <span class="tnum" data-r2-timeline-metro>{{ view.plan.starter_metro_timeline }}</span>
+          </div>
+          <div class="ed-timeline-line">
+            <span class="ed-timeline-dot" aria-hidden="true"></span>
+            <span class="tnum" data-r2-timeline-seoul>{{ view.plan.starter_seoul_timeline }}</span>
+          </div>
+        </div>
+        <div class="ed-starter-list">
+          {% for st in view.plan.starter_tracks %}
+          <div class="ed-starter-card{% if st.is_recommended %} is-rec{% endif %}" data-r2-starter-row="{{ st.id }}">
+            <div class="ed-loan-top">
+              <strong class="ed-loan-name">{{ st.name }}</strong>
+              <span class="{{ st.badge_class }}" data-r2-starter-badge>{{ st.badge_label }}</span>
+            </div>
+            <div class="ed-starter-meta tnum">{{ st.target_label }} · <span>{{ st.min_equity_label }}</span></div>
+            <p class="ed-loan-note">{{ st.loan_and_cost_note }}</p>
+            <p class="ed-starter-safe">{{ st.safety_note }}</p>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </details>
   </section>
 
   <div class="ed-divider"></div>
@@ -107,9 +185,9 @@
     <p class="ed-sec-sub">각자의 계좌·종목·부동산 원본은 비공개로 보호하며, 합산 가용 자금의 최적 유동성 비중을 제안해요.</p>
 
     <svg class="ed-split-svg ed-mt14" viewBox="0 0 360 12" role="img" aria-label="주거·예식·비상 유동성 비중 바">
-      <rect x="0" y="0" width="282" height="12" rx="4" class="ed-split-blue"/>
-      <rect x="286" y="0" width="35" height="12" rx="4" class="ed-split-teal"/>
-      <rect x="325" y="0" width="35" height="12" rx="4" class="ed-split-slate"/>
+      <rect x="0" y="0" width="{{ view.ed.alloc_svg_h_w }}" height="12" rx="4" class="ed-split-blue"/>
+      <rect x="{{ view.ed.alloc_svg_w_x }}" y="0" width="{{ view.ed.alloc_svg_w_w }}" height="12" rx="4" class="ed-split-teal"/>
+      <rect x="{{ view.ed.alloc_svg_r_x }}" y="0" width="{{ view.ed.alloc_svg_r_w }}" height="12" rx="4" class="ed-split-slate"/>
     </svg>
 
     <ul class="ed-comp-list">
@@ -118,12 +196,12 @@
           <span class="ed-dot ed-dot-blue" aria-hidden="true"></span>
           <div>
             <span class="ed-comp-name">주거 계약·잔금 가용분</span>
-            <span class="ed-comp-tag">(전세보증금·매매 자기자본)</span>
+            <span class="ed-comp-tag">(전세보증금·매매 자기자본·취득부대비)</span>
           </div>
         </div>
         <div class="ed-comp-right tnum">
           <strong>{{ view.ed.alloc_housing }}</strong>
-          <span class="ed-flow-pct-blue">80%</span>
+          <span class="ed-flow-pct-blue">{{ view.ed.alloc_housing_pct }}</span>
         </div>
       </li>
       <li class="ed-comp-row">
@@ -131,12 +209,12 @@
           <span class="ed-dot ed-dot-teal" aria-hidden="true"></span>
           <div>
             <span class="ed-comp-name">예식·혼수 즉시 현금분</span>
-            <span class="ed-comp-tag">(단기 CMA·예적금 권장)</span>
+            <span class="ed-comp-tag">(실소요 상한 캡 · 단기 CMA 권장)</span>
           </div>
         </div>
         <div class="ed-comp-right tnum">
           <strong>{{ view.ed.alloc_wedding }}</strong>
-          <span class="ed-flow-pct-muted">10%</span>
+          <span class="ed-flow-pct-muted">{{ view.ed.alloc_wedding_pct }}</span>
         </div>
       </li>
       <li class="ed-comp-row">
@@ -144,16 +222,16 @@
           <span class="ed-dot ed-dot-slate" aria-hidden="true"></span>
           <div>
             <span class="ed-comp-name">입주·가족 안전 예비금</span>
-            <span class="ed-comp-tag">(6개월 생활·의료 완충)</span>
+            <span class="ed-comp-tag">(6개월 생활·의료 완충 상한 캡)</span>
           </div>
         </div>
         <div class="ed-comp-right tnum">
           <strong>{{ view.ed.alloc_reserve }}</strong>
-          <span class="ed-flow-pct-muted">10%</span>
+          <span class="ed-flow-pct-muted">{{ view.ed.alloc_reserve_pct }}</span>
         </div>
       </li>
     </ul>
-    <p class="ed-pub-note ed-mt8">원본 금액은 비공개로 합산되었어요 · 누구의 자산이 얼마인지는 서로에게 절대 공개되지 않아요</p>
+    <p class="ed-pub-note ed-mt8">{{ view.ed.alloc_rule_note }} · 누구의 자산이 얼마인지는 서로에게 절대 공개되지 않아요</p>
   </section>
 
   <div class="ed-divider"></div>
@@ -275,9 +353,9 @@
         <div class="ed-alloc-body">
           <div class="ed-alloc-top">
             <p class="ed-alloc-name">신혼집 (주거)</p>
-            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_housing }} <span class="ed-alloc-pct">(80%)</span></p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_housing }} <span class="ed-alloc-pct">({{ view.ed.alloc_housing_pct }})</span></p>
           </div>
-          <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+          <p class="ed-alloc-desc">예식·비상금 실소요 상한만 떼어 두고 대출 부담을 최소화하는 실질 주거 자기자본이에요.</p>
         </div>
       </div>
 
@@ -290,9 +368,9 @@
         <div class="ed-alloc-body">
           <div class="ed-alloc-top">
             <p class="ed-alloc-name">결혼·혼수·신혼여행</p>
-            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_wedding }} <span class="ed-alloc-pct">(10%)</span></p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_wedding }} <span class="ed-alloc-pct">({{ view.ed.alloc_wedding_pct }})</span></p>
           </div>
-          <p class="ed-alloc-desc">예식과 혼수 지출이 주거 자금을 침범하지 않는 선이에요.</p>
+          <p class="ed-alloc-desc">자산이 커져도 불필요하게 부풀지 않도록 실소요 상한 캡이 적용된 기준선이에요.</p>
         </div>
       </div>
 
@@ -305,9 +383,9 @@
         <div class="ed-alloc-body">
           <div class="ed-alloc-top">
             <p class="ed-alloc-name">신혼 비상금</p>
-            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_reserve }} <span class="ed-alloc-pct">(10%)</span></p>
+            <p class="ed-alloc-amt tnum">{{ view.ed.alloc_reserve }} <span class="ed-alloc-pct">({{ view.ed.alloc_reserve_pct }})</span></p>
           </div>
-          <p class="ed-alloc-desc">입주 후 6개월치 생활비로 남겨두는 돈이에요.</p>
+          <p class="ed-alloc-desc">입주 후 6개월치 생활비·돌발 지출 완충용으로 별도 분리해 두는 안전판이에요.</p>
         </div>
       </div>
     </div>
@@ -393,21 +471,28 @@
 
       <div class="ed-sim-sliders">
         <div class="ed-sim-row">
-          <div class="row-between nowrap-row">
+          <div class="ed-head-split">
             <label class="ed-sim-lbl" for="sim-couple-gift">양가 결혼 지원 예정 합계</label>
+            <div class="ed-chip-toggle" role="group" aria-label="증여 분담 방식">
+              <button type="button" class="ed-mini-chip is-on" data-sim-gift-split="even">양가 분담(3억 공제)</button>
+              <button type="button" class="ed-mini-chip" data-sim-gift-split="single">한쪽 집중(1.5억 공제)</button>
+            </div>
+          </div>
+          <div class="row-between nowrap-row ed-mt4">
+            <span class="ed-pub-note">예상 증여세 차감 후 주거 자기자본에 즉시 합산</span>
             <strong class="ed-sim-val tnum" data-sim-gift-val>0원</strong>
           </div>
-          <input id="sim-couple-gift" type="range" min="0" max="40000" step="1000" value="0" class="ed-range" data-sim-gift-input>
-          <p class="ed-sim-hint" data-sim-gift-note>혼인 증여재산공제 양가 합산 최대 3.0억 원까지 비과세 (1인당 1.5억)</p>
+          <input id="sim-couple-gift" type="range" min="0" max="50000" step="1000" value="0" class="ed-range" data-sim-gift-input>
+          <p class="ed-sim-hint" data-sim-gift-note>혼인 증여재산공제 양가 분담 시 최대 3.0억 원까지 비과세 (1인당 1.5억)</p>
         </div>
 
         <div class="ed-sim-row">
           <div class="row-between nowrap-row">
             <label class="ed-sim-lbl" for="sim-wedding-cost">예식·혼수·신혼여행 예산</label>
-            <strong class="ed-sim-val tnum" data-sim-wed-val>5,900만 원 (평균)</strong>
+            <strong class="ed-sim-val tnum" data-sim-wed-val>{{ view.plan.recommended_wedding_label }}</strong>
           </div>
-          <input id="sim-wedding-cost" type="range" min="2000" max="10000" step="500" value="5900" class="ed-range" data-sim-wed-input>
-          <p class="ed-sim-hint" data-sim-wed-note>2026 평균(5,912만 원) 대비 절감분은 신혼집 자기자본으로 바로 전환돼요</p>
+          <input id="sim-wedding-cost" type="range" min="1500" max="10000" step="500" value="{{ view.plan.recommended_wedding_manwon }}" class="ed-range" data-sim-wed-input>
+          <p class="ed-sim-hint" data-sim-wed-note>우리 구간 권장 예식비 기준 (전국 평균 5,900만 원) · 증감분이 위 6대 권역 자기자본에 바로 반영돼요</p>
         </div>
       </div>
 

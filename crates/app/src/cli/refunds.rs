@@ -80,9 +80,18 @@ pub async fn run(config: &Config, args: RefundsArgs) -> Result<(), Box<dyn std::
             }
             for row in rows {
                 let code = row.last_error_code.as_deref().unwrap_or("-");
+                let refunded = row
+                    .refunded_amount_won
+                    .map_or_else(|| "-".to_owned(), |v| v.to_string());
                 println!(
-                    "{} room={} status={} attempts={} code={} amount={}",
-                    row.id.0, row.room_id.0, row.status, row.attempts, code, row.amount_won
+                    "{} room={} status={} attempts={} code={} amount={} refunded={}",
+                    row.id.0,
+                    row.room_id.0,
+                    row.status,
+                    row.attempts,
+                    code,
+                    row.amount_won,
+                    refunded
                 );
             }
         }

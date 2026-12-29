@@ -10,6 +10,23 @@ use super::gateway::{
 use crate::rooms::{RoomId, record_expired_refund_event_once_in};
 
 pub const MAX_REFUND_ATTEMPTS: i32 = 5;
+pub const SINGLE_REPORT_PRICE_WON: i64 = 5_900;
+
+/// Computes the refund amount under the couple-bundle policy:
+/// - `single_report_delivered == false` (0-person expiry, held-room expiry, or duplicate/late payment):
+///   100% full refund (`paid_amount_won`).
+/// - `single_report_delivered == true` (1-person verified report already delivered before partner expiry/cancel):
+///   retains `SINGLE_REPORT_PRICE_WON` (5,900원) and refunds the unused partner share (`4,000원` on a `9,900원` room).
+pub fn compute_refund_amount_won(paid_amount_won: i64, single_report_delivered: bool) -> i64 {
+    if !single_report_delivered || paid_amount_won <= 0 {
+        return paid_amount_won;
+    }
+    if paid_amount_won > SINGLE_REPORT_PRICE_WON {
+        paid_amount_won - SINGLE_REPORT_PRICE_WON
+    } else {
+        ((paid_amount_won * 4_000) / 9_900).clamp(1, paid_amount_won)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefundPolicy {
@@ -44,6 +61,7 @@ pub struct PaymentRow {
     pub room_id: RoomId,
     pub provider: String,
     pub amount_won: i64,
+    pub refunded_amount_won: Option<i64>,
     pub status: PaymentStatus,
     pub attempts: i32,
     pub last_error_code: Option<String>,
@@ -86,6 +104,7 @@ async fn commit_refunded_payment(
     payment_id: PaymentId,
     room_id: RoomId,
     attempts: i32,
+    refunded_amount_won: i64,
     allowed_statuses: &[&str],
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
@@ -94,14 +113,16 @@ async fn commit_refunded_payment(
         "UPDATE payments
          SET status = 'REFUNDED',
              attempts = $2,
+             refunded_amount_won = $3,
              last_error_code = NULL,
-             refunded_at = $3,
-             updated_at = $3
-         WHERE id = $1 AND status = ANY($4)
+             refunded_at = $4,
+             updated_at = $4
+         WHERE id = $1 AND status = ANY($5)
          RETURNING id",
     )
     .bind(payment_id.0)
     .bind(attempts)
+    .bind(refunded_amount_won)
     .bind(now)
     .bind(allowed_statuses)
     .fetch_optional(&mut *tx)
@@ -121,15 +142,36 @@ pub async fn try_cancel_immediately(
     payment_id: PaymentId,
     now: OffsetDateTime,
 ) -> Result<PaymentStatus, sqlx::Error> {
-    let row: Option<(Uuid, String, i64, i32, String)> = sqlx::query_as(
-        "SELECT room_id, payment_key, amount_won, attempts, status
-         FROM payments
-         WHERE id = $1",
+    let row: Option<(Uuid, String, i64, i32, String, bool)> = sqlx::query_as(
+        "SELECT p.room_id,
+                p.payment_key,
+                p.amount_won,
+                p.attempts,
+                p.status,
+                (
+                    EXISTS (
+                        SELECT 1
+                        FROM room_events e
+                        WHERE e.room_id = p.room_id
+                          AND e.event = 'TTL_EXPIRED'
+                          AND e.from_status = 'WAITING_FOR_PARTNER'
+                    )
+                    AND p.id = (
+                        SELECT p0.id
+                        FROM payments p0
+                        WHERE p0.room_id = p.room_id
+                        ORDER BY p0.created_at ASC, p0.id ASC
+                        LIMIT 1
+                    )
+                ) AS single_delivered
+         FROM payments p
+         WHERE p.id = $1",
     )
     .bind(payment_id.0)
     .fetch_optional(pool)
     .await?;
-    let Some((room_id, payment_key, amount_won, attempts, status_raw)) = row else {
+    let Some((room_id, payment_key, amount_won, attempts, status_raw, single_delivered)) = row
+    else {
         return Ok(PaymentStatus::RefundDue);
     };
     let status: PaymentStatus = status_raw
@@ -139,12 +181,13 @@ pub async fn try_cancel_immediately(
         return Ok(status);
     }
 
+    let refund_amount_won = compute_refund_amount_won(amount_won, single_delivered);
     let next_attempts = attempts + 1;
     let cancel_result = gateway
         .cancel(CancelRequest {
             room_id: RoomId(room_id),
             payment_key,
-            amount_won,
+            amount_won: refund_amount_won,
             idempotency_key: refund_idempotency_key(payment_id),
         })
         .await;
@@ -155,6 +198,7 @@ pub async fn try_cancel_immediately(
                 payment_id,
                 RoomId(room_id),
                 next_attempts,
+                refund_amount_won,
                 &["REFUND_DUE"],
                 now,
             )
@@ -202,6 +246,17 @@ pub async fn try_cancel_immediately(
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct DuePaymentRow {
+    id: Uuid,
+    room_id: Uuid,
+    payment_key: String,
+    amount_won: i64,
+    attempts: i32,
+    last_error_code: Option<String>,
+    single_delivered: bool,
+}
+
 /// Processes `REFUND_DUE` payments without holding DB locks across gateway I/O or backoff sleeps,
 /// relying on deterministic refund idempotency keys and conditional state updates.
 pub async fn sweep_due(
@@ -215,11 +270,32 @@ pub async fn sweep_due(
     let max_attempts = policy.max_attempts.max(1);
 
     loop {
-        let due: Vec<(Uuid, Uuid, String, i64, i32, Option<String>)> = sqlx::query_as(
-            "SELECT id, room_id, payment_key, amount_won, attempts, last_error_code
-             FROM payments
-             WHERE status = 'REFUND_DUE'
-             ORDER BY updated_at, id
+        let due: Vec<DuePaymentRow> = sqlx::query_as(
+            "SELECT p.id,
+                    p.room_id,
+                    p.payment_key,
+                    p.amount_won,
+                    p.attempts,
+                    p.last_error_code,
+                    (
+                        EXISTS (
+                            SELECT 1
+                            FROM room_events e
+                            WHERE e.room_id = p.room_id
+                              AND e.event = 'TTL_EXPIRED'
+                              AND e.from_status = 'WAITING_FOR_PARTNER'
+                        )
+                        AND p.id = (
+                            SELECT p0.id
+                            FROM payments p0
+                            WHERE p0.room_id = p.room_id
+                            ORDER BY p0.created_at ASC, p0.id ASC
+                            LIMIT 1
+                        )
+                    ) AS single_delivered
+             FROM payments p
+             WHERE p.status = 'REFUND_DUE'
+             ORDER BY p.updated_at, p.id
              LIMIT $1",
         )
         .bind(SWEEP_BATCH)
@@ -230,19 +306,23 @@ pub async fn sweep_due(
         }
         let batch_len = due.len() as i64;
 
-        for (id, room_id, payment_key, amount_won, mut attempts, existing_error) in due {
-            let payment_id = PaymentId(id);
+        for row in due {
+            let payment_id = PaymentId(row.id);
+            let refund_amount_won = compute_refund_amount_won(row.amount_won, row.single_delivered);
             let idempotency_key = refund_idempotency_key(payment_id);
+            let mut attempts = row.attempts;
             let mut succeeded = false;
-            let mut last_code = existing_error.unwrap_or_else(|| String::from("UNKNOWN"));
+            let mut last_code = row
+                .last_error_code
+                .unwrap_or_else(|| String::from("UNKNOWN"));
 
             while attempts < max_attempts {
                 attempts += 1;
                 let res = gateway
                     .cancel(CancelRequest {
-                        room_id: RoomId(room_id),
-                        payment_key: payment_key.clone(),
-                        amount_won,
+                        room_id: RoomId(row.room_id),
+                        payment_key: row.payment_key.clone(),
+                        amount_won: refund_amount_won,
                         idempotency_key: idempotency_key.clone(),
                     })
                     .await;
@@ -266,8 +346,9 @@ pub async fn sweep_due(
                 if commit_refunded_payment(
                     pool,
                     payment_id,
-                    RoomId(room_id),
+                    RoomId(row.room_id),
                     attempts,
+                    refund_amount_won,
                     &["REFUND_DUE"],
                     now,
                 )
@@ -276,7 +357,7 @@ pub async fn sweep_due(
                     report.refunded += 1;
                 }
             } else {
-                let mut tx = begin_room_locked_tx(pool, RoomId(room_id)).await?;
+                let mut tx = begin_room_locked_tx(pool, RoomId(row.room_id)).await?;
                 let updated: Option<Uuid> = sqlx::query_scalar(
                     "UPDATE payments
                      SET status = 'REFUND_FAILED',
@@ -317,15 +398,36 @@ pub async fn retry_refund(
     payment_id: PaymentId,
     now: OffsetDateTime,
 ) -> Result<RetryOutcome, RefundError> {
-    let row: Option<(Uuid, String, i64, String, i32)> = sqlx::query_as(
-        "SELECT room_id, payment_key, amount_won, status, attempts
-         FROM payments
-         WHERE id = $1",
+    let row: Option<(Uuid, String, i64, String, i32, bool)> = sqlx::query_as(
+        "SELECT p.room_id,
+                p.payment_key,
+                p.amount_won,
+                p.status,
+                p.attempts,
+                (
+                    EXISTS (
+                        SELECT 1
+                        FROM room_events e
+                        WHERE e.room_id = p.room_id
+                          AND e.event = 'TTL_EXPIRED'
+                          AND e.from_status = 'WAITING_FOR_PARTNER'
+                    )
+                    AND p.id = (
+                        SELECT p0.id
+                        FROM payments p0
+                        WHERE p0.room_id = p.room_id
+                        ORDER BY p0.created_at ASC, p0.id ASC
+                        LIMIT 1
+                    )
+                ) AS single_delivered
+         FROM payments p
+         WHERE p.id = $1",
     )
     .bind(payment_id.0)
     .fetch_optional(pool)
     .await?;
-    let Some((room_id, payment_key, amount_won, status_raw, attempts)) = row else {
+    let Some((room_id, payment_key, amount_won, status_raw, attempts, single_delivered)) = row
+    else {
         return Err(RefundError::NotFound(payment_id.0));
     };
     let status: PaymentStatus = status_raw
@@ -337,12 +439,13 @@ pub async fn retry_refund(
         PaymentStatus::RefundDue | PaymentStatus::RefundFailed => {}
     }
 
+    let refund_amount_won = compute_refund_amount_won(amount_won, single_delivered);
     let next_attempts = attempts + 1;
     let res = gateway
         .cancel(CancelRequest {
             room_id: RoomId(room_id),
             payment_key,
-            amount_won,
+            amount_won: refund_amount_won,
             idempotency_key: refund_idempotency_key(payment_id),
         })
         .await;
@@ -353,6 +456,7 @@ pub async fn retry_refund(
                 payment_id,
                 RoomId(room_id),
                 next_attempts,
+                refund_amount_won,
                 &["REFUND_DUE", "REFUND_FAILED"],
                 now,
             )
@@ -409,6 +513,7 @@ struct PaymentDbRow {
     room_id: Uuid,
     provider: String,
     amount_won: i64,
+    refunded_amount_won: Option<i64>,
     status: String,
     attempts: i32,
     last_error_code: Option<String>,
@@ -423,8 +528,8 @@ pub async fn list_payments(
 ) -> Result<Vec<PaymentRow>, sqlx::Error> {
     let rows: Vec<PaymentDbRow> = if failed_only {
         sqlx::query_as(
-            "SELECT id, room_id, provider, amount_won, status, attempts, last_error_code,
-                    created_at, updated_at, refunded_at
+            "SELECT id, room_id, provider, amount_won, refunded_amount_won, status, attempts,
+                    last_error_code, created_at, updated_at, refunded_at
              FROM payments
              WHERE status = 'REFUND_FAILED'
              ORDER BY updated_at DESC, id DESC",
@@ -433,8 +538,8 @@ pub async fn list_payments(
         .await?
     } else {
         sqlx::query_as(
-            "SELECT id, room_id, provider, amount_won, status, attempts, last_error_code,
-                    created_at, updated_at, refunded_at
+            "SELECT id, room_id, provider, amount_won, refunded_amount_won, status, attempts,
+                    last_error_code, created_at, updated_at, refunded_at
              FROM payments
              ORDER BY created_at DESC, id DESC",
         )
@@ -452,6 +557,7 @@ pub async fn list_payments(
                 room_id: RoomId(row.room_id),
                 provider: row.provider,
                 amount_won: row.amount_won,
+                refunded_amount_won: row.refunded_amount_won,
                 status,
                 attempts: row.attempts,
                 last_error_code: row.last_error_code,

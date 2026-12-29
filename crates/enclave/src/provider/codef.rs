@@ -925,10 +925,15 @@ impl CodefProvider {
             };
             self.set_progress(&handle, 1, total_steps, label, !waiting_for_push1);
         } else {
+            let total_steps = if Self::should_run_wetax(identity.expose()) {
+                8
+            } else {
+                7
+            };
             self.set_progress(
                 &handle,
                 1,
-                7,
+                total_steps,
                 "홈택스 소득금액증명 (3개년)",
                 !waiting_for_push1,
             );
@@ -1380,72 +1385,10 @@ impl CodefProvider {
                 })
                 .collect();
 
-            // Push 3 (위택스 재산세): auto-discover owned homes and back-calculate official/market
-            // price bands with zero address typing. Raw WeTax JSON is scrubbed in place before return.
+            // Push 3 (위택스 재산세): optional homeowner property-tax lookup for official price bands.
             let housing: Option<ScrapedHousing> = if run_wetax {
-                self.set_progress(
-                    handle,
-                    3,
-                    total_steps,
-                    "3단계 · 위택스 재산세 · 보유 주택 공시가격",
-                    true,
-                );
-                let today = CivilDate::from_unix_korea(UnixSeconds::now().0);
-                let wetax_batch_id = format!("vc-wt-{}", Self::random_hex_16());
-                let wetax_body = build_wetax_payment_body(identity, method, &wetax_batch_id, today);
-                let mut payloads: Vec<Value> = Vec::with_capacity(2);
-                match self
-                    .expect_ok_at_step(
-                        handle,
-                        WETAX_PAYMENT_RESULT_PATH,
-                        &wetax_body,
-                        "wetax_payment_result",
-                        3,
-                    )
+                self.fetch_wetax_housing(handle, identity, method, 3, total_steps)
                     .await
-                {
-                    Ok(data) => payloads.push(data),
-                    Err(ProviderError::NotFound) => {}
-                    Err(err) => {
-                        if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
-                            eprintln!("codef-debug: wetax_payment_result skipped: {err}");
-                        }
-                    }
-                }
-                if payloads.is_empty()
-                    && let Ok(data) = self
-                        .expect_ok_at_step(
-                            handle,
-                            WETAX_PAYMENT_CONFIRM_PATH,
-                            &wetax_body,
-                            "wetax_payment_confirm",
-                            3,
-                        )
-                        .await
-                {
-                    payloads.push(data);
-                }
-                let parsed = if payloads.is_empty() {
-                    None
-                } else {
-                    let res = parse_wetax_housing(&payloads, self.config.allow_masked_sandbox);
-                    if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
-                        match &res {
-                            Ok(h) => eprintln!(
-                                "codef-debug: wetax parsed property_count={} has_base={}",
-                                h.property_count,
-                                h.tax_base_won > 0
-                            ),
-                            Err(err) => eprintln!("codef-debug: wetax parse error: {err}"),
-                        }
-                    }
-                    res.ok()
-                };
-                for p in &mut payloads {
-                    scrub_json_value(p);
-                }
-                drop(payloads);
-                parsed
             } else {
                 None
             };
@@ -1478,6 +1421,8 @@ impl CodefProvider {
             });
         }
 
+        let run_wetax = Self::should_run_wetax(identity);
+        let total_steps = if run_wetax { 8 } else { 7 };
         let yeartax_batch_id = format!("vc-yt-{}", Self::random_hex_16());
         let nhis_batch_id = format!("vc-nh-{}", Self::random_hex_16());
         let gov24_batch_id = format!("vc-gv-{}", Self::random_hex_16());
@@ -1486,7 +1431,7 @@ impl CodefProvider {
         self.set_progress(
             handle,
             1,
-            7,
+            total_steps,
             "홈택스 소득금액증명 (3개년)",
             two_way_opt.is_none(),
         );
@@ -1585,7 +1530,7 @@ impl CodefProvider {
                 1 => "연말정산 카드·현금영수증 (2/3년)",
                 _ => "연말정산 카드·현금영수증 (3/3년)",
             };
-            self.set_progress(handle, (idx as u8) + 2, 7, label, true);
+            self.set_progress(handle, (idx as u8) + 2, total_steps, label, true);
             let body = build_income_tax_credit_body(identity, method, &yeartax_batch_id, year);
             let data = self
                 .expect_ok(handle, INCOME_TAX_CREDIT_PATH, &body, "income_tax_credit")
@@ -1602,7 +1547,13 @@ impl CodefProvider {
         }
 
         // 3. 국민건강보험공단 보험료 납부확인서 (covers annual health_paid + health arrears).
-        self.set_progress(handle, 5, 7, "건강보험료 납부확인서 (3개년)", true);
+        self.set_progress(
+            handle,
+            5,
+            total_steps,
+            "건강보험료 납부확인서 (3개년)",
+            true,
+        );
         let nhis_body = build_nhis_payment_body(identity, method, &nhis_batch_id, years);
         let nhis_data = self
             .expect_ok(handle, NHIS_PAYMENT_PATH, &nhis_body, "nhis_payment")
@@ -1610,7 +1561,7 @@ impl CodefProvider {
         let nhis = parse_nhis_payment(nhis_data, years, self.config.allow_masked_sandbox)?;
 
         // 4. 국세 납세증명서 (홈택스, same 0001 batch id as proof_income).
-        self.set_progress(handle, 6, 7, "국세 납세증명서", true);
+        self.set_progress(handle, 6, total_steps, "국세 납세증명서", true);
         let nat_body = build_national_tax_body(identity, method, &hometax_batch_id);
         let nat_data = self
             .expect_ok(handle, NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
@@ -1618,12 +1569,20 @@ impl CodefProvider {
         let national_tax = parse_national_tax_arrears(nat_data)?;
 
         // 5. 지방세 납세증명 (정부24).
-        self.set_progress(handle, 7, 7, "지방세 납세증명서", true);
+        self.set_progress(handle, 7, total_steps, "지방세 납세증명서", true);
         let loc_body = build_local_tax_body(identity, method, &gov24_batch_id);
         let loc_data = self
             .expect_ok(handle, LOCAL_TAX_CERT_PATH, &loc_body, "local_tax")
             .await?;
         let local_tax = parse_local_tax_arrears(loc_data)?;
+
+        // 6. Optional homeowner WeTax housing lookup (only when user opts in via toggle).
+        let housing = if run_wetax {
+            self.fetch_wetax_housing(handle, identity, method, 8, total_steps)
+                .await
+        } else {
+            None
+        };
 
         // Assemble Scrape strictly in requested years order.
         let mut income_map: HashMap<u16, super::scrape::IncomeStatement> = HashMap::new();
@@ -1666,7 +1625,7 @@ impl CodefProvider {
                 local_tax: Some(local_tax),
                 health_premium: Some(nhis.has_arrears),
             },
-            housing: None,
+            housing,
             signals: ScrapeSignals {
                 nhis_current_annual_wage_est: nhis.current_annual_wage_est,
                 institutional_savings_3y_won: full_inst_sav_3y,
@@ -1677,6 +1636,78 @@ impl CodefProvider {
                 detected_dependents: full_max_deps,
             },
         })
+    }
+
+    async fn fetch_wetax_housing(
+        &self,
+        handle: &Handle,
+        identity: &Identity,
+        method: AuthMethod,
+        step: u8,
+        total_steps: u8,
+    ) -> Option<ScrapedHousing> {
+        let label = if step == 3 {
+            "3단계 · 위택스 재산세 · 보유 주택 공시가격"
+        } else {
+            "위택스 재산세 · 보유 주택 공시가격"
+        };
+        self.set_progress(handle, step, total_steps, label, true);
+        let today = CivilDate::from_unix_korea(UnixSeconds::now().0);
+        let wetax_batch_id = format!("vc-wt-{}", Self::random_hex_16());
+        let wetax_body = build_wetax_payment_body(identity, method, &wetax_batch_id, today);
+        let mut payloads: Vec<Value> = Vec::with_capacity(2);
+        match self
+            .expect_ok_at_step(
+                handle,
+                WETAX_PAYMENT_RESULT_PATH,
+                &wetax_body,
+                "wetax_payment_result",
+                step,
+            )
+            .await
+        {
+            Ok(data) => payloads.push(data),
+            Err(ProviderError::NotFound) => {}
+            Err(err) => {
+                if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
+                    eprintln!("codef-debug: wetax_payment_result skipped: {err}");
+                }
+            }
+        }
+        if payloads.is_empty()
+            && let Ok(data) = self
+                .expect_ok_at_step(
+                    handle,
+                    WETAX_PAYMENT_CONFIRM_PATH,
+                    &wetax_body,
+                    "wetax_payment_confirm",
+                    step,
+                )
+                .await
+        {
+            payloads.push(data);
+        }
+        let parsed = if payloads.is_empty() {
+            None
+        } else {
+            let res = parse_wetax_housing(&payloads, self.config.allow_masked_sandbox);
+            if cfg!(debug_assertions) && self.config.env != CodefEnv::Production {
+                match &res {
+                    Ok(h) => eprintln!(
+                        "codef-debug: wetax parsed property_count={} has_base={}",
+                        h.property_count,
+                        h.tax_base_won > 0
+                    ),
+                    Err(err) => eprintln!("codef-debug: wetax parse error: {err}"),
+                }
+            }
+            res.ok()
+        };
+        for p in &mut payloads {
+            scrub_json_value(p);
+        }
+        drop(payloads);
+        parsed
     }
 
     async fn resolve_queued_yeartax(

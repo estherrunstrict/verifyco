@@ -2227,6 +2227,25 @@ body[data-page="questions"] .field-label {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
+.ed-region-chips {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ed-region-chips .ed-seg-chip {
+  padding: 6px 11px;
+  font-size: 12px;
+  background: #f2f4f6;
+  border: 1px solid transparent;
+}
+.ed-region-chips .ed-seg-chip.is-on {
+  background: #e8f3ff;
+  border-color: rgba(49, 130, 246, 0.34);
+  color: #1b64da;
+  box-shadow: none;
+}
+
 .ed-ready-stack {
   margin-top: 18px;
   display: flex;
@@ -2388,4 +2407,80 @@ body[data-page="questions"] .field-label {
 .ed-fam-check-ul strong {
   color: #191f28;
   font-weight: 700;
+}
+
+.wetax-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-subtle);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 140ms var(--ease-smooth), background 140ms var(--ease-smooth);
+}
+.wetax-toggle:has(.wetax-toggle-input:checked) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.wetax-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.wetax-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.wetax-toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.wetax-toggle-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  word-break: keep-all;
+}
+.wetax-switch {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.18);
+  position: relative;
+  transition: background 160ms var(--ease-smooth);
+}
+.wetax-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 160ms var(--ease-smooth);
+}
+.wetax-toggle-input:checked ~ .wetax-switch {
+  background: var(--accent);
+}
+.wetax-toggle-input:checked ~ .wetax-switch::after {
+  transform: translateX(18px);
+}
+.wetax-toggle-input:focus-visible ~ .wetax-switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

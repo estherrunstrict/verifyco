@@ -55,7 +55,7 @@
 }
 </script>
 {% endblock %}
-{% block stylesheet %}<link rel="stylesheet" href="/static/home.css">{% endblock %}
+{% block stylesheet %}<link rel="stylesheet" href="/static/home.css?v={{ crate::http::room::HOME_CSS_HASH }}">{% endblock %}
 {% block body %}class="wp-canvas" data-page="guide"{% endblock %}
 {% block shell %}
 <div class="wp-frame">
@@ -164,7 +164,7 @@
       <section class="fp-guide-cta" aria-label="바로 시작하기">
         <div>
           <h2 class="fp-guide-h2">지금 두 사람에게 맞는 방식으로 시작해 보세요.</h2>
-          <p class="fp-guide-lead">무료 계산은 0원, 간편인증 리포트는 2인 방 1회 {{ verified_price_display }}이에요. 7일 안에 끝나지 않으면 전액 자동 환불돼요.</p>
+          <p class="fp-guide-lead">무료 계산은 0원, 간편인증 리포트는 2인 커플 패키지 {{ verified_price_display }}(1인당 4,950원)이에요. 인증 전 미완료 시 전액, 1인 완료 후 미참여 시 파트너분 4,000원이 자동 환불돼요.</p>
         </div>
         <div class="wp-hero-actions">
           <a class="wp-btn wp-btn-orange" href="/?mode=verified">간편인증 시작 · {{ verified_price_display }}</a>

@@ -63,6 +63,7 @@
 <button type="button" class="btn btn-outline btn-sm" data-go="/r/{{ token }}/report"><img class="fp-emo fp-emo-xs" src="/static/icon-scan.png" alt="" width="20" height="20"> 대기 화면</button>
 </div>
 <p class="copy-feedback center" data-copied aria-live="polite"></p>
+{% if can_cancel_refund %}<button type="button" class="btn btn-outline btn-sm" data-action="cancel-room" data-refund-won="{{ cancel_refund_won }}" data-partial="{% if is_partial_refund %}true{% else %}false{% endif %}">초대 취소 · {{ cancel_refund_won }} 즉시 환불</button>{% endif %}
 </div>
 </div>
 {% endblock %}

@@ -1183,6 +1183,12 @@
           if (a10a && ed.alloc_wedding) a10a.textContent = ed.alloc_wedding;
           const a10b = one("[data-ed-priv-alloc-10b]");
           if (a10b && ed.alloc_reserve) a10b.textContent = ed.alloc_reserve;
+          const pH = one("[data-ed-priv-alloc-h-pct]");
+          if (pH && ed.alloc_housing_pct) pH.textContent = "(" + ed.alloc_housing_pct + ")";
+          const pW = one("[data-ed-priv-alloc-w-pct]");
+          if (pW && ed.alloc_wedding_pct) pW.textContent = "(" + ed.alloc_wedding_pct + ")";
+          const pR = one("[data-ed-priv-alloc-r-pct]");
+          if (pR && ed.alloc_reserve_pct) pR.textContent = "(" + ed.alloc_reserve_pct + ")";
         }
       }
       renderDecileTrack(one("[data-private-deciles]"), pr.percentile);
@@ -1970,6 +1976,35 @@
     }
   }
 
+  async function cancelRoomAndRefund(button) {
+    const refundWon = button.dataset.refundWon || "";
+    const isPartial = button.dataset.partial === "true";
+    const msg = isPartial
+      ? "초대를 취소하고 " + refundWon + "을 즉시 부분 환불할까요?\n(1인 간편인증 리포트 이용료 5,900원은 제외되며, 기존 초대 링크는 만료됩니다.)"
+      : "방을 취소하고 " + refundWon + " 전액을 즉시 환불할까요?\n취소하면 초대 링크는 바로 만료됩니다.";
+    if (!window.confirm(msg)) return;
+    button.disabled = true;
+    const orig = button.textContent;
+    button.textContent = "취소 · 환불 처리 중…";
+    try {
+      const res = await fetch("/api/r/" + token() + "/purge", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      clearActiveAuth();
+      clearSavedFragment();
+      location.reload();
+    } catch {
+      button.disabled = false;
+      button.textContent = orig;
+      const fb = one("[data-copied]");
+      if (fb) {
+        fb.textContent = "취소 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
+      }
+    }
+  }
+
   function formatSimMan(man) {
     if (man <= 0) return "0원";
     const eok = Math.floor(man / 10000);
@@ -1989,19 +2024,537 @@
     return abs.toLocaleString("ko-KR") + "만";
   }
 
-  const COUPLE_REGIONS_2026 = {
-    mapo: { name: "서울 마포·성동", jeonse: 65000, buy: 135000 },
-    seoul: { name: "서울 평균(24평)", jeonse: 54000, buy: 108000 },
-    metro: { name: "수도권 주요 역세권", jeonse: 40000, buy: 74000 },
+  const DEFAULT_MARKET_SNAPSHOT = {
+    meta: {
+      edition: "2026.12",
+      updated_on: "2026-12-27",
+      next_review_on: "2027-01-27",
+      cadence_days: 31,
+      unit_area_label: "전용 59㎡(24평)",
+    },
+    regulation: {
+      metro_first_time_ltv_pct: 70,
+      metro_general_ltv_pct: 40,
+      mortgage_cap_tier1_price_manwon: 150000,
+      mortgage_cap_tier1_limit_manwon: 60000,
+      mortgage_cap_tier2_price_manwon: 250000,
+      mortgage_cap_tier2_limit_manwon: 40000,
+      mortgage_cap_tier3_limit_manwon: 20000,
+      dsr_cap_pct: 40,
+      periodic_annual_cost_per_eok_won: 6738000,
+      variable_annual_cost_per_eok_won: 8145000,
+      jeonse_ltv_pct: 80,
+      commercial_jeonse_max_manwon: 45000,
+      commercial_jeonse_income_mult_permille: 3800,
+      one_home_jeonse_cap_manwon: 20000,
+      buy_closing_low_permille: 18,
+      buy_closing_mid_permille: 28,
+      buy_closing_high_permille: 42,
+      jeonse_closing_permille: 6,
+    },
+    policy_loans: {
+      beotimmok_couple_gross_max_manwon: 7500,
+      beotimmok_solo_gross_max_manwon: 5000,
+      beotimmok_net_asset_cap_manwon: 34500,
+      beotimmok_deposit_cap_manwon: 40000,
+      beotimmok_max_limit_manwon: 25000,
+      beotimmok_rate_min_bp: 190,
+      beotimmok_rate_max_bp: 330,
+      beotimmok_solo_surcharge_bp: 30,
+      didimdol_couple_gross_max_manwon: 8500,
+      didimdol_solo_gross_max_manwon: 6000,
+      didimdol_net_asset_cap_manwon: 51100,
+      didimdol_price_cap_manwon: 60000,
+      didimdol_max_limit_manwon: 32000,
+      didimdol_rate_min_bp: 255,
+      didimdol_rate_max_bp: 385,
+      bogeumjari_couple_gross_max_manwon: 8500,
+      bogeumjari_solo_gross_max_manwon: 7000,
+      bogeumjari_price_cap_manwon: 60000,
+      bogeumjari_max_limit_manwon: 42000,
+      bogeumjari_rate_min_bp: 465,
+      bogeumjari_rate_max_bp: 495,
+      newborn_dual_gross_max_manwon: 20000,
+      newborn_each_gross_max_manwon: 13000,
+      newborn_buy_price_cap_manwon: 90000,
+      newborn_buy_net_asset_cap_manwon: 51100,
+      newborn_buy_max_limit_manwon: 40000,
+      newborn_jeonse_deposit_cap_manwon: 50000,
+      newborn_jeonse_net_asset_cap_manwon: 34500,
+      newborn_jeonse_max_limit_manwon: 24000,
+    },
+    wedding_and_gift: {
+      average_wedding_cost_manwon: 5900,
+      frugal_wedding_cost_manwon: 3000,
+      gift_tax_free_single_manwon: 15000,
+      gift_tax_free_couple_manwon: 30000,
+    },
+    budget_allocation: {
+      tier1_edge_manwon: 10000,
+      tier2_edge_manwon: 30000,
+      tier3_edge_manwon: 60000,
+      wedding_marginal_pcts: [22, 12, 6, 3],
+      wedding_couple_cap_manwon: 8000,
+      wedding_single_cap_manwon: 4800,
+      reserve_marginal_pcts: [13, 8, 5, 3],
+      reserve_couple_cap_manwon: 7000,
+      reserve_single_cap_manwon: 4200,
+    },
+    regions: [
+      { id: "gangnam", chip: "강남3구·용산", name: "서울 강남·서초·송파·용산", district_hint: "잠실·개포·반포·한강로 24평 평균 · 15억↑ 주담대 4억 상한", jeonse_manwon: 88000, buy_manwon: 198000 },
+      { id: "mapo", chip: "마포·성동", name: "서울 마포·성동·광진", district_hint: "공덕·아현·옥수·행당 24평 평균 · 주담대 6억 상한", jeonse_manwon: 72000, buy_manwon: 148000 },
+      { id: "seoul_mid", chip: "영등포·동작·강동", name: "서울 영등포·동작·강동", district_hint: "서울 24평 평균권 · HUG 반환보증(7억↓) 안정권", jeonse_manwon: 58000, buy_manwon: 114000 },
+      { id: "gyeonggi_prime", chip: "분당·과천·광명", name: "경기 분당·과천·광명", district_hint: "판교·강남 직주근접 수도권 상급지 · 주담대 6억 상한", jeonse_manwon: 60000, buy_manwon: 122000 },
+      { id: "seoul_entry", chip: "노원·강서·관악", name: "서울 강서·노원·관악", district_hint: "인서울 실속 진입권 · 출산 시 신생아특례(9억↓) 매매권", jeonse_manwon: 42000, buy_manwon: 76000 },
+      { id: "metro_station", chip: "수도권 역세권(6억↓)", name: "수도권 GTX·역세권", district_hint: "수원·안양·구리·김포 · 버팀목(4억↓)·디딤돌(6억↓) 적격", jeonse_manwon: 35000, buy_manwon: 58000 },
+    ],
+    starter_tracks: [
+      {
+        id: "small_safe_jeonse",
+        name: "인서울·수도권 소형(15~18평) 안전 전세",
+        target_label: "주거용 오피스텔·소형 아파트 · 보증금 ~2.2억",
+        deposit_manwon: 22000,
+        min_own_equity_manwon: 3800,
+        net_asset_cap_manwon: 0,
+        gross_income_cap_manwon: 0,
+      },
+      {
+        id: "public_newlywed_rental",
+        name: "SH·LH 신혼·신생아 매입·전세임대 · 미리내집",
+        target_label: "시세 30~80% 공공임대 · 보증금 ~0.6~1.2억",
+        deposit_manwon: 8000,
+        min_own_equity_manwon: 1300,
+        net_asset_cap_manwon: 36200,
+        gross_income_cap_manwon: 17500,
+      },
+      {
+        id: "semi_jeonse_stepping_stone",
+        name: "보증부 월세·반전세 징검다리 + 24평 적립",
+        target_label: "신용대출 없는 안전 출발 · 보증금 ~2,000~4,000만",
+        deposit_manwon: 3000,
+        min_own_equity_manwon: 0,
+        net_asset_cap_manwon: 0,
+        gross_income_cap_manwon: 0,
+      },
+    ],
   };
+
+  function parseMarketSnapshot(el) {
+    if (el && el.dataset && el.dataset.marketJson) {
+      try {
+        const parsed = JSON.parse(el.dataset.marketJson);
+        if (parsed && Array.isArray(parsed.regions) && parsed.regions.length > 0 && parsed.regulation) {
+          return parsed;
+        }
+      } catch {
+        // Fallback to embedded snapshot.
+      }
+    }
+    return DEFAULT_MARKET_SNAPSHOT;
+  }
+
+  function roundTenMan(v) {
+    const n = Math.round(Number(v || 0));
+    return n <= 0 ? 0 : Math.floor((n + 5) / 10) * 10;
+  }
+
+  function progressivePiecewiseMan(mkt, capitalMan, pcts, capMan) {
+    const x = Math.max(0, Math.round(capitalMan));
+    if (x === 0) return 0;
+    const ba = mkt.budget_allocation;
+    const t1 = Math.min(x, ba.tier1_edge_manwon);
+    const t2 = Math.max(0, Math.min(x - ba.tier1_edge_manwon, ba.tier2_edge_manwon - ba.tier1_edge_manwon));
+    const t3 = Math.max(0, Math.min(x - ba.tier2_edge_manwon, ba.tier3_edge_manwon - ba.tier2_edge_manwon));
+    const t4 = Math.max(0, x - ba.tier3_edge_manwon);
+    const raw = Math.floor((t1 * pcts[0] + t2 * pcts[1] + t3 * pcts[2] + t4 * pcts[3] + 50) / 100);
+    return Math.min(roundTenMan(raw), capMan, Math.floor(x / 2));
+  }
+
+  function allocateMarketBudget(mkt, capitalMan, isSingle) {
+    const total = roundTenMan(Math.max(0, capitalMan));
+    const ba = mkt.budget_allocation;
+    const wCap = isSingle ? ba.wedding_single_cap_manwon : ba.wedding_couple_cap_manwon;
+    const rCap = isSingle ? ba.reserve_single_cap_manwon : ba.reserve_couple_cap_manwon;
+    if (total === 0) {
+      return {
+        totalMan: 0,
+        housingMan: 0,
+        weddingMan: 0,
+        reserveMan: 0,
+        housingPct: 70,
+        weddingPct: 18,
+        reservePct: 12,
+        svgHW: 248,
+        svgWX: 252,
+        svgWW: 62,
+        svgRX: 318,
+        svgRW: 42,
+      };
+    }
+    const wedding = progressivePiecewiseMan(mkt, total, ba.wedding_marginal_pcts, wCap);
+    const reserve = progressivePiecewiseMan(mkt, total, ba.reserve_marginal_pcts, rCap);
+    const housing = Math.max(0, total - wedding - reserve);
+    const weddingPct = Math.max(2, Math.min(35, Math.floor((wedding * 100 + Math.floor(total / 2)) / total)));
+    const reservePct = Math.max(2, Math.min(25, Math.floor((reserve * 100 + Math.floor(total / 2)) / total)));
+    const housingPct = Math.max(0, 100 - weddingPct - reservePct);
+    const wW = Math.max(14, Math.min(130, Math.floor((352 * weddingPct) / 100)));
+    const rW = Math.max(14, Math.min(100, Math.floor((352 * reservePct) / 100)));
+    const hW = Math.max(80, 352 - (wW + rW));
+    return {
+      totalMan: total,
+      housingMan: housing,
+      weddingMan: wedding,
+      reserveMan: reserve,
+      housingPct,
+      weddingPct,
+      reservePct,
+      svgHW: hW,
+      svgWX: hW + 4,
+      svgWW: wW,
+      svgRX: hW + 4 + wW + 4,
+      svgRW: rW,
+    };
+  }
+
+  function estimateSingleGiftTaxMan(giftMan, exemptionMan) {
+    const taxable = Math.max(0, Math.round(giftMan) - exemptionMan);
+    if (taxable <= 0) return 0;
+    let gross = 0;
+    if (taxable <= 10000) gross = taxable * 0.1;
+    else if (taxable <= 50000) gross = taxable * 0.2 - 1000;
+    else if (taxable <= 100000) gross = taxable * 0.3 - 6000;
+    else gross = taxable * 0.4 - 16000;
+    return Math.round(gross * 0.97);
+  }
+
+  function estimateCoupleGiftTaxMan(mkt, giftMan, splitMode) {
+    const exSingle = (mkt.wedding_and_gift && mkt.wedding_and_gift.gift_tax_free_single_manwon) || 15000;
+    if (giftMan <= 0) return 0;
+    if (splitMode === "single") {
+      return estimateSingleGiftTaxMan(giftMan, exSingle);
+    }
+    const halfA = Math.floor(giftMan / 2);
+    const halfB = giftMan - halfA;
+    return estimateSingleGiftTaxMan(halfA, exSingle) + estimateSingleGiftTaxMan(halfB, exSingle);
+  }
+
+  function evaluateMarketRegion(mkt, reg, ctx) {
+    const ownCap = Math.max(0, Math.round(ctx.ownCapMan));
+    const rl = mkt.regulation;
+    const pl = mkt.policy_loans;
+    const jClosing = roundTenMan(Math.floor((reg.jeonse_manwon * rl.jeonse_closing_permille + 500) / 1000));
+    const bPermille = reg.buy_manwon <= 60000
+      ? rl.buy_closing_low_permille
+      : reg.buy_manwon <= 90000
+        ? rl.buy_closing_mid_permille
+        : rl.buy_closing_high_permille;
+    const bClosing = roundTenMan(Math.floor((reg.buy_manwon * bPermille + 500) / 1000));
+
+    const jLtvCap = Math.floor((reg.jeonse_manwon * rl.jeonse_ltv_pct) / 100);
+    const beotCap = ctx.beotimmokOk && reg.jeonse_manwon <= pl.beotimmok_deposit_cap_manwon
+      ? Math.min(pl.beotimmok_max_limit_manwon, jLtvCap)
+      : 0;
+    const incomeJRaw = Math.floor((ctx.grossMidMan * rl.commercial_jeonse_income_mult_permille) / 1000);
+    const debtDrag = (ctx.debtAnnualMan || 0) * 5;
+    const commJCap = Math.min(rl.commercial_jeonse_max_manwon, jLtvCap, Math.max(0, incomeJRaw - debtDrag));
+
+    const jNetEq = Math.max(0, ownCap - jClosing);
+    const jGap = Math.max(0, reg.jeonse_manwon - jNetEq);
+    let jLoanCap = 0;
+    let jTrack = "전세대출 한도 제한";
+    if (beotCap > 0 && (jGap <= beotCap || beotCap >= commJCap)) {
+      jLoanCap = beotCap;
+      jTrack = "신혼 버팀목";
+    } else if (commJCap > 0) {
+      jLoanCap = commJCap;
+      jTrack = "시중 전세대출";
+    }
+    const jTotalNeed = reg.jeonse_manwon + jClosing;
+    const jUsedLoan = Math.min(jGap, jLoanCap);
+    const jShortfall = Math.max(0, jTotalNeed - ownCap - jUsedLoan);
+    const jPct = Math.min(100, Math.max(4, Math.floor((ownCap * 100) / Math.max(1, jTotalNeed))));
+
+    const bLtvCap = Math.floor((reg.buy_manwon * rl.metro_first_time_ltv_pct) / 100);
+    const bTierCap = reg.buy_manwon <= rl.mortgage_cap_tier1_price_manwon
+      ? rl.mortgage_cap_tier1_limit_manwon
+      : reg.buy_manwon <= rl.mortgage_cap_tier2_price_manwon
+        ? rl.mortgage_cap_tier2_limit_manwon
+        : rl.mortgage_cap_tier3_limit_manwon;
+    const commBCap = Math.min(Math.max(0, ctx.dsrMidMan), bLtvCap, bTierCap);
+    const didimCap = ctx.didimdolOk && reg.buy_manwon <= pl.didimdol_price_cap_manwon
+      ? Math.min(pl.didimdol_max_limit_manwon, bLtvCap)
+      : 0;
+    const bogCap = ctx.bogeumjariOk && reg.buy_manwon <= pl.bogeumjari_price_cap_manwon
+      ? Math.min(pl.bogeumjari_max_limit_manwon, bLtvCap)
+      : 0;
+
+    const bNetEq = Math.max(0, ownCap - bClosing);
+    const bGap = Math.max(0, reg.buy_manwon - bNetEq);
+    let bLoanCap = commBCap;
+    let bTrack = reg.buy_manwon > rl.mortgage_cap_tier1_price_manwon
+      ? "주기형 주담대(4억 상한)"
+      : "주기형 주담대(6억 상한)";
+    if (didimCap > 0 && (bGap <= didimCap || didimCap >= Math.max(bogCap, commBCap))) {
+      bLoanCap = didimCap;
+      bTrack = "신혼 디딤돌(6억↓)";
+    } else if (bogCap > 0 && bogCap >= commBCap) {
+      bLoanCap = bogCap;
+      bTrack = "보금자리론(6억↓)";
+    }
+
+    const bTotalNeed = reg.buy_manwon + bClosing;
+    const bUsedLoan = ownCap >= bClosing ? Math.min(bGap, bLoanCap) : Math.min(bLoanCap, reg.buy_manwon);
+    const bShortfall = Math.max(0, bTotalNeed - ownCap - bUsedLoan);
+    const bPct = Math.min(100, Math.max(3, Math.floor((ownCap * 100) / Math.max(1, bTotalNeed))));
+    const newbornTip = Boolean(
+      ctx.newbornOk &&
+      reg.buy_manwon <= pl.newborn_buy_price_cap_manwon &&
+      reg.buy_manwon > pl.didimdol_price_cap_manwon,
+    );
+
+    const jOk = jShortfall === 0 && ownCap >= jClosing;
+    const bOk = bShortfall === 0 && ownCap >= bClosing;
+    let verdict = "boost";
+    let verdictBadge = "종잣돈 보강";
+    let verdictClass = "chip chip-gray";
+    if (bOk && jOk) {
+      verdict = "both";
+      verdictBadge = "매매·전세 가능";
+      verdictClass = "ed-tint-badge ed-badge-green";
+    } else if (bOk) {
+      verdict = "buy";
+      verdictBadge = "매매 가능";
+      verdictClass = "ed-tint-badge ed-badge-green";
+    } else if (jOk) {
+      verdict = "jeonse";
+      verdictBadge = "전세 가능";
+      verdictClass = "ed-tint-badge";
+    }
+
+    return {
+      reg,
+      jClosing,
+      bClosing,
+      jLoanCap,
+      jTrack,
+      jUsedLoan,
+      jShortfall,
+      jPct,
+      bLoanCap,
+      bTrack,
+      bUsedLoan,
+      bShortfall,
+      bPct,
+      newbornTip,
+      verdict,
+      verdictBadge,
+      verdictClass,
+    };
+  }
+
+  function evaluateAllMarketRegions(mkt, ctx) {
+    const rows = mkt.regions.map((r) => evaluateMarketRegion(mkt, r, ctx));
+    let bestBuy = -1;
+    if (ctx.ownCapMan >= 22000) {
+      for (let i = 0; i < rows.length; i += 1) {
+        if ((rows[i].verdict === "both" || rows[i].verdict === "buy") &&
+            (bestBuy < 0 || rows[i].reg.buy_manwon > rows[bestBuy].reg.buy_manwon)) {
+          bestBuy = i;
+        }
+      }
+    }
+    let bestJeonse = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if ((rows[i].verdict === "both" || rows[i].verdict === "jeonse") &&
+          (bestJeonse < 0 || rows[i].reg.jeonse_manwon > rows[bestJeonse].reg.jeonse_manwon)) {
+        bestJeonse = i;
+      }
+    }
+    let fallback = 0;
+    for (let i = 1; i < rows.length; i += 1) {
+      if (rows[i].jShortfall < rows[fallback].jShortfall ||
+          (rows[i].jShortfall === rows[fallback].jShortfall && rows[i].reg.jeonse_manwon < rows[fallback].reg.jeonse_manwon)) {
+        fallback = i;
+      }
+    }
+    const bestIdx = bestBuy >= 0 ? bestBuy : bestJeonse >= 0 ? bestJeonse : fallback;
+    return { bestIdx, rows };
+  }
+
+  function withEuroRoJs(word) {
+    for (let i = word.length - 1; i >= 0; i -= 1) {
+      const code = word.charCodeAt(i);
+      if (code >= 0xac00 && code <= 0xd7a3) {
+        const jong = (code - 0xac00) % 28;
+        return word + (jong === 0 || jong === 8 ? "로" : "으로");
+      }
+    }
+    return word + "로";
+  }
+
+  function formatMonthsKoJs(months) {
+    if (months === null || months === undefined) return "월 흑자 확보 후 산출";
+    if (months <= 0) return "현재 즉시 가능";
+    if (months < 12) return "약 " + months + "개월 뒤";
+    if (months <= 84) {
+      const y = Math.floor(months / 12);
+      const r = months % 12;
+      return r === 0 ? "약 " + y + "년 뒤" : "약 " + y + "년 " + r + "개월 뒤";
+    }
+    return "저축률·예식비 조정 시 단축";
+  }
+
+  function evaluateStarterLadderJs(mkt, ctx, regionRows, monthlySavingsMan) {
+    const starters = Array.isArray(mkt.starter_tracks) && mkt.starter_tracks.length > 0
+      ? mkt.starter_tracks
+      : DEFAULT_MARKET_SNAPSHOT.starter_tracks;
+    const ownCap = Math.max(0, Math.round(ctx.ownCapMan));
+    const assetMid = Math.max(0, Math.round(ctx.assetMidMan || ownCap));
+    const all24NeedBoost = regionRows.every((r) => r.verdict === "boost");
+    let picked = false;
+    let recName = "보증부 월세·반전세 징검다리";
+    const tracks = starters.map((st) => {
+      const assetOk = !st.net_asset_cap_manwon || assetMid <= st.net_asset_cap_manwon;
+      const incOk = !st.gross_income_cap_manwon || ctx.grossMidMan <= st.gross_income_cap_manwon;
+      const capOk = assetOk && incOk;
+      const shortfall = Math.max(0, st.min_own_equity_manwon - ownCap);
+      let isRec = false;
+      let badgeLabel = "바로 가능";
+      let badgeClass = "ed-tint-badge";
+      if (!capOk) {
+        badgeLabel = "소득·자산 상한 초과";
+        badgeClass = "chip chip-gray";
+      } else if (shortfall === 0 && !picked) {
+        picked = true;
+        isRec = true;
+        recName = st.name;
+        badgeLabel = "1순위 바로 가능";
+        badgeClass = "ed-tint-badge ed-badge-green";
+      } else if (shortfall > 0) {
+        badgeLabel = "+" + shortfall.toLocaleString("ko-KR") + "만 보강";
+        badgeClass = "chip chip-amber";
+      }
+      return { id: st.id, isRec, badgeLabel, badgeClass };
+    });
+
+    let metroRow = regionRows[0];
+    for (const r of regionRows) {
+      if (r.jShortfall < metroRow.jShortfall ||
+          (r.jShortfall === metroRow.jShortfall && r.reg.jeonse_manwon < metroRow.reg.jeonse_manwon)) {
+        metroRow = r;
+      }
+    }
+    const seoulCands = regionRows.filter(
+      (r) => r.reg.id.startsWith("seoul") || r.reg.id === "mapo" || r.reg.id === "gangnam",
+    );
+    let seoulRow = seoulCands[0] || metroRow;
+    for (const r of seoulCands) {
+      if (r.jShortfall < seoulRow.jShortfall ||
+          (r.jShortfall === seoulRow.jShortfall && r.reg.jeonse_manwon < seoulRow.reg.jeonse_manwon)) {
+        seoulRow = r;
+      }
+    }
+    const monthsFor = (gap) => {
+      if (gap <= 0) return 0;
+      if (monthlySavingsMan > 0) return Math.min(180, Math.ceil(gap / monthlySavingsMan));
+      return null;
+    };
+    const mMonths = monthsFor(metroRow.jShortfall);
+    const sMonths = monthsFor(seoulRow.jShortfall);
+    const metroLine = metroRow.jShortfall <= 0
+      ? metroRow.reg.chip + " 24평 전세: 현재 자기자본으로 즉시 진입 가능"
+      : metroRow.reg.chip + " 24평 전세까지 +" + formatShortEokSim(metroRow.jShortfall) + " → 현재 저축 속도 기준 " + formatMonthsKoJs(mMonths);
+    const seoulLine = seoulRow.jShortfall <= 0
+      ? seoulRow.reg.chip + " 24평 전세: 현재 자기자본으로 즉시 진입 가능"
+      : seoulRow.reg.chip + " 24평 전세까지 +" + formatShortEokSim(seoulRow.jShortfall) + " → 현재 저축 속도 기준 " + formatMonthsKoJs(sMonths);
+
+    const primaryHeadlineHtml =
+      withEuroRoJs(recName) +
+      " 시작해<br>" +
+      (mMonths !== null && mMonths >= 1 && mMonths <= 84
+        ? formatMonthsKoJs(mMonths) + " 24평 아파트 전세 사정권이에요"
+        : "신용대출 없이 안전하게 종잣돈을 모아요");
+
+    return {
+      isPrimary: all24NeedBoost,
+      defaultOpen: all24NeedBoost || ownCap < 12000,
+      summaryTitle: all24NeedBoost
+        ? "초기 신혼 맞춤 출발 트랙 & 24평 진입 로드맵 (추천)"
+        : "초기 주거비 절감 대안 · SH 미리내집 · 소형 안전전세 비교",
+      tagLabel: all24NeedBoost ? "지금 바로 가능" : "주거비 절감 대안",
+      primaryHeadlineHtml,
+      metroLine,
+      seoulLine,
+      tracks,
+    };
+  }
+
+  function formatMarketDiagCopy(mkt, d, ownCapMan) {
+    const h2 = d.verdict === "both"
+      ? "24평 매매·전세 모두 사정권이에요"
+      : d.verdict === "buy"
+        ? "정책·주기형 활용 시 24평 매매 사정권이에요"
+        : d.verdict === "jeonse"
+          ? "신혼 전세 24평까지 바로 가능해요"
+          : "전세대출·종잣돈 보강을 병행하는 구간이에요";
+    const headlineHtml = d.reg.name + "에서<br>" + h2;
+    const sub =
+      mkt.meta.unit_area_label +
+      " · 가용 주거 자기자본 ~" +
+      formatShortEokSim(ownCapMan) +
+      " (예식·비상금 제외 후) · 취득·입주 부대비용 및 생애최초 LTV " +
+      mkt.regulation.metro_first_time_ltv_pct +
+      "%·주담대 상한 반영";
+
+    const jMeta = d.jShortfall === 0 && d.jUsedLoan === 0
+      ? "시세 ~" + formatShortEokSim(d.reg.jeonse_manwon) + " (+입주비 ~" + formatShortEokSim(d.jClosing) + ") · 대출 없이 자기자본 100% 충당 가능"
+      : d.jShortfall === 0
+        ? "시세 ~" + formatShortEokSim(d.reg.jeonse_manwon) + " (+입주비 ~" + formatShortEokSim(d.jClosing) + ") · " + d.jTrack + " ~" + formatShortEokSim(d.jUsedLoan) + " 활용 가능 (한도 ~" + formatShortEokSim(d.jLoanCap) + ")"
+        : "시세 ~" + formatShortEokSim(d.reg.jeonse_manwon) + " · " + d.jTrack + " 상한(~" + formatShortEokSim(d.jLoanCap) + ") 외 자기자본 ~" + formatShortEokSim(d.jShortfall) + " 추가 필요";
+
+    const nbSuffix = d.newbornTip ? " · 출산 시 신생아특례(9억↓) 가능" : "";
+    const bMeta = d.bShortfall === 0 && d.bUsedLoan === 0
+      ? "시세 ~" + formatShortEokSim(d.reg.buy_manwon) + " (+취득·부대비 ~" + formatShortEokSim(d.bClosing) + ") · 대출 없이 자기자본 매수 가능" + nbSuffix
+      : d.bShortfall === 0
+        ? "시세 ~" + formatShortEokSim(d.reg.buy_manwon) + " (+취득·부대비 ~" + formatShortEokSim(d.bClosing) + ") · " + d.bTrack + " ~" + formatShortEokSim(d.bUsedLoan) + " 활용 가능" + nbSuffix
+        : "시세 ~" + formatShortEokSim(d.reg.buy_manwon) + " (+부대비 ~" + formatShortEokSim(d.bClosing) + ") · " + d.bTrack + " 한도(~" + formatShortEokSim(d.bLoanCap) + ") 외 ~" + formatShortEokSim(d.bShortfall) + " 추가 필요" + nbSuffix;
+
+    const rowJ = d.jShortfall === 0 && d.jUsedLoan === 0
+      ? "무대출 충당"
+      : d.jShortfall === 0
+        ? d.jTrack + " ~" + formatShortEokSim(d.jUsedLoan)
+        : "자기자본 +" + formatShortEokSim(d.jShortfall) + " 필요";
+    const rowB = d.bShortfall === 0 && d.bUsedLoan === 0
+      ? "무대출 매수"
+      : d.bShortfall === 0
+        ? d.bTrack + " ~" + formatShortEokSim(d.bUsedLoan)
+        : "추가 +" + formatShortEokSim(d.bShortfall) + " 필요";
+
+    return { headlineHtml, sub, jMeta, bMeta, rowJ, rowB };
+  }
 
   function initReportSimulator() {
     const wrap = one("[data-marriage-sim]");
     const housingBox = one("[data-couple-housing]");
     if (!wrap && !housingBox) return;
+    const mkt = parseMarketSnapshot(housingBox);
     const tierMid = Number((wrap && wrap.dataset.tierMid) || (housingBox && housingBox.dataset.tierMid) || 20000);
     const dsrMid = Number((housingBox && housingBox.dataset.dsrMid) || 40000);
-    let activeRegion = "mapo";
+    const grossMid = Number((housingBox && housingBox.dataset.grossMid) || 8500);
+    const debtAnnual = Number((housingBox && housingBox.dataset.debtAnnual) || 0);
+    const savingsMid = Number((housingBox && housingBox.dataset.savingsMid) || 250);
+    const baseSplit = allocateMarketBudget(mkt, tierMid, false);
+    const recWed = Number((housingBox && housingBox.dataset.recWed) || baseSplit.weddingMan || 4800);
+    const recRes = Number((housingBox && housingBox.dataset.recRes) || baseSplit.reserveMan || 3000);
+    const avgWed = (mkt.wedding_and_gift && mkt.wedding_and_gift.average_wedding_cost_manwon) || 5900;
+    const baseDidimOk = housingBox ? housingBox.dataset.didimOk === "true" : true;
+    const baseBeotOk = housingBox ? housingBox.dataset.beotOk === "true" : true;
+    const baseBogOk = housingBox ? housingBox.dataset.bogOk === "true" : true;
+    const baseNewbOk = housingBox ? housingBox.dataset.newbOk === "true" : true;
+
+    let activeRegion = (housingBox && housingBox.dataset.activeRegion) || mkt.regions[0].id;
+    let userPickedRegion = false;
+    let giftSplitMode = "even";
 
     const giftInp = wrap ? one("[data-sim-gift-input]", wrap) : null;
     const wedInp = wrap ? one("[data-sim-wed-input]", wrap) : null;
@@ -2010,91 +2563,186 @@
     const wedVal = wrap ? one("[data-sim-wed-val]", wrap) : null;
     const wedNote = wrap ? one("[data-sim-wed-note]", wrap) : null;
 
-    const syncHousing = (giftMan, wedMan) => {
-      if (!housingBox) return;
-      const reg = COUPLE_REGIONS_2026[activeRegion] || COUPLE_REGIONS_2026.mapo;
-      const wedDelta = 5900 - wedMan;
-      const ownCap = Math.max(1500, Math.round((tierMid + giftMan) * 0.85 + wedDelta));
-      const jeonseLoanCap = Math.min(35000, Math.max(15000, dsrMid));
-      const buyLoanCap = Math.max(20000, dsrMid);
+    const selectRegion = (regionId, manual) => {
+      activeRegion = regionId;
+      if (manual) userPickedRegion = true;
+      if (housingBox) {
+        for (const b of all("[data-r2-region]", housingBox)) {
+          b.classList.toggle("is-on", b.dataset.r2Region === activeRegion);
+        }
+        for (const tr of all("[data-r2-region-row]", housingBox)) {
+          tr.classList.toggle("is-active", tr.dataset.r2RegionRow === activeRegion);
+        }
+      }
+    };
 
-      const jPct = Math.min(100, Math.max(6, Math.round((ownCap / reg.jeonse) * 100)));
-      const bPct = Math.min(100, Math.max(4, Math.round((ownCap / reg.buy) * 100)));
-      const jNeed = Math.max(0, reg.jeonse - ownCap);
-      const bNeed = Math.max(0, reg.buy - ownCap);
+    const syncHousing = (giftMan, taxMan, wedMan) => {
+      if (!housingBox) return;
+      const netAfterGift = Math.max(0, tierMid + giftMan - taxMan);
+      const ownCap = Math.max(0, netAfterGift - wedMan - recRes);
+      const pl = mkt.policy_loans;
+      const ctx = {
+        assetMidMan: tierMid + giftMan - taxMan,
+        ownCapMan: ownCap,
+        grossMidMan: grossMid,
+        debtAnnualMan: debtAnnual,
+        dsrMidMan: dsrMid,
+        beotimmokOk: baseBeotOk && (tierMid + giftMan) <= pl.beotimmok_net_asset_cap_manwon,
+        didimdolOk: baseDidimOk && (tierMid + giftMan) <= pl.didimdol_net_asset_cap_manwon,
+        bogeumjariOk: baseBogOk,
+        newbornOk: baseNewbOk && (tierMid + giftMan) <= pl.newborn_buy_net_asset_cap_manwon,
+      };
+      const evaluated = evaluateAllMarketRegions(mkt, ctx);
+      const starter = evaluateStarterLadderJs(mkt, ctx, evaluated.rows, savingsMid);
+      if (!userPickedRegion && (giftMan > 0 || wedMan !== recWed)) {
+        activeRegion = evaluated.rows[evaluated.bestIdx].reg.id;
+      }
+      selectRegion(activeRegion, false);
+
+      const activeDiag =
+        evaluated.rows.find((d) => d.reg.id === activeRegion) || evaluated.rows[evaluated.bestIdx];
+      const copy = formatMarketDiagCopy(mkt, activeDiag, ownCap);
 
       const hEl = one("[data-r2-housing-headline]", housingBox);
       if (hEl) {
-        if (ownCap + buyLoanCap >= reg.buy && ownCap >= Math.round(reg.buy * 0.28)) {
-          hEl.innerHTML = reg.name + "에서<br>24평 매매·전세 모두 사정권이에요";
-        } else if (ownCap + jeonseLoanCap >= reg.jeonse) {
-          hEl.innerHTML = reg.name + "에서<br>전세 24평까지 바로 가능해요";
-        } else {
-          hEl.innerHTML = reg.name + " 진입을 위해<br>전세대출·종잣돈 보강을 병행해요";
-        }
+        hEl.innerHTML = starter.isPrimary && !userPickedRegion
+          ? starter.primaryHeadlineHtml
+          : copy.headlineHtml;
       }
+      const subEl = one("[data-r2-housing-sub]", housingBox);
+      if (subEl) subEl.textContent = copy.sub;
+
+      const stDet = one("[data-r2-starter-details]", housingBox);
+      if (stDet) {
+        stDet.classList.toggle("is-primary", starter.isPrimary);
+        if (giftMan > 0 || wedMan !== recWed) stDet.open = starter.defaultOpen;
+        const stTitle = one("[data-r2-starter-title]", stDet);
+        const stTag = one("[data-r2-starter-tag]", stDet);
+        const stMetro = one("[data-r2-timeline-metro]", stDet);
+        const stSeoul = one("[data-r2-timeline-seoul]", stDet);
+        if (stTitle) stTitle.textContent = starter.summaryTitle;
+        if (stTag) stTag.textContent = starter.tagLabel;
+        if (stMetro) stMetro.textContent = starter.metroLine;
+        if (stSeoul) stSeoul.textContent = starter.seoulLine;
+        starter.tracks.forEach((t) => {
+          const row = one('[data-r2-starter-row="' + t.id + '"]', stDet);
+          if (!row) return;
+          row.classList.toggle("is-rec", t.isRec);
+          const b = one("[data-r2-starter-badge]", row);
+          if (b) {
+            b.className = t.badgeClass;
+            b.textContent = t.badgeLabel;
+          }
+        });
+      }
+
       const jmEl = one("[data-r2-jeonse-meta]", housingBox);
       const jpEl = one("[data-r2-jeonse-pct]", housingBox);
       const jbEl = one("[data-r2-jeonse-bar]", housingBox);
-      if (jmEl) {
-        jmEl.textContent = jNeed === 0
-          ? "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 대출 없이 자기자본 충당 가능"
-          : "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 전세대출 ~" + formatShortEokSim(jNeed) + " 필요";
-      }
-      if (jpEl) jpEl.textContent = jPct + "% 준비됨";
-      if (jbEl) jbEl.setAttribute("width", String(Math.round((320 * jPct) / 100)));
+      if (jmEl) jmEl.textContent = copy.jMeta;
+      if (jpEl) jpEl.textContent = activeDiag.jPct + "% 준비됨";
+      if (jbEl) jbEl.setAttribute("width", String(Math.round((320 * activeDiag.jPct) / 100)));
 
       const bmEl = one("[data-r2-buy-meta]", housingBox);
       const bpEl = one("[data-r2-buy-pct]", housingBox);
       const bbEl = one("[data-r2-buy-bar]", housingBox);
-      if (bmEl) {
-        bmEl.textContent = bNeed <= buyLoanCap
-          ? "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 주기형 주담대 ~" + formatShortEokSim(bNeed) + " 활용 가능"
-          : "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 대출 외 추가 자금 ~" + formatShortEokSim(bNeed - buyLoanCap) + " 필요";
-      }
-      if (bpEl) bpEl.textContent = bPct + "% 준비됨";
-      if (bbEl) bbEl.setAttribute("width", String(Math.round((320 * bPct) / 100)));
+      if (bmEl) bmEl.textContent = copy.bMeta;
+      if (bpEl) bpEl.textContent = activeDiag.bPct + "% 준비됨";
+      if (bbEl) bbEl.setAttribute("width", String(Math.round((320 * activeDiag.bPct) / 100)));
+
+      evaluated.rows.forEach((d, idx) => {
+        const tr = one('[data-r2-region-row="' + d.reg.id + '"]', housingBox);
+        if (!tr) return;
+        const rc = formatMarketDiagCopy(mkt, d, ownCap);
+        const jCell = one("[data-r2-row-j]", tr);
+        const bCell = one("[data-r2-row-b]", tr);
+        const vCell = one("[data-r2-row-v]", tr);
+        if (jCell) jCell.textContent = rc.rowJ;
+        if (bCell) bCell.textContent = rc.rowB;
+        if (vCell) {
+          vCell.className = d.verdictClass;
+          vCell.textContent = d.verdictBadge;
+        }
+        let pin = one("[data-r2-fit-pin]", tr);
+        if (idx === evaluated.bestIdx) {
+          if (!pin) {
+            const nw = one(".ed-reg-name-wrap", tr);
+            if (nw) {
+              pin = document.createElement("em");
+              pin.className = "ed-reg-fit";
+              pin.dataset.r2FitPin = "";
+              pin.textContent = "맞춤";
+              nw.append(pin);
+            }
+          } else {
+            pin.hidden = false;
+          }
+        } else if (pin) {
+          pin.hidden = true;
+        }
+      });
     };
 
     const sync = () => {
       const giftMan = Number((giftInp && giftInp.value) || 0);
-      const wedMan = Number((wedInp && wedInp.value) || 5900);
+      const wedMan = Number((wedInp && wedInp.value) || recWed);
+      const taxMan = estimateCoupleGiftTaxMan(mkt, giftMan, giftSplitMode);
       if (giftVal) giftVal.textContent = formatSimMan(giftMan);
       if (giftNote) {
-        const taxable = Math.max(0, giftMan - 30000);
-        const taxMan = taxable <= 0
-          ? 0
-          : Math.round((taxable <= 20000 ? taxable * 0.1 : taxable * 0.2 - 2000) * 0.97);
         const projectedNet = tierMid + giftMan;
+        const pl = mkt.policy_loans;
         let capWarn = "정책자금 순자산 기준 여유";
-        if (projectedNet > 51100) {
-          capWarn = "디딤돌 상한(5.11억) 초과 가능 → 대출 실행 후 수령 권장";
-        } else if (projectedNet > 34500) {
-          capWarn = "버팀목 전세 상한(3.45억) 초과 가능 · 디딤돌(5.11억) 이내";
+        if (projectedNet > pl.didimdol_net_asset_cap_manwon) {
+          capWarn = "디딤돌 상한(" + formatShortEokSim(pl.didimdol_net_asset_cap_manwon) + ") 초과 가능 → 대출 실행 후 수령 권장";
+        } else if (projectedNet > pl.beotimmok_net_asset_cap_manwon) {
+          capWarn = "버팀목 상한(" + formatShortEokSim(pl.beotimmok_net_asset_cap_manwon) + ") 초과 · 디딤돌(" + formatShortEokSim(pl.didimdol_net_asset_cap_manwon) + ") 이내";
         }
-        giftNote.textContent =
-          (taxMan === 0 ? "양가 3억 한도 내 비과세 (증여세 0원)" : "3억 초과분 예상 증여세 약 " + taxMan.toLocaleString("ko-KR") + "만 원") +
-          " · " + capWarn;
+        const modeText = giftSplitMode === "single" ? "한쪽 집중(1.5억 공제)" : "양가 분담(최대 3억 공제)";
+        const taxText = taxMan === 0
+          ? modeText + " 비과세 (증여세 0원)"
+          : modeText + " 예상 증여세 약 " + taxMan.toLocaleString("ko-KR") + "만 원 차감 반영";
+        giftNote.textContent = taxText + " · " + capWarn;
       }
-      if (wedVal) wedVal.textContent = formatSimMan(wedMan) + (wedMan === 5900 ? " (평균)" : "");
+      if (wedVal) {
+        const tag = wedMan === recWed ? " (권장)" : wedMan === avgWed ? " (전국 평균)" : "";
+        wedVal.textContent = formatSimMan(wedMan) + tag;
+      }
       if (wedNote) {
-        const diff = 5900 - wedMan;
-        if (diff > 0) {
-          wedNote.textContent = "평균 대비 +" + formatSimMan(diff) + " 절감 → 위 주거 현실 진단의 자기자본에 즉시 반영됨";
-        } else if (diff < 0) {
-          wedNote.textContent = "평균 대비 " + formatSimMan(Math.abs(diff)) + " 추가 지출 → 주거 자기자본 감소분 반영됨";
+        const diffRec = recWed - wedMan;
+        const vsAvg = avgWed - wedMan;
+        const avgHint = vsAvg >= 0
+          ? "전국 평균(" + formatSimMan(avgWed) + ") 대비 +" + formatSimMan(vsAvg) + " 절약"
+          : "전국 평균(" + formatSimMan(avgWed) + ") 대비 " + formatSimMan(Math.abs(vsAvg)) + " 상회";
+        if (diffRec > 0) {
+          wedNote.textContent = "권장선 대비 +" + formatSimMan(diffRec) + " 주거 전환 (" + avgHint + ")";
+        } else if (diffRec < 0) {
+          wedNote.textContent = "권장선 대비 " + formatSimMan(Math.abs(diffRec)) + " 추가 지출 차감 (" + avgHint + ")";
         } else {
-          wedNote.textContent = "2026 평균(5,912만 원) 대비 절감분은 신혼집 자기자본으로 바로 전환돼요";
+          wedNote.textContent = "우리 자산 구간 권장 예식비 (" + avgHint + ") · 비상금 " + formatSimMan(recRes) + " 별도 보호";
         }
       }
-      syncHousing(giftMan, wedMan);
+      syncHousing(giftMan, taxMan, wedMan);
     };
 
     if (housingBox) {
       for (const btn of all("[data-r2-region]", housingBox)) {
         btn.addEventListener("click", () => {
-          activeRegion = btn.dataset.r2Region || "mapo";
-          for (const b of all("[data-r2-region]", housingBox)) {
+          selectRegion(btn.dataset.r2Region || mkt.regions[0].id, true);
+          sync();
+        });
+      }
+      for (const tr of all("[data-r2-region-row]", housingBox)) {
+        tr.addEventListener("click", () => {
+          selectRegion(tr.dataset.r2RegionRow || mkt.regions[0].id, true);
+          sync();
+        });
+      }
+    }
+    if (wrap) {
+      for (const btn of all("[data-sim-gift-split]", wrap)) {
+        btn.addEventListener("click", () => {
+          giftSplitMode = btn.dataset.simGiftSplit || "even";
+          for (const b of all("[data-sim-gift-split]", wrap)) {
             b.classList.toggle("is-on", b === btn);
           }
           sync();
@@ -2435,6 +3083,7 @@
     else if (target.dataset.action === "retry-return" && pendingRetry) pendingRetry();
     else if (target.dataset.action === "refresh-report") refreshReport(target);
     else if (target.dataset.action === "purge-report") purgeReport(target);
+    else if (target.dataset.action === "cancel-room") cancelRoomAndRefund(target);
     else if (target.dataset.action === "kakao-send") sendViaKakao();
     else if (target.dataset.action === "subscribe-alimtalk") subscribeAlimtalk(target);
     else if (target.dataset.action === "kakao-bot-send") sendKakaoBotUtterance(target);
@@ -2549,22 +3198,42 @@
     return whole + "." + frac + "억";
   }
 
-  function homeFmtAllocRange(lo, hi, openLow, pct) {
-    const round10 = (v) => Math.round(v / 10) * 10;
-    const loS = round10((lo * pct) / 100);
-    const hiS = hi === null ? null : round10((hi * pct) / 100);
-    if (openLow && hiS !== null) {
-      return hiS >= 10000
-        ? "~" + homeFmtCompactAsset(hiS) + " 원"
-        : "~" + hiS.toLocaleString("ko-KR") + "만 원";
+  function homeFmtSplitBucketRange(loVal, hiVal, openLow, capMan) {
+    if (openLow && hiVal !== null) {
+      return hiVal >= 10000
+        ? "~" + homeFmtCompactAsset(hiVal) + " 원"
+        : "~" + hiVal.toLocaleString("ko-KR") + "만 원";
     }
-    if (hiS !== null) {
-      if (hiS >= 10000) return homeFmtCompactAsset(loS) + "~" + homeFmtCompactAsset(hiS) + " 원";
-      return loS.toLocaleString("ko-KR") + "만~" + hiS.toLocaleString("ko-KR") + "만 원";
+    if (hiVal !== null) {
+      if (loVal === hiVal && loVal > 0) {
+        return capMan > 0 && loVal >= capMan
+          ? homeFmtEditorialMan(loVal) + " (상한 캡)"
+          : homeFmtEditorialMan(loVal);
+      }
+      if (hiVal >= 10000) return homeFmtCompactAsset(loVal) + "~" + homeFmtCompactAsset(hiVal) + " 원";
+      return loVal.toLocaleString("ko-KR") + "만~" + hiVal.toLocaleString("ko-KR") + "만 원";
     }
-    return loS >= 10000
-      ? homeFmtCompactAsset(loS) + " 원 이상"
-      : loS.toLocaleString("ko-KR") + "만 원 이상";
+    if (capMan > 0 && loVal >= capMan) {
+      return homeFmtEditorialMan(capMan) + " (상한 캡)";
+    }
+    return loVal >= 10000
+      ? homeFmtCompactAsset(loVal) + " 원 이상"
+      : loVal.toLocaleString("ko-KR") + "만 원 이상";
+  }
+
+  function homeFmtProgressiveTriple(mkt, loMan, hiMan, openLow, midMan, isSingle) {
+    const sLo = allocateMarketBudget(mkt, Math.max(0, loMan), isSingle);
+    const sHi = hiMan !== null ? allocateMarketBudget(mkt, Math.max(0, hiMan), isSingle) : null;
+    const sMid = allocateMarketBudget(mkt, Math.max(1500, midMan), isSingle);
+    const ba = mkt.budget_allocation;
+    const wCap = isSingle ? ba.wedding_single_cap_manwon : ba.wedding_couple_cap_manwon;
+    const rCap = isSingle ? ba.reserve_single_cap_manwon : ba.reserve_couple_cap_manwon;
+    return {
+      housing: homeFmtSplitBucketRange(sLo.housingMan, sHi ? sHi.housingMan : null, openLow, 0),
+      wedding: homeFmtSplitBucketRange(sLo.weddingMan, sHi ? sHi.weddingMan : null, openLow, wCap),
+      reserve: homeFmtSplitBucketRange(sLo.reserveMan, sHi ? sHi.reserveMan : null, openLow, rCap),
+      mid: sMid,
+    };
   }
 
   function homeBandOn(edges, val) {
@@ -2819,9 +3488,11 @@
     const noteOut = one("[data-sim-note]");
     const ctaLink = one("[data-sim-cta]");
 
+    const homeMkt = parseMarketSnapshot(one("[data-home-market]"));
     let activeMode = "verified";
     let activeView = "couple";
-    let activeRegion = "mapo";
+    let activeRegion = "seoul_mid";
+    let userPickedHomeRegion = false;
     let activeTasisBasis = "full";
 
     const updateSim = () => {
@@ -2949,7 +3620,15 @@
       homeQualifyBadge(one('[data-sim-loan="beotimmok"]'), beotQ);
       homeQualifyBadge(one('[data-sim-loan="didimdol"]'), didimQ);
       homeQualifyBadge(one('[data-sim-loan="bogeumjari"]'), bogQ);
-      homeQualifyBadge(one('[data-sim-loan="newborn"]'), newbQ);
+      const nbEl = one('[data-sim-loan="newborn"]');
+      if (nbEl) {
+        if (newbQ === "couple" || newbQ === "solo") {
+          nbEl.className = "ed-tint-badge";
+          nbEl.textContent = "출산 시 적격";
+        } else {
+          homeQualifyBadge(nbEl, newbQ);
+        }
+      }
       const beotRateEl = one('[data-sim-loan-rate="beotimmok"]');
       if (beotRateEl) {
         beotRateEl.textContent =
@@ -2962,24 +3641,25 @@
       const grossEl = one("[data-sim-c-gross]");
       if (grossEl) grossEl.textContent = homeFmtMoneyBandMan(grossBand);
 
+      const over6eokEquity = dense.lo >= 55000;
       const recTitleEl = one("[data-sim-c-rec-title]");
       if (recTitleEl) {
         if (didimQ === "couple" || didimQ === "solo") {
-          recTitleEl.textContent = "1순위 추천 · 신혼전용 디딤돌 구입자금 (최대 3.2억)";
+          recTitleEl.textContent = "1순위 추천 · 신혼전용 디딤돌 구입자금 (주택 6억↓ · 최대 3.2억)";
         } else if (beotQ === "couple" || beotQ === "solo") {
-          recTitleEl.textContent = "1순위 추천 · 신혼전용 버팀목 전세자금 (수도권 최대 2.5억)";
-        } else if (bogQ === "couple" || bogQ === "solo" || bogQ === "watch") {
-          recTitleEl.textContent = "1순위 추천 · 보금자리론 생애최초·신혼 (최대 4.2억 · 순자산 무제한)";
-        } else if (newbQ === "couple" || newbQ === "watch") {
-          recTitleEl.textContent = "1순위 추천 · 출산 계획 연계 신생아 특례 (최대 4.0억 · 주택 9억 이하)";
+          recTitleEl.textContent = "1순위 추천 · 신혼전용 버팀목 전세자금 (보증금 4억↓ · 최대 2.5억)";
+        } else if (!over6eokEquity && (bogQ === "couple" || bogQ === "solo" || bogQ === "watch")) {
+          recTitleEl.textContent = "1순위 추천 · 보금자리론 생애최초·신혼 (주택 6억↓ · 최대 4.2억)";
+        } else if (!over6eokEquity && (newbQ === "couple" || newbQ === "watch")) {
+          recTitleEl.textContent = "1순위 추천 · 시중 조달 후 출산 시 신생아 특례(9억↓) 전환";
         } else {
-          recTitleEl.textContent = "1순위 추천 · 시중은행 5년 주기형 주담대 (스트레스 DSR 3단계 최적화)";
+          recTitleEl.textContent = "1순위 추천 · 수도권 시중은행 5년 주기형 주담대 (스트레스 DSR 3단계)";
         }
       }
 
-      const dsrAnnualCap = Math.round(combinedGross * 0.4);
-      const periodicMan = Math.min(300000, Math.round((dsrAnnualCap * 10000) / 673.8));
-      const variableMan = Math.min(300000, Math.round((dsrAnnualCap * 10000) / 814.5));
+      const dsrAnnualCap = Math.round((combinedGross * homeMkt.regulation.dsr_cap_pct) / 100);
+      const periodicMan = Math.min(300000, Math.round((dsrAnnualCap * 10000) / (homeMkt.regulation.periodic_annual_cost_per_eok_won / 10000)));
+      const variableMan = Math.min(300000, Math.round((dsrAnnualCap * 10000) / (homeMkt.regulation.variable_annual_cost_per_eok_won / 10000)));
       const pBand = homeBandOn(HOME_DSR_EDGES, periodicMan);
       const vBand = homeBandOn(HOME_DSR_EDGES, variableMan);
       const dsrPerEl = one("[data-sim-c-dsr-periodic]");
@@ -2990,62 +3670,133 @@
         pBand.lo !== null && pBand.hi !== null
           ? Math.round((pBand.lo + pBand.hi) / 2)
           : pBand.lo !== null
-            ? pBand.lo + 5000
+            ? pBand.lo + 4000
             : 25000;
+      const commRowEl = one("[data-sim-loan-commercial]");
+      if (commRowEl) {
+        const effCap = Math.min(dsrMidMan, homeMkt.regulation.mortgage_cap_tier1_limit_manwon);
+        commRowEl.textContent = "실효 한도 ~" + formatShortEokSim(effCap) + " (DSR " + homeFmtMoneyBandMan(pBand) + ")";
+      }
 
-      // Housing Reality (2026 Regions)
-      const reg = COUPLE_REGIONS_2026[activeRegion] || COUPLE_REGIONS_2026.mapo;
-      const ownCap = Math.max(1500, Math.round(dense.mid * 0.85));
-      const jeonseLoanCap = Math.min(35000, Math.max(15000, dsrMidMan));
-      const buyLoanCap = Math.max(20000, dsrMidMan);
-      const jPct = Math.min(100, Math.max(6, Math.round((ownCap / reg.jeonse) * 100)));
-      const bPct = Math.min(100, Math.max(4, Math.round((ownCap / reg.buy) * 100)));
-      const jNeed = Math.max(0, reg.jeonse - ownCap);
-      const bNeed = Math.max(0, reg.buy - ownCap);
+      // Progressive Couple Budget & 6-Region Housing Reality
+      const cAlloc = homeFmtProgressiveTriple(homeMkt, dense.lo, dense.hi, dense.openLow, dense.mid, false);
+      const isUsableQ = (q) => q === "couple" || q === "solo" || q === "watch";
+      const homeCtx = {
+        assetMidMan: dense.mid,
+        ownCapMan: cAlloc.mid.housingMan,
+        grossMidMan: combinedGross,
+        debtAnnualMan: 0,
+        dsrMidMan,
+        beotimmokOk: isUsableQ(beotQ),
+        didimdolOk: isUsableQ(didimQ),
+        bogeumjariOk: isUsableQ(bogQ),
+        newbornOk: isUsableQ(newbQ),
+      };
+      const evaluated = evaluateAllMarketRegions(homeMkt, homeCtx);
+      const homeStarter = evaluateStarterLadderJs(homeMkt, homeCtx, evaluated.rows, combinedSaving);
+      if (!userPickedHomeRegion) {
+        activeRegion = evaluated.rows[evaluated.bestIdx].reg.id;
+      }
+      for (const b of all("[data-sim-region]")) {
+        b.classList.toggle("is-on", b.dataset.simRegion === activeRegion);
+      }
+      const activeDiag =
+        evaluated.rows.find((d) => d.reg.id === activeRegion) || evaluated.rows[evaluated.bestIdx];
+      const copy = formatMarketDiagCopy(homeMkt, activeDiag, cAlloc.mid.housingMan);
 
       const cHousH = one("[data-sim-c-housing-h]");
       if (cHousH) {
-        if (ownCap + buyLoanCap >= reg.buy && ownCap >= Math.round(reg.buy * 0.28)) {
-          cHousH.innerHTML = reg.name + "에서<br>24평 매매·전세 모두 사정권이에요";
-        } else if (ownCap + jeonseLoanCap >= reg.jeonse) {
-          cHousH.innerHTML = reg.name + "에서<br>전세 24평까지 바로 가능해요";
-        } else {
-          cHousH.innerHTML = reg.name + " 진입을 위해<br>전세대출·종잣돈 보강을 병행해요";
-        }
+        cHousH.innerHTML = homeStarter.isPrimary && !userPickedHomeRegion
+          ? homeStarter.primaryHeadlineHtml
+          : copy.headlineHtml;
       }
+      const cHousSub = one("[data-sim-c-housing-sub]");
+      if (cHousSub) cHousSub.textContent = copy.sub;
+
+      const cStDet = one("[data-sim-c-starter-details]");
+      if (cStDet) {
+        cStDet.classList.toggle("is-primary", homeStarter.isPrimary);
+        cStDet.open = homeStarter.defaultOpen;
+        const stTitle = one("[data-sim-c-starter-title]", cStDet);
+        const stTag = one("[data-sim-c-starter-tag]", cStDet);
+        const stMetro = one("[data-sim-c-timeline-metro]", cStDet);
+        const stSeoul = one("[data-sim-c-timeline-seoul]", cStDet);
+        if (stTitle) stTitle.textContent = homeStarter.summaryTitle;
+        if (stTag) stTag.textContent = homeStarter.tagLabel;
+        if (stMetro) stMetro.textContent = homeStarter.metroLine;
+        if (stSeoul) stSeoul.textContent = homeStarter.seoulLine;
+        homeStarter.tracks.forEach((t) => {
+          const row = one('[data-sim-starter-row="' + t.id + '"]', cStDet);
+          if (!row) return;
+          row.classList.toggle("is-rec", t.isRec);
+          const b = one("[data-sim-starter-badge]", row);
+          if (b) {
+            b.className = t.badgeClass;
+            b.textContent = t.badgeLabel;
+          }
+        });
+      }
+
       const cJMeta = one("[data-sim-c-jeonse-meta]");
       const cJPct = one("[data-sim-c-jeonse-pct]");
       const cJBar = one("[data-sim-c-jeonse-bar]");
-      if (cJMeta) {
-        cJMeta.textContent =
-          jNeed === 0
-            ? "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 대출 없이 자기자본 충당 가능"
-            : "예상 필요 ~" + formatShortEokSim(reg.jeonse) + " 원 · 전세대출 ~" + formatShortEokSim(jNeed) + " 필요";
-      }
-      if (cJPct) cJPct.textContent = jPct + "% 준비됨";
-      if (cJBar) cJBar.setAttribute("width", String(Math.round((320 * jPct) / 100)));
+      if (cJMeta) cJMeta.textContent = copy.jMeta;
+      if (cJPct) cJPct.textContent = activeDiag.jPct + "% 준비됨";
+      if (cJBar) cJBar.setAttribute("width", String(Math.round((320 * activeDiag.jPct) / 100)));
 
       const cBMeta = one("[data-sim-c-buy-meta]");
       const cBPct = one("[data-sim-c-buy-pct]");
       const cBBar = one("[data-sim-c-buy-bar]");
-      if (cBMeta) {
-        cBMeta.textContent =
-          bNeed <= buyLoanCap
-            ? "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 주기형 주담대 ~" + formatShortEokSim(bNeed) + " 활용 가능"
-            : "예상 필요 ~" + formatShortEokSim(reg.buy) + " 원 · 대출 외 추가 자금 ~" + formatShortEokSim(bNeed - buyLoanCap) + " 필요";
-      }
-      if (cBPct) cBPct.textContent = bPct + "% 준비됨";
-      if (cBBar) cBBar.setAttribute("width", String(Math.round((320 * bPct) / 100)));
+      if (cBMeta) cBMeta.textContent = copy.bMeta;
+      if (cBPct) cBPct.textContent = activeDiag.bPct + "% 준비됨";
+      if (cBBar) cBBar.setAttribute("width", String(Math.round((320 * activeDiag.bPct) / 100)));
 
-      // Liquidity 80 / 10 / 10
+      evaluated.rows.forEach((d, idx) => {
+        const tr = one('[data-sim-region-row="' + d.reg.id + '"]');
+        if (!tr) return;
+        tr.classList.toggle("is-active", d.reg.id === activeRegion);
+        const rc = formatMarketDiagCopy(homeMkt, d, cAlloc.mid.housingMan);
+        const jpEl = one("[data-sim-row-jp]", tr);
+        const bpEl = one("[data-sim-row-bp]", tr);
+        const jEl = one("[data-sim-row-j]", tr);
+        const bEl = one("[data-sim-row-b]", tr);
+        const vEl = one("[data-sim-row-v]", tr);
+        const pinEl = one("[data-sim-fit-pin]", tr);
+        if (jpEl) jpEl.textContent = formatShortEokSim(d.reg.jeonse_manwon);
+        if (bpEl) bpEl.textContent = formatShortEokSim(d.reg.buy_manwon);
+        if (jEl) jEl.textContent = rc.rowJ;
+        if (bEl) bEl.textContent = rc.rowB;
+        if (vEl) {
+          vEl.className = d.verdictClass;
+          vEl.textContent = d.verdictBadge;
+        }
+        if (pinEl) pinEl.hidden = idx !== evaluated.bestIdx;
+      });
+
       const cA80 = one("[data-sim-c-alloc-80]");
       const cA10a = one("[data-sim-c-alloc-10a]");
       const cA10b = one("[data-sim-c-alloc-10b]");
-      const alloc80 = homeFmtAllocRange(dense.lo, dense.hi, dense.openLow, 80);
-      const alloc10 = homeFmtAllocRange(dense.lo, dense.hi, dense.openLow, 10);
-      if (cA80) cA80.textContent = alloc80;
-      if (cA10a) cA10a.textContent = alloc10;
-      if (cA10b) cA10b.textContent = alloc10;
+      const cHPct = one("[data-sim-c-alloc-h-pct]");
+      const cWPct = one("[data-sim-c-alloc-w-pct]");
+      const cRPct = one("[data-sim-c-alloc-r-pct]");
+      const svgH = one("[data-sim-c-alloc-svg-h]");
+      const svgW = one("[data-sim-c-alloc-svg-w]");
+      const svgR = one("[data-sim-c-alloc-svg-r]");
+      if (cA80) cA80.textContent = cAlloc.housing;
+      if (cA10a) cA10a.textContent = cAlloc.wedding;
+      if (cA10b) cA10b.textContent = cAlloc.reserve;
+      if (cHPct) cHPct.textContent = cAlloc.mid.housingPct + "%";
+      if (cWPct) cWPct.textContent = cAlloc.mid.weddingPct + "%";
+      if (cRPct) cRPct.textContent = cAlloc.mid.reservePct + "%";
+      if (svgH) svgH.setAttribute("width", String(cAlloc.mid.svgHW));
+      if (svgW) {
+        svgW.setAttribute("x", String(cAlloc.mid.svgWX));
+        svgW.setAttribute("width", String(cAlloc.mid.svgWW));
+      }
+      if (svgR) {
+        svgR.setAttribute("x", String(cAlloc.mid.svgRX));
+        svgR.setAttribute("width", String(cAlloc.mid.svgRW));
+      }
 
       // Couple Cashflow
       const rBand = homeRateBand(rate);
@@ -3288,44 +4039,54 @@
         if (tTop) tTop.textContent = String(homeTasisTopPercent(grossMan, activeTasisBasis));
       }
 
-      // 1-Person Recommended Budget Allocation (80/10/10)
+      // 1-Person Recommended Budget Allocation (progressive caps)
       const mAllocEye = one("[data-sim-m-alloc-eyebrow]");
       const mAlloc80 = one("[data-sim-m-alloc-80]");
       const mAlloc10a = one("[data-sim-m-alloc-10a]");
       const mAlloc10b = one("[data-sim-m-alloc-10b]");
+      const mHPct = one("[data-sim-m-alloc-h-pct]");
+      const mWPct = one("[data-sim-m-alloc-w-pct]");
+      const mRPct = one("[data-sim-m-alloc-r-pct]");
       const mAct1T = one("[data-sim-m-act1-t]");
       const mAct1B = one("[data-sim-m-act1-b]");
       const mAct2B = one("[data-sim-m-act2-b]");
 
       if (isVer) {
-        if (mAllocEye) mAllocEye.textContent = bracketLabel + " 기준";
-        const a80 = homeFmtAllocRange(brLo, brHi, brOpenLow, 80);
-        const a10 = homeFmtAllocRange(brLo, brHi, brOpenLow, 10);
-        if (mAlloc80) mAlloc80.textContent = a80;
-        if (mAlloc10a) mAlloc10a.textContent = a10;
-        if (mAlloc10b) mAlloc10b.textContent = a10;
-        if (mAct1T) mAct1T.textContent = "2인 합산 리포트에서 주택 예산 확정";
-        if (mAct1B) mAct1B.textContent = "두 사람의 합산 저축 체력과 순자산 구간을 기준으로 전세·매매 한도를 맞춰 보세요.";
-        if (mAct2B) mAct2B.textContent = "주거 기여분(80%), 예식·혼수(10%), 비상금(10%) 계좌를 미리 나누면 예산 초과를 막을 수 있어요.";
+        if (mAllocEye) mAllocEye.textContent = bracketLabel + " · 실전 누진 배분";
+        const brMid = brHi !== null ? Math.max(1000, Math.round((brLo + brHi) / 2)) : brLo + 10000;
+        const mAlloc = homeFmtProgressiveTriple(homeMkt, brLo, brHi, brOpenLow, brMid, true);
+        if (mAlloc80) mAlloc80.textContent = mAlloc.housing;
+        if (mAlloc10a) mAlloc10a.textContent = mAlloc.wedding;
+        if (mAlloc10b) mAlloc10b.textContent = mAlloc.reserve;
+        if (mHPct) mHPct.textContent = "(" + mAlloc.mid.housingPct + "%)";
+        if (mWPct) mWPct.textContent = "(" + mAlloc.mid.weddingPct + "%)";
+        if (mRPct) mRPct.textContent = "(" + mAlloc.mid.reservePct + "%)";
+        if (mAct1T) mAct1T.textContent = "2인 합산 리포트에서 6대 권역 주택 예산 확정";
+        if (mAct1B) mAct1B.textContent = "두 사람의 합산 저축 체력과 순자산 구간을 기준으로 서울·수도권 6대 권역 전세·매매 한도를 맞춰 보세요.";
+        if (mAct2B) {
+          mAct2B.textContent =
+            "예식·혼수(" + mAlloc.mid.weddingPct + "%)와 6개월 비상금(" + mAlloc.mid.reservePct + "%) 상한을 먼저 고정해 주거 기여분(" + mAlloc.mid.housingPct + "%) 침범을 막아요.";
+        }
       } else {
         const basisMan = meNet > 0 ? meNet : Math.max(HOME_SINGLE_P25, meSaving * 36);
-        const r10 = (v) => Math.round(v / 10) * 10;
+        const sSplit = allocateMarketBudget(homeMkt, basisMan, true);
         if (mAllocEye) {
           mAllocEye.textContent =
             meNet > 0
-              ? "내 순자산 " + homeFmtEditorialMan(meNet) + " 기준"
-              : "3년 예상 저축 " + homeFmtEditorialMan(basisMan) + " 기준";
+              ? "내 순자산 " + homeFmtEditorialMan(meNet) + " · 실전 누진 배분"
+              : "3년 예상 저축 " + homeFmtEditorialMan(basisMan) + " · 실전 누진 배분";
         }
-        const a80 = homeFmtEditorialMan(r10((basisMan * 80) / 100));
-        const a10 = homeFmtEditorialMan(r10((basisMan * 10) / 100));
-        if (mAlloc80) mAlloc80.textContent = a80;
-        if (mAlloc10a) mAlloc10a.textContent = a10;
-        if (mAlloc10b) mAlloc10b.textContent = a10;
+        if (mAlloc80) mAlloc80.textContent = homeFmtEditorialMan(sSplit.housingMan);
+        if (mAlloc10a) mAlloc10a.textContent = homeFmtEditorialMan(sSplit.weddingMan);
+        if (mAlloc10b) mAlloc10b.textContent = homeFmtEditorialMan(sSplit.reserveMan);
+        if (mHPct) mHPct.textContent = "(" + sSplit.housingPct + "%)";
+        if (mWPct) mWPct.textContent = "(" + sSplit.weddingPct + "%)";
+        if (mRPct) mRPct.textContent = "(" + sSplit.reservePct + "%)";
         if (mAct1T) mAct1T.textContent = "청년·신혼 주거 정책자금 조건 확인";
-        if (mAct1B) mAct1B.textContent = "상대와 합산하기 전 내 소득·순자산 구간에서 가능한 우대 한도를 확인해 보세요.";
+        if (mAct1B) mAct1B.textContent = "상대와 합산하기 전 내 소득·순자산 구간에서 1인 소득 특례 및 우대 한도를 확인해 보세요.";
         if (mAct2B) {
           mAct2B.textContent =
-            "월 " + homeFmtEditorialMan(meSaving) + " 저축액 중 주거용과 예식·비상금 계좌를 미리 분리하면 목표 관리가 훨씬 쉬워져요.";
+            "월 " + homeFmtEditorialMan(meSaving) + " 저축액에서 예식·비상금 상한을 먼저 정해 두면 주거 종잣돈 비중(" + sSplit.housingPct + "%)을 지킬 수 있어요.";
         }
       }
     };
@@ -3364,7 +4125,7 @@
         for (const b of modeBtns) b.classList.toggle("is-active", b === btn);
         if (noteOut) {
           noteOut.textContent = activeMode === "verified"
-            ? "2인 방 1회 결제 · 7일 미완료 100% 자동 환불"
+            ? "2인 커플 할인(1인당 4,950원) · 파트너 미참여 시 4,000원 자동 환불"
             : "가계금융복지조사 공표통계 기준 · 가입 없음";
         }
         if (ctaLink) {
@@ -3382,8 +4143,15 @@
     const regionBtns = all("[data-sim-region]");
     for (const btn of regionBtns) {
       btn.addEventListener("click", () => {
-        activeRegion = btn.dataset.simRegion || "mapo";
-        for (const b of regionBtns) b.classList.toggle("is-on", b === btn);
+        activeRegion = btn.dataset.simRegion || "seoul_mid";
+        userPickedHomeRegion = true;
+        updateSim();
+      });
+    }
+    for (const tr of all("[data-sim-region-row]")) {
+      tr.addEventListener("click", () => {
+        activeRegion = tr.dataset.simRegionRow || "seoul_mid";
+        userPickedHomeRegion = true;
         updateSim();
       });
     }
@@ -3440,7 +4208,7 @@
 
     const steps = [
       { title: "01 · 방 열기 · 동의", desc: "1회 결제로 두 자리를 열고 조회 항목에 동의해요." },
-      { title: "02 · 휴대폰 승인", desc: "카카오·토스·PASS 앱에서 본인 서명을 승인해요." },
+      { title: "02 · 휴대폰 승인", desc: "카톡·네이버·PASS 앱에서 본인 서명을 승인해요." },
       { title: "03 · 내 결과 봉인", desc: "내 결과를 먼저 확인하고 구간 토큰으로 봉인해요." },
       { title: "04 · 카톡 초대 · 공개", desc: "상대도 마치면 합산 리포트가 동시에 열려요." },
     ];

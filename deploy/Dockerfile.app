@@ -30,11 +30,13 @@ WORKDIR /app
 # rollbacks always move both together.
 COPY --from=builder /src/target/release/verify /usr/local/bin/verify
 COPY --chown=verify:verify tables/kosis-2026.json /app/tables/kosis-2026.json
+COPY --chown=verify:verify tables/market/current.toml /app/tables/market/current.toml
 
 USER verify
 ENV BIND_HOST=0.0.0.0 \
     PORT=3000 \
-    TABLE_PATH=/app/tables/kosis-2026.json
+    TABLE_PATH=/app/tables/kosis-2026.json \
+    MARKET_PATH=/app/tables/market/current.toml
 
 EXPOSE 3000
 

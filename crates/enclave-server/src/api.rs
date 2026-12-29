@@ -289,6 +289,22 @@ struct RefreshResponse {
     report_token: ReportToken,
 }
 
+const fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
+    }
+    hash
+}
+
+const AUTH_JS_BYTES: &[u8] = include_bytes!("../static/auth.js");
+const AUTH_CSS_BYTES: &[u8] = include_bytes!("../static/auth.css");
+pub const AUTH_JS_HASH: u64 = fnv1a64(AUTH_JS_BYTES);
+pub const AUTH_CSS_HASH: u64 = fnv1a64(AUTH_CSS_BYTES);
+
 pub async fn route(
     state: Arc<EnclaveState>,
     req: Request<Incoming>,
@@ -313,30 +329,48 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if *method == Method::GET && path == "/static/auth.js" {
-        return static_asset(
-            include_bytes!("../static/auth.js"),
+        return static_asset_cached(
+            headers,
+            query,
+            AUTH_JS_BYTES,
+            AUTH_JS_HASH,
             "text/javascript; charset=utf-8",
+            "no-cache",
         );
     }
 
     if *method == Method::GET && path == "/static/auth.css" {
-        return static_asset(
-            include_bytes!("../static/auth.css"),
+        return static_asset_cached(
+            headers,
+            query,
+            AUTH_CSS_BYTES,
+            AUTH_CSS_HASH,
             "text/css; charset=utf-8",
+            "no-cache",
         );
     }
 
     if *method == Method::GET && path == "/static/fairprove-logo.jpg" {
-        return static_asset(
-            include_bytes!("../../app/static/fairprove-logo.jpg"),
+        let bytes = include_bytes!("../../app/static/fairprove-logo.jpg");
+        return static_asset_cached(
+            headers,
+            query,
+            bytes,
+            fnv1a64(bytes),
             "image/jpeg",
+            "public, max-age=604800",
         );
     }
 
     if *method == Method::GET && path == "/static/push-chime.wav" {
-        return static_asset(
-            include_bytes!("../../app/static/push-chime.wav"),
+        let bytes = include_bytes!("../../app/static/push-chime.wav");
+        return static_asset_cached(
+            headers,
+            query,
+            bytes,
+            fnv1a64(bytes),
             "audio/wav",
+            "public, max-age=604800",
         );
     }
 
@@ -365,7 +399,14 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             _ => None,
         }
     {
-        return static_asset(icon_bytes, "image/png");
+        return static_asset_cached(
+            headers,
+            query,
+            icon_bytes,
+            fnv1a64(icon_bytes),
+            "image/png",
+            "public, max-age=604800",
+        );
     }
 
     if *method == Method::GET && path == "/v1/attestation" {
@@ -1078,11 +1119,43 @@ fn redirect(location: &str) -> Response<Full<Bytes>> {
         .expect("valid redirect")
 }
 
-fn static_asset(bytes: &'static [u8], content_type: &'static str) -> Response<Full<Bytes>> {
+fn static_asset_cached(
+    headers: &hyper::HeaderMap,
+    query: Option<&str>,
+    bytes: &'static [u8],
+    hash: u64,
+    content_type: &'static str,
+    default_cache: &'static str,
+) -> Response<Full<Bytes>> {
+    let etag = format!("\"{hash:016x}\"");
+    let cache = if query
+        .and_then(|q| query_param(q, "v"))
+        .is_some_and(|v| v == hash.to_string().as_str())
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        default_cache
+    };
+    let matches_etag = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',')
+                .any(|part| part.trim() == etag || part.trim() == "*")
+        });
+    if matches_etag {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, cache)
+            .body(Full::new(Bytes::new()))
+            .expect("valid 304 asset");
+    }
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
-        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::ETAG, etag)
         .body(Full::new(Bytes::from_static(bytes)))
         .expect("valid asset")
 }
@@ -1522,8 +1595,18 @@ mod tests {
                 .get(header::STRICT_TRANSPORT_SECURITY)
                 .is_none()
         );
-        let asset_resp =
-            with_security_headers(static_asset(b"body{}", "text/css; charset=utf-8"), true);
+        let empty_headers = hyper::HeaderMap::new();
+        let asset_resp = with_security_headers(
+            static_asset_cached(
+                &empty_headers,
+                None,
+                b"body{}",
+                fnv1a64(b"body{}"),
+                "text/css; charset=utf-8",
+                "no-cache",
+            ),
+            true,
+        );
         assert_eq!(
             asset_resp.headers().get(header::CONTENT_SECURITY_POLICY),
             Some(&header::HeaderValue::from_static(HTML_CSP))
@@ -1532,6 +1615,39 @@ mod tests {
             asset_resp.headers().get(header::STRICT_TRANSPORT_SECURITY),
             Some(&header::HeaderValue::from_static(HSTS))
         );
+        assert!(asset_resp.headers().get(header::ETAG).is_some());
+
+        let hash = fnv1a64(b"body{}");
+        let query = format!("v={hash}");
+        let immutable_resp = static_asset_cached(
+            &empty_headers,
+            Some(&query),
+            b"body{}",
+            hash,
+            "text/css; charset=utf-8",
+            "no-cache",
+        );
+        assert_eq!(
+            immutable_resp.headers().get(header::CACHE_CONTROL),
+            Some(&header::HeaderValue::from_static(
+                "public, max-age=31536000, immutable"
+            ))
+        );
+
+        let mut req_headers = hyper::HeaderMap::new();
+        req_headers.insert(
+            header::IF_NONE_MATCH,
+            immutable_resp.headers().get(header::ETAG).unwrap().clone(),
+        );
+        let not_modified = static_asset_cached(
+            &req_headers,
+            Some(&query),
+            b"body{}",
+            hash,
+            "text/css; charset=utf-8",
+            "no-cache",
+        );
+        assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
     }
 
     #[test]

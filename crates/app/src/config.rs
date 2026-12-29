@@ -16,6 +16,7 @@ pub const DEFAULT_FAKE_WEBHOOK_SECRET: &str = "fake-webhook-secret";
 pub const DEFAULT_SWEEP_INTERVAL_SECS: u64 = 5 * 60;
 pub const DEFAULT_REFUND_BACKOFF_MS: u64 = 100;
 pub const DEFAULT_ENCLAVE_DAILY_CAP: u64 = 1_000;
+pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -93,6 +94,7 @@ pub struct Config {
     pub enclave_origin: Option<String>,
     pub trusted_proxies: TrustedProxies,
     pub enclave_daily_cap: u64,
+    pub db_max_connections: u32,
     pub kakao: KakaoConfig,
 }
 
@@ -218,6 +220,7 @@ impl Config {
             DEFAULT_ENCLAVE_DAILY_CAP,
             "ENCLAVE_DAILY_CAP",
         )?;
+        let db_max_connections = parse_db_max_connections(lookup("DB_MAX_CONNECTIONS").as_deref())?;
         let kakao = parse_kakao_config(env, &lookup)?;
 
         Ok(Self {
@@ -235,6 +238,7 @@ impl Config {
             enclave_origin,
             trusted_proxies,
             enclave_daily_cap,
+            db_max_connections,
             kakao,
         })
     }
@@ -303,6 +307,21 @@ fn parse_retention_days(raw: Option<&str>) -> Result<u32, ConfigError> {
         });
     }
     Ok(days)
+}
+
+fn parse_db_max_connections(raw: Option<&str>) -> Result<u32, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(DEFAULT_DB_MAX_CONNECTIONS);
+    };
+    let max: u32 = raw.parse().map_err(|_| ConfigError::Invalid {
+        var: "DB_MAX_CONNECTIONS",
+    })?;
+    if max == 0 || max > 100 {
+        return Err(ConfigError::Invalid {
+            var: "DB_MAX_CONNECTIONS",
+        });
+    }
+    Ok(max)
 }
 
 fn parse_price_won(raw: Option<&str>) -> Result<i64, ConfigError> {
@@ -595,6 +614,33 @@ mod tests {
         );
         assert_eq!(config.result_retention_days, 7);
         assert_eq!(config.approvals_per_person, DEFAULT_APPROVALS_PER_PERSON);
+        assert_eq!(config.db_max_connections, DEFAULT_DB_MAX_CONNECTIONS);
+        let custom_pool = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("DB_MAX_CONNECTIONS", "16"),
+        ]))
+        .expect("valid DB_MAX_CONNECTIONS");
+        assert_eq!(custom_pool.db_max_connections, 16);
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://x"),
+                ("DB_MAX_CONNECTIONS", "0"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "DB_MAX_CONNECTIONS"
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://x"),
+                ("DB_MAX_CONNECTIONS", "101"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "DB_MAX_CONNECTIONS"
+            }
+        );
         assert_eq!(config.enclave_origin, None);
         assert_eq!(config.verified_price_won, DEFAULT_VERIFIED_PRICE_WON);
         assert_eq!(

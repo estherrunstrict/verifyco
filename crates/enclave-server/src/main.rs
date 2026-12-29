@@ -256,8 +256,17 @@ fn main() -> ExitCode {
         ProviderKind::CodefSandbox | ProviderKind::Codef => {
             let forced_env =
                 matches!(args.provider, ProviderKind::CodefSandbox).then_some(CodefEnv::Sandbox);
+            let checks_require_full_docs =
+                std::env::var("VERIFIED_CHECKS").ok().is_some_and(|raw| {
+                    raw.split(',').any(|part| {
+                        let item = part.trim();
+                        item.eq_ignore_ascii_case("local_tax")
+                            || item.eq_ignore_ascii_case("health_insurance")
+                    })
+                });
             let one_shot = matches!(args.provider, ProviderKind::Codef)
-                && std::env::var("CODEF_FULL_DOCS").as_deref() != Ok("1");
+                && std::env::var("CODEF_FULL_DOCS").as_deref() != Ok("1")
+                && !checks_require_full_docs;
             let skip_tax_cert = one_shot
                 && (std::env::var("CODEF_SKIP_TAX_CERT").as_deref() == Ok("1")
                     || std::env::var("VERIFIED_CHECKS")

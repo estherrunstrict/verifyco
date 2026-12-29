@@ -9,6 +9,7 @@ pub mod rooms;
 pub mod table {
     pub mod benchmarks;
     pub mod build;
+    pub mod market;
     pub mod published;
 }
 

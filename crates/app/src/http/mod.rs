@@ -3,6 +3,7 @@ pub mod funnel;
 pub mod health;
 pub mod kakao;
 pub mod limit;
+pub mod mcp;
 pub mod pay;
 pub mod room;
 
@@ -39,9 +40,13 @@ pub struct AppServices {
 }
 
 pub fn router(pool: PgPool) -> Router {
+    router_with_enclave(pool, None)
+}
+
+pub fn router_with_enclave(pool: PgPool, enclave: Option<Arc<dyn EnclaveClient>>) -> Router {
     Router::new()
         .route("/api/health", get(health::health))
-        .with_state(pool)
+        .with_state(health::HealthState::new(pool, enclave))
 }
 
 pub fn app(pool: PgPool, table: PercentileTable) -> Router {
@@ -122,6 +127,18 @@ pub fn app_with_kakao(
         services.verified_checks.clone(),
         Arc::clone(&rate_limiter),
     );
+    let market = crate::table::market::MarketHandle::load_or_embedded();
+    let mcp_state = mcp::McpState::new(
+        pool.clone(),
+        table.clone(),
+        market.clone(),
+        services.enclave.clone(),
+        services.enclave_origin.clone(),
+        services.public_origin.clone(),
+        services.verified_checks.clone(),
+        services.verified_price_won,
+        Arc::clone(&rate_limiter),
+    );
     let kakao_state = kakao::KakaoState::new(
         pool.clone(),
         table.clone(),
@@ -134,8 +151,9 @@ pub fn app_with_kakao(
         Arc::clone(&alimtalk),
     );
     room::wrap(
-        router(pool.clone())
+        router_with_enclave(pool.clone(), services.enclave.clone())
             .merge(a2a::routes(a2a_state))
+            .merge(mcp::routes(mcp_state))
             .merge(kakao::routes(kakao_state))
             .merge(room::routes(room::Rooms::with_options(
                 pool.clone(),
@@ -151,6 +169,8 @@ pub fn app_with_kakao(
                     rate_limiter,
                     kakao_js_key: kakao_config.js_key,
                     alimtalk: Some(alimtalk),
+                    gateway: Some(services.gateway.clone()),
+                    market: Some(market),
                 },
             )))
             .merge(pay::routes(pay::PayState {

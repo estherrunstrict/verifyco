@@ -205,6 +205,13 @@ pub struct AuthReservation {
     pub attempts: i64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurgeOutcome {
+    pub purged: bool,
+    pub refund_due_payments: Vec<Uuid>,
+    pub single_delivered: bool,
+}
+
 impl RoomStore {
     pub fn new(pool: PgPool, compute: Arc<dyn Compute>) -> Self {
         Self {
@@ -1056,7 +1063,7 @@ impl RoomStore {
         &self,
         token: &ParticipantToken,
         now: OffsetDateTime,
-    ) -> Result<bool, RoomError> {
+    ) -> Result<PurgeOutcome, RoomError> {
         let mut tx = self.pool.begin().await?;
         let (room_id, _partner) = resolve_participant(&mut tx, token, None).await?;
         let (room, _, _) = lock_room(&mut tx, room_id).await?;
@@ -1080,25 +1087,37 @@ impl RoomStore {
                 .execute(&mut *tx)
                 .await?;
                 tx.commit().await?;
-                Ok(true)
+                Ok(PurgeOutcome {
+                    purged: true,
+                    refund_due_payments: Vec::new(),
+                    single_delivered: false,
+                })
             }
             RoomStatus::Created | RoomStatus::WaitingForPartner | RoomStatus::Held => {
+                let single_delivered = room.status() == RoomStatus::WaitingForPartner;
                 expire_active_locked_room_in(&mut tx, room_id, room.status(), now).await?;
-                if room.level.base == BaseLevel::Verified {
-                    sqlx::query(
+                let refund_due_payments = if room.level.base == BaseLevel::Verified {
+                    sqlx::query_scalar::<_, Uuid>(
                         "UPDATE payments
                          SET status = 'REFUND_DUE', updated_at = $2
-                         WHERE room_id = $1 AND status = 'CONFIRMED'",
+                         WHERE room_id = $1 AND status = 'CONFIRMED'
+                         RETURNING id",
                     )
                     .bind(room_id.0)
                     .bind(now)
-                    .execute(&mut *tx)
-                    .await?;
-                }
+                    .fetch_all(&mut *tx)
+                    .await?
+                } else {
+                    Vec::new()
+                };
                 tx.commit().await?;
-                Ok(true)
+                Ok(PurgeOutcome {
+                    purged: true,
+                    refund_due_payments,
+                    single_delivered,
+                })
             }
-            RoomStatus::PendingPayment | RoomStatus::Expired => Ok(false),
+            RoomStatus::PendingPayment | RoomStatus::Expired => Ok(PurgeOutcome::default()),
         }
     }
 

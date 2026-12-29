@@ -17,9 +17,9 @@
 {% block json_ld %}{% endblock %}
 <link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
 <link rel="preload" href="/static/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-{% block stylesheet %}<link rel="stylesheet" href="/static/room.css">{% endblock %}
+{% block stylesheet %}<link rel="stylesheet" href="/static/room.css?v={{ crate::http::room::ROOM_CSS_HASH }}">{% endblock %}
 {% block scripts %}{% endblock %}
-<script src="/static/room.js" defer></script>
+<script src="/static/room.js?v={{ crate::http::room::ROOM_JS_HASH }}" defer></script>
 </head>
 <body {% block body %}{% endblock %}>
 {% block shell %}

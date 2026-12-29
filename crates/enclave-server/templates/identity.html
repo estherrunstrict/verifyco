@@ -7,8 +7,8 @@
 <meta name="robots" content="noindex">
 <title>본인 확인 · FairProve</title>
 <link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
-<link rel="stylesheet" href="/static/auth.css">
-<script src="/static/auth.js" defer></script>
+<link rel="stylesheet" href="/static/auth.css?v={{ crate::api::AUTH_CSS_HASH }}">
+<script src="/static/auth.js?v={{ crate::api::AUTH_JS_HASH }}" defer></script>
 </head>
 <body data-page="identity" data-session="{{ session_id }}">
 <div class="app">
@@ -50,9 +50,8 @@
 </div>
 <fieldset class="choice" data-field="method">
 <legend class="field-label"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> <span>인증 앱 선택</span></legend>
-<div class="pills pills-grid-4">
+<div class="pills pills-grid-3">
 <label class="pill pill-sm"><input type="radio" name="method" value="kakao" checked><img class="fp-emo fp-emo-xs" src="/static/icon-chat.png" alt="" width="20" height="20"> 카톡</label>
-<label class="pill pill-sm"><input type="radio" name="method" value="toss"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 토스</label>
 <label class="pill pill-sm"><input type="radio" name="method" value="naver"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 네이버</label>
 <label class="pill pill-sm"><input type="radio" name="method" value="pass"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> PASS</label>
 </div>
@@ -66,6 +65,14 @@
 </div>
 <p class="field-error" id="err-carrier" data-error-for="carrier" role="alert" aria-live="polite" hidden>통신사를 골라 주세요</p>
 </fieldset>
+<label class="wetax-toggle" for="id-include-wetax" data-wetax-box>
+<input id="id-include-wetax" name="include_wetax" type="checkbox" class="wetax-toggle-input">
+<span class="wetax-toggle-copy">
+<span class="wetax-toggle-title"><img class="fp-emo fp-emo-xs" src="/static/icon-home.png" alt="" width="20" height="20"> <span>본인 명의 주택 보유 (선택)</span></span>
+<span class="wetax-toggle-sub">켜면 위택스 재산세로 보유 주택 공시가격을 자동 반영해요 · 미선택 시 무주택으로 인증 1회 단축</span>
+</span>
+<span class="wetax-switch" aria-hidden="true"></span>
+</label>
 </div>
 <div class="alert alert-compact" role="alert" data-auth-error hidden>
 <div><p class="alert-title" data-auth-error-text></p></div>

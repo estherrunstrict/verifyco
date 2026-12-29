@@ -429,8 +429,8 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
             code: PolicyLoanCode::BogeumjariPurchase,
             qualification: bogeumjari_q,
             max_limit_won: Won(420_000_000),
-            rate_min_bp: 490,
-            rate_max_bp: 520,
+            rate_min_bp: 465,
+            rate_max_bp: 495,
         },
         PolicyLoanTrack {
             code: PolicyLoanCode::NewbornSpecial,
@@ -449,6 +449,8 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
                 | LoanQualification::AssetCapWatch
         )
     };
+    let net_lo_won = active_asset_bounds.0.map_or(0, |w| w.0);
+    let over_6eok_equity = net_lo_won >= 55_000 * MAN;
     let recommended_track = if matches!(
         didimdol_q,
         LoanQualification::CoupleEligible | LoanQualification::SoloSpecialEligible
@@ -459,9 +461,9 @@ fn compute_plan(inp: CoarsePlanInputs) -> MarriagePlan {
         LoanQualification::CoupleEligible | LoanQualification::SoloSpecialEligible
     ) {
         PolicyLoanCode::BeotimmokJeonse
-    } else if is_usable(bogeumjari_q) {
+    } else if !over_6eok_equity && is_usable(bogeumjari_q) {
         PolicyLoanCode::BogeumjariPurchase
-    } else if is_usable(newborn_q) {
+    } else if !over_6eok_equity && is_usable(newborn_q) {
         PolicyLoanCode::NewbornSpecial
     } else {
         PolicyLoanCode::CommercialStressDsr
@@ -747,5 +749,21 @@ mod tests {
             estimate_marriage_gift_tax_single(200_000_000, 0),
             Won(4_850_000)
         );
+    }
+
+    #[test]
+    fn high_asset_couples_recommend_commercial_periodic_over_6eok_capped_bogeumjari() {
+        let plan = compute_plan(CoarsePlanInputs {
+            lower_monthly_th: 350 * MAN,
+            higher_monthly_th: 650 * MAN,
+            combined_monthly_savings: 500 * MAN,
+            combined_monthly_outflow_ex_family: 450 * MAN,
+            combined_monthly_family_support: 0,
+            combined_monthly_existing_debt: 0,
+            combined_monthly_rent: 0,
+            tier_bounds: (Some(Won(575_950_000)), None),
+            combined_net_won: Some(720_000_000),
+        });
+        assert_eq!(plan.recommended_track, PolicyLoanCode::CommercialStressDsr);
     }
 }

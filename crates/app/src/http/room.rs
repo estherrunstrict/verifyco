@@ -36,6 +36,8 @@ use crate::http::limit::{
     render_limited_page,
 };
 use crate::http::pay::format_won;
+use crate::payments::gateway::{PaymentGateway, PaymentId};
+use crate::payments::refund::{compute_refund_amount_won, try_cancel_immediately};
 use crate::rooms::compute::{MAX_INPUT_BYTES, MAX_TOKEN_BYTES};
 use crate::rooms::state::{BaseLevel, ROOM_TTL, TransitionError, is_expirable, is_overdue};
 use crate::rooms::{
@@ -45,6 +47,10 @@ use crate::rooms::{
     check_kind_label, check_kind_str,
 };
 use crate::table::benchmarks::NationalBenchmarks;
+use crate::table::market::{
+    BudgetSplit, MarketHandle, MarketSnapshot, RegionDiagnosis, RegionEntryVerdict, RegionMarket,
+    StarterLadderDiagnosis, StarterTrackMarket,
+};
 
 const SUBMIT_BODY_LIMIT: usize = MAX_INPUT_BYTES + 4 * 1024;
 const KEY_BODY_LIMIT: usize = 2 * 1024;
@@ -62,6 +68,8 @@ pub struct RoomsOptions {
     pub rate_limiter: Arc<RateLimiter>,
     pub kakao_js_key: Option<String>,
     pub alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
+    pub gateway: Option<Arc<dyn PaymentGateway>>,
+    pub market: Option<MarketHandle>,
 }
 
 #[derive(Clone)]
@@ -69,6 +77,7 @@ pub struct Rooms {
     store: RoomStore,
     table: Arc<PercentileTable>,
     benchmarks: Arc<NationalBenchmarks>,
+    market: MarketHandle,
     enclave: Option<Arc<dyn EnclaveClient>>,
     enclave_origin: Option<String>,
     public_origin: Option<String>,
@@ -79,6 +88,7 @@ pub struct Rooms {
     rate_limiter: Arc<RateLimiter>,
     kakao_js_key: Option<String>,
     alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
+    gateway: Option<Arc<dyn PaymentGateway>>,
 }
 
 impl Rooms {
@@ -106,6 +116,8 @@ impl Rooms {
                 rate_limiter: Arc::new(RateLimiter::new(DEFAULT_ENCLAVE_DAILY_CAP)),
                 kakao_js_key: None,
                 alimtalk: None,
+                gateway: None,
+                market: None,
             },
         )
     }
@@ -119,6 +131,9 @@ impl Rooms {
             store: RoomStore::new(pool, compute),
             table: Arc::new(table),
             benchmarks: Arc::new(NationalBenchmarks::load_or_embedded()),
+            market: options
+                .market
+                .unwrap_or_else(MarketHandle::load_or_embedded),
             enclave: options.enclave,
             enclave_origin: options.enclave_origin,
             public_origin: options.public_origin,
@@ -129,6 +144,7 @@ impl Rooms {
             rate_limiter: options.rate_limiter,
             kakao_js_key: options.kakao_js_key,
             alimtalk: options.alimtalk,
+            gateway: options.gateway,
         }
     }
 }
@@ -230,7 +246,7 @@ async fn origin_guard(
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     ) || matches!(
         request.uri().path(),
-        "/api/pay/webhook" | "/a2a/jsonrpc" | "/api/kakao/skill"
+        "/api/pay/webhook" | "/a2a/jsonrpc" | "/api/kakao/skill" | "/mcp"
     ) {
         return next.run(request).await;
     }
@@ -514,6 +530,9 @@ struct InvitePage {
     arrears_item: Option<String>,
     kakao_js_key: Option<String>,
     alimtalk_subscribed: bool,
+    can_cancel_refund: bool,
+    cancel_refund_won: String,
+    is_partial_refund: bool,
 }
 
 #[derive(Template)]
@@ -526,6 +545,9 @@ struct WaitingPage {
     other_done: bool,
     days_left: i64,
     alimtalk_subscribed: bool,
+    can_cancel_refund: bool,
+    cancel_refund_won: String,
+    is_partial_refund: bool,
 }
 
 #[derive(Template)]
@@ -633,6 +655,14 @@ struct EditorialPrivateSummary {
     alloc_housing: String,
     alloc_wedding: String,
     alloc_reserve: String,
+    alloc_housing_pct: String,
+    alloc_wedding_pct: String,
+    alloc_reserve_pct: String,
+    alloc_svg_h_w: u16,
+    alloc_svg_w_x: u16,
+    alloc_svg_w_w: u16,
+    alloc_svg_r_x: u16,
+    alloc_svg_r_w: u16,
     action_1_title: &'static str,
     action_1_body: &'static str,
     action_2_title: &'static str,
@@ -675,6 +705,15 @@ struct EditorialReportSummary {
     alloc_housing: String,
     alloc_wedding: String,
     alloc_reserve: String,
+    alloc_housing_pct: String,
+    alloc_wedding_pct: String,
+    alloc_reserve_pct: String,
+    alloc_svg_h_w: u16,
+    alloc_svg_w_x: u16,
+    alloc_svg_w_w: u16,
+    alloc_svg_r_x: u16,
+    alloc_svg_r_w: u16,
+    alloc_rule_note: String,
     action_1_title: &'static str,
     action_1_body: &'static str,
     action_2_title: &'static str,
@@ -839,28 +878,85 @@ struct PolicyLoanRowView {
     badge: &'static str,
     badge_class: &'static str,
     limit_and_rate: String,
-    rule_note: &'static str,
+    rule_note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RegionRowView {
+    id: String,
+    chip: String,
+    name: String,
+    district_hint: String,
+    is_active: bool,
+    is_best_fit: bool,
+    jeonse_price: String,
+    buy_price: String,
+    jeonse_detail: String,
+    buy_detail: String,
+    verdict_badge: &'static str,
+    verdict_class: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StarterTrackRowView {
+    id: String,
+    name: String,
+    target_label: String,
+    min_equity_label: String,
+    is_recommended: bool,
+    badge_label: String,
+    badge_class: &'static str,
+    loan_and_cost_note: String,
+    safety_note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PlanCardView {
+    market_edition: String,
+    market_updated_on: String,
+    market_next_review_on: String,
+    market_unit_label: String,
+    market_price_source: String,
+    market_policy_source: String,
+    market_json: String,
+    active_region_id: String,
+    regions: Vec<RegionRowView>,
+    monthly_savings_mid_manwon: i64,
+    starter_is_primary: bool,
+    starter_default_open: bool,
+    starter_summary_title: String,
+    starter_metro_timeline: String,
+    starter_seoul_timeline: String,
+    starter_tracks: Vec<StarterTrackRowView>,
     combined_gross_band: String,
+    combined_gross_mid_manwon: i64,
+    existing_debt_annual_manwon: i64,
     solo_special_unlocked: bool,
     recommended_title: &'static str,
-    recommended_desc: &'static str,
+    recommended_desc: String,
     loans: Vec<PolicyLoanRowView>,
     dsr_periodic_band: String,
     dsr_variable_band: String,
     dsr_periodic_mid_manwon: i64,
     dsr_boost_note: Option<String>,
-    housing_headline_line1: &'static str,
-    housing_headline_line2: &'static str,
+    housing_headline_line1: String,
+    housing_headline_line2: String,
+    housing_sub: String,
     housing_jeonse_meta: String,
     housing_jeonse_pct: u8,
     housing_jeonse_bar_w: u16,
     housing_buy_meta: String,
     housing_buy_pct: u8,
     housing_buy_bar_w: u16,
+    housing_own_cap_manwon: i64,
+    recommended_wedding_manwon: i64,
+    recommended_wedding_label: String,
+    average_wedding_manwon: i64,
+    recommended_reserve_manwon: i64,
+    beotimmok_eligible: bool,
+    didimdol_eligible: bool,
+    bogeumjari_eligible: bool,
+    newborn_eligible: bool,
     family_badge: &'static str,
     family_headline_line1: &'static str,
     family_headline_line2: &'static str,
@@ -1014,6 +1110,7 @@ impl ReportView {
         report: &SharedReport,
         table: &PercentileTable,
         bench: &NationalBenchmarks,
+        market: &MarketSnapshot,
     ) -> Self {
         let engine_plan = marriage_plan_from_report(report, table).ok();
         Self::build(
@@ -1024,6 +1121,7 @@ impl ReportView {
             engine_plan.as_ref(),
             table,
             bench,
+            market,
         )
     }
 
@@ -1031,6 +1129,7 @@ impl ReportView {
         verified: &VerifiedReport,
         table: &PercentileTable,
         bench: &NationalBenchmarks,
+        market: &MarketSnapshot,
     ) -> Self {
         let clean_pass = verified
             .report
@@ -1058,6 +1157,7 @@ impl ReportView {
             plan_ref,
             table,
             bench,
+            market,
         )
     }
 
@@ -1070,6 +1170,7 @@ impl ReportView {
         engine_plan: Option<&MarriagePlan>,
         table: &PercentileTable,
         bench: &NationalBenchmarks,
+        market: &MarketSnapshot,
     ) -> Self {
         let tiers = [Tier::Growth, Tier::Stable, Tier::Prime, Tier::Premier];
         let current_tier_idx = tiers.iter().position(|t| *t == report.tier).unwrap_or(0);
@@ -1114,9 +1215,14 @@ impl ReportView {
         let tier_mid_man = dense_band
             .map(|b| dense_net_asset_band_mid_man(b, tier_fallback_mid_man))
             .unwrap_or(tier_fallback_mid_man);
-        let plan = build_plan_card_view(engine_plan, tier_mid_man);
+        let active_sav_band = report
+            .three_year
+            .as_ref()
+            .map_or(&report.estimated_monthly_savings, |ty| &ty.average_savings);
+        let monthly_sav_mid_man = monthly_savings_band_mid_manwon(active_sav_band);
+        let plan = build_plan_card_view(engine_plan, tier_mid_man, monthly_sav_mid_man, market);
         let ed = build_editorial_report(
-            report, verified, dense_band, p40_man, p50_man, p70_man, p90_man, bench,
+            report, verified, dense_band, p40_man, p50_man, p70_man, p90_man, bench, market,
         );
 
         Self {
@@ -1324,13 +1430,24 @@ async fn limited_page(Query(query): Query<LimitedQuery>) -> Response {
 struct HomePage {
     verified_price_display: String,
     verified_price_won: i64,
+    market_edition: String,
+    market_unit_label: String,
+    market_json: String,
+    market_regions: Vec<RegionMarket>,
+    market_starters: Vec<StarterTrackMarket>,
 }
 
 async fn home_page(State(rooms): State<Rooms>) -> Response {
+    let market = rooms.market.get();
     render(
         HomePage {
             verified_price_display: format_won(rooms.verified_price_won),
             verified_price_won: rooms.verified_price_won,
+            market_edition: market.meta.edition.clone(),
+            market_unit_label: market.meta.unit_area_label.clone(),
+            market_json: market.client_json(),
+            market_regions: market.regions.clone(),
+            market_starters: market.starter_tracks.clone(),
         },
         StatusCode::OK,
     )
@@ -1482,11 +1599,11 @@ async fn llms_txt(State(rooms): State<Rooms>) -> Response {
 - **대칭 동시 공개 (Symmetric Verification):** 두 사람이 동일한 공적자료 단계를 마쳐야 합산 리포트가 동시에 열립니다.\n\
 - **공적 클린 패스만 확인 (Public Records Only):** 국세 체납, 지방세 체납, 건강보험료 체납 여부만 확인하며 민간 신용정보는 조회하지 않습니다.\n\
 - **최근 3개년 기준 (3-Year Income View):** 한 해의 변동으로 왜곡되지 않도록 최근 3개 귀속연도 소득·지출 흐름을 반영합니다.\n\
-- **자동 환불 보장:** 7일 안에 두 사람이 완료하지 않으면 결제는 전액 자동 환불됩니다.\n\n\
+- **자동 환불 보장:** 2인 커플 패키지 9,900원(1인 단독 5,900원 대비 할인) 기준, 본인 인증 전 미완료 시 전액 자동 환불되며 1인 리포트 완료 후 7일 내 파트너 미참여 시 미사용 파트너 추가분(4,000원)이 자동 환불됩니다.\n\n\
 ## 요금 및 진행 방법 (Plans & Flow)\n\n\
 - **간편인증 리포트 (추천):** {price} (2인 방 1회 결제). 홈택스 3개년 소득·연말정산 지출·클린 패스·위택스 보유 주택 구간(선택).\n\
 - **무료 계산 리포트:** 0원. 국가데이터처·금융감독원·한국은행 「가계금융복지조사」 공표통계 기준 합산 순자산 4단계·월 저축 예상치.\n\
-- **진행 순서 (4단계):** 1) 방 열기·동의 → 2) 카카오·토스·PASS 휴대폰 승인 → 3) 나만 보는 결과 확인 후 구간 토큰 봉인 → 4) 카톡 초대·파트너 완료 시 동시 공개.\n\n\
+- **진행 순서 (4단계):** 1) 방 열기·동의 → 2) 카톡·네이버·PASS 휴대폰 승인 → 3) 나만 보는 결과 확인 후 구간 토큰 봉인 → 4) 카톡 초대·파트너 완료 시 동시 공개.\n\n\
 ## 주요 링크 및 AI 에이전트 연동 (Links & Agent Integration)\n\n\
 - [서비스 소개 및 인터랙티브 미리보기](https://fairprove.com/home)\n\
 - [결혼 전 재무 대화 가이드 (체크리스트 · 방식 비교 · 제안 문구)](https://fairprove.com/guide/pre-marriage-finance)\n\
@@ -1497,7 +1614,9 @@ async fn llms_txt(State(rooms): State<Rooms>) -> Response {
 - [이용약관](https://fairprove.com/terms)\n\
 - [환불정책](https://fairprove.com/refund)\n\
 - [A2A Agent Card (JSON)](https://fairprove.com/.well-known/agent-card.json)\n\
-- [A2A JSON-RPC Endpoint](https://fairprove.com/a2a/jsonrpc) — 에이전트는 대칭 커플 방 생성 제안과 완료 상태(구간 결과 아티팩트) 조회만 가능하며, 본인인증과 정보 입력은 반드시 당사자가 직접 수행합니다.\n"
+- [A2A JSON-RPC Endpoint](https://app.fairprove.com/a2a/jsonrpc) — 에이전트는 대칭 커플 방 생성 제안과 완료 상태(구간 결과 아티팩트) 조회만 가능하며, 본인인증과 정보 입력은 반드시 당사자가 직접 수행합니다.\n\
+- [MCP Discovery Manifest (JSON)](https://fairprove.com/.well-known/mcp.json)\n\
+- [MCP Streamable HTTP Server](https://app.fairprove.com/mcp) — AI 에이전트 간 도구(`create_couple_room`, `get_couple_room_status`, `simulate_couple_housing_budget`, `get_market_snapshot`)·리소스·프롬프트 표준 연동 엔드포인트.\n"
     );
     (
         StatusCode::OK,
@@ -1776,7 +1895,9 @@ async fn private_verified_page(State(rooms): State<Rooms>, Path(token): Path<Str
         Stage::Expired => return rooms.ended(&token, &seat).await,
         _ => return to_room(&token).into_response(),
     };
-    let payload = build_private_benchmarks_payload(&rooms.table, &rooms.benchmarks, None, 50);
+    let market = rooms.market.get();
+    let payload =
+        build_private_benchmarks_payload(&rooms.table, &rooms.benchmarks, &market, None, 50);
     render(
         PrivatePage {
             token: token.to_hex(),
@@ -1842,6 +1963,11 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
                 .alimtalk
                 .as_ref()
                 .is_some_and(|q| q.has_subscription(seat.room_id, seat.partner, now));
+            let is_partial_refund = !seat.view.sealed_by.is_empty();
+            let cancel_refund_won = format_won(compute_refund_amount_won(
+                rooms.verified_price_won,
+                is_partial_refund,
+            ));
             let mut resp = render(
                 InvitePage {
                     token: token.to_hex(),
@@ -1853,6 +1979,9 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
                         .flatten(),
                     kakao_js_key: rooms.kakao_js_key.clone(),
                     alimtalk_subscribed,
+                    can_cancel_refund: verified && seat.partner == Partner::A,
+                    cancel_refund_won,
+                    is_partial_refund,
                 },
                 StatusCode::OK,
             );
@@ -1894,15 +2023,24 @@ fn waiting(
         .alimtalk
         .as_ref()
         .is_some_and(|q| q.has_subscription(seat.room_id, seat.partner, now));
+    let verified = seat.view.level.base == BaseLevel::Verified;
+    let is_partial_refund = me_done || other_done;
+    let cancel_refund_won = format_won(compute_refund_amount_won(
+        rooms.verified_price_won,
+        is_partial_refund,
+    ));
     render(
         WaitingPage {
             token: token.to_hex(),
             partner_a: seat.partner == Partner::A,
-            verified: seat.view.level.base == BaseLevel::Verified,
+            verified,
             me_done,
             other_done,
             days_left: days_left(seat, now),
             alimtalk_subscribed,
+            can_cancel_refund: verified && seat.partner == Partner::A,
+            cancel_refund_won,
+            is_partial_refund,
         },
         StatusCode::OK,
     )
@@ -1940,6 +2078,7 @@ async fn report(
     seat: &ParticipantSeat,
     now: OffsetDateTime,
 ) -> Response {
+    let market = rooms.market.get();
     match rooms.store.read_report(seat.room_id, now).await {
         Ok(ReportRead::SelfTyped(shared)) => render(
             ReportPage {
@@ -1948,6 +2087,7 @@ async fn report(
                     &shared,
                     &rooms.table,
                     &rooms.benchmarks,
+                    &market,
                 ))),
             },
             StatusCode::OK,
@@ -1959,6 +2099,7 @@ async fn report(
                     &verified,
                     &rooms.table,
                     &rooms.benchmarks,
+                    &market,
                 ))),
             },
             StatusCode::OK,
@@ -2354,6 +2495,7 @@ async fn submit(
                 (_, Partner::A) => Next::Invite,
                 (_, Partner::B) => Next::Wait,
             };
+            let market = rooms.market.get();
             render(
                 private_page(
                     &token,
@@ -2361,6 +2503,7 @@ async fn submit(
                     Some(input.engine()),
                     &rooms.table,
                     &rooms.benchmarks,
+                    &market,
                     next,
                 ),
                 StatusCode::OK,
@@ -2501,9 +2644,11 @@ async fn private_api(
                 .copied()
                 .map(check_kind_label)
                 .collect();
+            let market = rooms.market.get();
             let benchmarks = build_private_benchmarks_payload(
                 &rooms.table,
                 &rooms.benchmarks,
+                &market,
                 Some(notice.private.segment),
                 notice.private.percentile,
             );
@@ -2564,12 +2709,51 @@ async fn report_purge(State(rooms): State<Rooms>, Path(token): Path<String>) -> 
     let Some(token) = ParticipantToken::parse(&token) else {
         return api_failure(Failure::NotFound);
     };
-    match rooms
-        .store
-        .purge_by_token(&token, OffsetDateTime::now_utc())
-        .await
-    {
-        Ok(purged) => Json(json!({ "ok": true, "purged": purged })).into_response(),
+    let now = OffsetDateTime::now_utc();
+    match rooms.store.purge_by_token(&token, now).await {
+        Ok(outcome) => {
+            let mut refund_status: Option<String> = None;
+            let mut refund_amount_won: Option<i64> = None;
+            if outcome.purged && !outcome.refund_due_payments.is_empty() {
+                refund_amount_won = Some(compute_refund_amount_won(
+                    rooms.verified_price_won,
+                    outcome.single_delivered,
+                ));
+                if let Some(gateway) = rooms.gateway.as_ref() {
+                    let mut final_status = None;
+                    for pid in &outcome.refund_due_payments {
+                        match try_cancel_immediately(
+                            rooms.store.pool(),
+                            gateway.as_ref(),
+                            PaymentId(*pid),
+                            now,
+                        )
+                        .await
+                        {
+                            Ok(status) => final_status = Some(status.to_string()),
+                            Err(err) => {
+                                tracing::warn!(
+                                    payment = %pid,
+                                    error = %err,
+                                    "immediate purge refund failed; deferred to sweep"
+                                );
+                                final_status.get_or_insert_with(|| "REFUND_DUE".to_owned());
+                            }
+                        }
+                    }
+                    refund_status = final_status;
+                } else {
+                    refund_status = Some("REFUND_DUE".to_owned());
+                }
+            }
+            Json(json!({
+                "ok": true,
+                "purged": outcome.purged,
+                "refund_status": refund_status,
+                "refund_amount_won": refund_amount_won,
+            }))
+            .into_response()
+        }
         Err(err) => room_error_response(err),
     }
 }
@@ -2599,13 +2783,24 @@ fn private_page(
     self_input: Option<&engine::PartnerInput>,
     table: &PercentileTable,
     bench: &NationalBenchmarks,
+    market: &MarketSnapshot,
     next: Next,
 ) -> PrivatePage {
-    let mut payload =
-        build_private_benchmarks_payload(table, bench, Some(private.segment), private.percentile);
+    let mut payload = build_private_benchmarks_payload(
+        table,
+        bench,
+        market,
+        Some(private.segment),
+        private.percentile,
+    );
     if let Some(eng) = self_input {
-        payload.ed =
-            build_editorial_private_from_input(eng, private.percentile, private.top_percent, bench);
+        payload.ed = build_editorial_private_from_input(
+            eng,
+            private.percentile,
+            private.top_percent,
+            bench,
+            market,
+        );
     }
     PrivatePage {
         token: token.to_hex(),
@@ -2707,6 +2902,83 @@ fn room_error_response(err: RoomError) -> Response {
 
 // ---- static files ----
 
+const fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
+    }
+    hash
+}
+
+const ROOM_JS_BYTES: &[u8] = include_bytes!("../../static/room.js");
+const ROOM_CSS_BYTES: &[u8] = include_bytes!("../../static/room.css");
+const HOME_CSS_BYTES: &[u8] = include_bytes!("../../static/home.css");
+const FAIRPROVE_LOGO_BYTES: &[u8] = include_bytes!("../../static/fairprove-logo.jpg");
+
+pub const ROOM_JS_HASH: u64 = fnv1a64(ROOM_JS_BYTES);
+pub const ROOM_CSS_HASH: u64 = fnv1a64(ROOM_CSS_BYTES);
+pub const HOME_CSS_HASH: u64 = fnv1a64(HOME_CSS_BYTES);
+const FAIRPROVE_LOGO_HASH: u64 = fnv1a64(FAIRPROVE_LOGO_BYTES);
+
+#[derive(Deserialize, Default)]
+struct AssetQuery {
+    #[serde(default)]
+    v: Option<String>,
+}
+
+fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',')
+                .any(|part| part.trim() == etag || part.trim() == "*")
+        })
+}
+
+fn asset_cached(
+    headers: &HeaderMap,
+    query: &AssetQuery,
+    body: &'static [u8],
+    hash: u64,
+    content_type: &'static str,
+    default_cache: &'static str,
+) -> Response {
+    let etag = format!("\"{hash:016x}\"");
+    let cache = if query
+        .v
+        .as_deref()
+        .is_some_and(|v| v == hash.to_string().as_str())
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        default_cache
+    };
+    let etag_val = HeaderValue::from_str(&etag).expect("hex etag is valid header value");
+    if etag_matches(headers, &etag) {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, etag_val),
+                (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+            ],
+        )
+            .into_response();
+    }
+    (
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+            (header::ETAG, etag_val),
+        ],
+        body,
+    )
+        .into_response()
+}
+
 fn asset(body: &'static [u8], content_type: &'static str, cache: &'static str) -> Response {
     (
         [
@@ -2718,35 +2990,47 @@ fn asset(body: &'static [u8], content_type: &'static str, cache: &'static str) -
         .into_response()
 }
 
-async fn script() -> Response {
-    asset(
-        include_bytes!("../../static/room.js"),
+async fn script(headers: HeaderMap, Query(query): Query<AssetQuery>) -> Response {
+    asset_cached(
+        &headers,
+        &query,
+        ROOM_JS_BYTES,
+        ROOM_JS_HASH,
         "text/javascript; charset=utf-8",
         "no-cache",
     )
 }
 
-async fn style() -> Response {
-    asset(
-        include_bytes!("../../static/room.css"),
+async fn style(headers: HeaderMap, Query(query): Query<AssetQuery>) -> Response {
+    asset_cached(
+        &headers,
+        &query,
+        ROOM_CSS_BYTES,
+        ROOM_CSS_HASH,
         "text/css; charset=utf-8",
         "no-cache",
     )
 }
 
-async fn home_style() -> Response {
-    asset(
-        include_bytes!("../../static/home.css"),
+async fn home_style(headers: HeaderMap, Query(query): Query<AssetQuery>) -> Response {
+    asset_cached(
+        &headers,
+        &query,
+        HOME_CSS_BYTES,
+        HOME_CSS_HASH,
         "text/css; charset=utf-8",
         "no-cache",
     )
 }
 
-async fn fairprove_logo() -> Response {
-    asset(
-        include_bytes!("../../static/fairprove-logo.jpg"),
+async fn fairprove_logo(headers: HeaderMap, Query(query): Query<AssetQuery>) -> Response {
+    asset_cached(
+        &headers,
+        &query,
+        FAIRPROVE_LOGO_BYTES,
+        FAIRPROVE_LOGO_HASH,
         "image/jpeg",
-        "no-cache",
+        "public, max-age=604800",
     )
 }
 
@@ -3344,6 +3628,7 @@ fn build_newlywed_board(bench: &NationalBenchmarks) -> NewlywedBoardView {
 fn build_private_benchmarks_payload(
     table: &PercentileTable,
     bench: &NationalBenchmarks,
+    market: &MarketSnapshot,
     segment: Option<SegmentKey>,
     percentile: u8,
 ) -> PrivateBenchmarksPayload {
@@ -3438,7 +3723,7 @@ fn build_private_benchmarks_payload(
     let fin_svg_w = scale_x(s.financial_asset_share_permille, 1000, W);
     let real_svg_w = W.saturating_sub(fin_svg_w);
     let ed = build_editorial_private_bracket(
-        percentile, p25_man, p50_man, mean_man, p75_man, p90_man, bench,
+        percentile, p25_man, p50_man, mean_man, p75_man, p90_man, bench, market,
     );
 
     PrivateBenchmarksPayload {
@@ -3509,10 +3794,13 @@ fn round_ten_man(manwon: i64) -> i64 {
     }
 }
 
-fn format_alloc_range(lo_man: i64, hi_man: Option<i64>, open_low: bool, pct: i64) -> String {
-    let lo_scaled = round_ten_man((lo_man.max(0) * pct) / 100);
-    let hi_scaled = hi_man.map(|h| round_ten_man((h.max(0) * pct) / 100));
-    match (open_low, hi_scaled) {
+fn format_split_bucket_range(
+    lo_val: i64,
+    hi_val: Option<i64>,
+    open_low: bool,
+    cap_man: i64,
+) -> String {
+    match (open_low, hi_val) {
         (true, Some(hi)) => {
             if hi >= 10_000 {
                 format!("~{} 원", format_eok(hi))
@@ -3521,24 +3809,82 @@ fn format_alloc_range(lo_man: i64, hi_man: Option<i64>, open_low: bool, pct: i64
             }
         }
         (false, Some(hi)) => {
-            if hi >= 10_000 {
-                format!("{}~{} 원", format_eok_num(lo_scaled), format_eok(hi))
+            if lo_val == hi && lo_val > 0 {
+                if lo_val >= cap_man && cap_man > 0 {
+                    format!("{} (상한 캡)", format_editorial_man(lo_val))
+                } else {
+                    format_editorial_man(lo_val)
+                }
+            } else if hi >= 10_000 {
+                format!("{}~{} 원", format_eok_num(lo_val), format_eok(hi))
             } else {
                 format!(
                     "{}만~{}만 원",
-                    format_count(lo_scaled.unsigned_abs()),
+                    format_count(lo_val.unsigned_abs()),
                     format_count(hi.unsigned_abs())
                 )
             }
         }
         (_, None) => {
-            if lo_scaled >= 10_000 {
-                format!("{} 원 이상", format_eok(lo_scaled))
+            if cap_man > 0 && lo_val >= cap_man {
+                format!("{} (상한 캡)", format_editorial_man(cap_man))
+            } else if lo_val >= 10_000 {
+                format!("{} 원 이상", format_eok(lo_val))
             } else {
-                format!("{}만 원 이상", format_count(lo_scaled.unsigned_abs()))
+                format!("{}만 원 이상", format_count(lo_val.unsigned_abs()))
             }
         }
     }
+}
+
+fn format_progressive_alloc_triple(
+    lo_man: i64,
+    hi_man: Option<i64>,
+    open_low: bool,
+    mid_man: i64,
+    single: bool,
+    market: &MarketSnapshot,
+) -> (String, String, String, BudgetSplit) {
+    let eval = |x: i64| -> BudgetSplit {
+        if single {
+            market.allocate_single_budget(x)
+        } else {
+            market.allocate_couple_budget(x)
+        }
+    };
+    let s_lo = eval(lo_man.max(0));
+    let s_hi = hi_man.map(|h| eval(h.max(0)));
+    let s_mid = eval(mid_man.max(1_500));
+    let (w_cap, r_cap) = if single {
+        (
+            market.budget_allocation.wedding_single_cap_manwon,
+            market.budget_allocation.reserve_single_cap_manwon,
+        )
+    } else {
+        (
+            market.budget_allocation.wedding_couple_cap_manwon,
+            market.budget_allocation.reserve_couple_cap_manwon,
+        )
+    };
+    let housing = format_split_bucket_range(
+        s_lo.housing_manwon,
+        s_hi.map(|s| s.housing_manwon),
+        open_low,
+        0,
+    );
+    let wedding = format_split_bucket_range(
+        s_lo.wedding_manwon,
+        s_hi.map(|s| s.wedding_manwon),
+        open_low,
+        w_cap,
+    );
+    let reserve = format_split_bucket_range(
+        s_lo.reserve_manwon,
+        s_hi.map(|s| s.reserve_manwon),
+        open_low,
+        r_cap,
+    );
+    (housing, wedding, reserve, s_mid)
 }
 
 fn build_editorial_gauge(
@@ -3728,6 +4074,7 @@ fn build_editorial_report(
     p70_man: i64,
     p90_man: i64,
     bench: &NationalBenchmarks,
+    market: &MarketSnapshot,
 ) -> EditorialReportSummary {
     let edition_ym = format_edition_ym(&bench.meta.compiled_on);
     let active_savings_band = report
@@ -3852,11 +4199,21 @@ fn build_editorial_report(
         )
     };
 
-    let alloc_eyebrow = format!("합산 순자산 {band_short} 구간 기준");
-
-    let alloc_housing = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 80);
-    let alloc_wedding = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 10);
-    let alloc_reserve = format_alloc_range(alloc_lo, alloc_hi, alloc_open_low, 10);
+    let alloc_eyebrow = format!("합산 순자산 {band_short} 구간 · 실전 누진 배분");
+    let (alloc_housing, alloc_wedding, alloc_reserve, split_mid) = format_progressive_alloc_triple(
+        alloc_lo,
+        alloc_hi,
+        alloc_open_low,
+        net_mid_man,
+        false,
+        market,
+    );
+    let alloc_rule_note = format!(
+        "고정 비율 대신 예식(상한 {})·6개월 예비금(상한 {}) 실소요 캡을 먼저 방어하고 잔여 전액({}%)을 주거 자기자본에 배정해요",
+        format_editorial_man(market.budget_allocation.wedding_couple_cap_manwon),
+        format_editorial_man(market.budget_allocation.reserve_couple_cap_manwon),
+        split_mid.housing_pct
+    );
 
     EditorialReportSummary {
         edition_ym,
@@ -3892,11 +4249,20 @@ fn build_editorial_report(
         alloc_housing,
         alloc_wedding,
         alloc_reserve,
-        action_1_title: "신혼 가구 버팀목·주택 정책자금 검토",
-        action_1_body: "2인 합산 소득 및 자산 기준에 맞는 우대 금리 대상인지 먼저 확인해 보세요.",
-        action_2_title: "결혼 자금 통장 분리",
+        alloc_housing_pct: format!("{}%", split_mid.housing_pct),
+        alloc_wedding_pct: format!("{}%", split_mid.wedding_pct),
+        alloc_reserve_pct: format!("{}%", split_mid.reserve_pct),
+        alloc_svg_h_w: split_mid.svg_housing_w,
+        alloc_svg_w_x: split_mid.svg_wedding_x,
+        alloc_svg_w_w: split_mid.svg_wedding_w,
+        alloc_svg_r_x: split_mid.svg_reserve_x,
+        alloc_svg_r_w: split_mid.svg_reserve_w,
+        alloc_rule_note,
+        action_1_title: "권역별 24평 전세·매매 한도 및 정책자금 대조",
+        action_1_body: "6억·9억·15억 주택가격 상한과 수도권 주담대 총액 규제(6억/4억)에 맞는 권역을 먼저 압축해 보세요.",
+        action_2_title: "주거·예식·6개월 비상예비금 통장 3분리",
         action_2_body: format!(
-            "월 {monthly_savings_str} 저축 흐름에서 주거용과 예식·비상금 계좌를 나누면 예산 초과를 막을 수 있어요."
+            "월 {monthly_savings_str} 저축 흐름에서 예식·비상금 상한을 먼저 고정해 두면 신혼집 자기자본 침범을 막을 수 있어요."
         ),
     }
 }
@@ -3942,6 +4308,7 @@ fn build_editorial_private_from_input(
     percentile: u8,
     top_percent: u8,
     bench: &NationalBenchmarks,
+    market: &MarketSnapshot,
 ) -> EditorialPrivateSummary {
     let edition_ym = format_edition_ym(&bench.meta.compiled_on);
     let net_man = eng.net_assets.won().0 / 10_000;
@@ -4024,10 +4391,17 @@ fn build_editorial_private_from_input(
         bench.single_household.net_assets_p25_manwon
     };
     let alloc_eyebrow = if net_man > 0 {
-        format!("내 순자산 {} 기준", format_editorial_man(net_man))
+        format!(
+            "내 순자산 {} · 실전 누진 배분",
+            format_editorial_man(net_man)
+        )
     } else {
-        format!("3년 예상 저축 {} 기준", format_editorial_man(basis_man))
+        format!(
+            "3년 예상 저축 {} · 실전 누진 배분",
+            format_editorial_man(basis_man)
+        )
     };
+    let single_split = market.allocate_single_budget(basis_man);
 
     EditorialPrivateSummary {
         edition_ym,
@@ -4078,15 +4452,24 @@ fn build_editorial_private_from_input(
         ),
         cmp_insight_suffix: "을 혼자서도 더 쌓을 수 있어요.",
         alloc_eyebrow,
-        alloc_housing: format_editorial_man(round_ten_man((basis_man * 80) / 100)),
-        alloc_wedding: format_editorial_man(round_ten_man((basis_man * 10) / 100)),
-        alloc_reserve: format_editorial_man(round_ten_man((basis_man * 10) / 100)),
+        alloc_housing: format_editorial_man(single_split.housing_manwon),
+        alloc_wedding: format_editorial_man(single_split.wedding_manwon),
+        alloc_reserve: format_editorial_man(single_split.reserve_manwon),
+        alloc_housing_pct: format!("{}%", single_split.housing_pct),
+        alloc_wedding_pct: format!("{}%", single_split.wedding_pct),
+        alloc_reserve_pct: format!("{}%", single_split.reserve_pct),
+        alloc_svg_h_w: single_split.svg_housing_w,
+        alloc_svg_w_x: single_split.svg_wedding_x,
+        alloc_svg_w_w: single_split.svg_wedding_w,
+        alloc_svg_r_x: single_split.svg_reserve_x,
+        alloc_svg_r_w: single_split.svg_reserve_w,
         action_1_title: "청년·신혼 주거 정책자금 조건 확인",
-        action_1_body: "상대와 합산하기 전 내 소득·순자산 구간에서 가능한 우대 한도를 확인해 보세요.",
+        action_1_body: "상대와 합산하기 전 내 소득·순자산 구간에서 1인 소득 특례 및 우대 한도를 확인해 보세요.",
         action_2_title: "결혼 준비 전용 통장 분리",
         action_2_body: format!(
-            "월 {} 저축액 중 주거용과 예식·비상금 계좌를 미리 분리하면 목표 관리가 훨씬 쉬워져요.",
-            format_editorial_man(savings_man)
+            "월 {} 저축액에서 예식·비상금 상한을 먼저 정해 두면 주거 종잣돈 비중({}%)을 흔들림 없이 지킬 수 있어요.",
+            format_editorial_man(savings_man),
+            single_split.housing_pct
         ),
         tasis_gross_label: Some(format_editorial_man(est_single_gross_man(take_home_man))),
         tasis_full_top_pct: Some(
@@ -4117,6 +4500,7 @@ fn build_editorial_private_bracket(
     p75_man: i64,
     p90_man: i64,
     bench: &NationalBenchmarks,
+    market: &MarketSnapshot,
 ) -> EditorialPrivateSummary {
     let edition_ym = format_edition_ym(&bench.meta.compiled_on);
     let top_pct = 100_u8.saturating_sub(percentile).max(1);
@@ -4190,6 +4574,19 @@ fn build_editorial_private_bracket(
         )
     };
 
+    let bracket_mid_man = match alloc_hi {
+        Some(hi) => ((alloc_lo + hi) / 2).max(1_000),
+        None => alloc_lo + 10_000,
+    };
+    let (alloc_housing, alloc_wedding, alloc_reserve, br_split) = format_progressive_alloc_triple(
+        alloc_lo,
+        alloc_hi,
+        open_low,
+        bracket_mid_man,
+        true,
+        market,
+    );
+
     EditorialPrivateSummary {
         edition_ym,
         has_personal_flow: false,
@@ -4232,13 +4629,24 @@ fn build_editorial_private_bracket(
         cmp_insight_strong: "두 사람의 실제 3개년 합산 저축률과 월 순저축 구간".to_owned(),
         cmp_insight_suffix: "을 바로 확인할 수 있어요.",
         alloc_eyebrow,
-        alloc_housing: format_alloc_range(alloc_lo, alloc_hi, open_low, 80),
-        alloc_wedding: format_alloc_range(alloc_lo, alloc_hi, open_low, 10),
-        alloc_reserve: format_alloc_range(alloc_lo, alloc_hi, open_low, 10),
-        action_1_title: "2인 합산 리포트에서 주택 예산 확정",
-        action_1_body: "두 사람의 합산 저축 체력과 순자산 구간을 기준으로 전세·매매 한도를 맞춰 보세요.",
+        alloc_housing,
+        alloc_wedding,
+        alloc_reserve,
+        alloc_housing_pct: format!("{}%", br_split.housing_pct),
+        alloc_wedding_pct: format!("{}%", br_split.wedding_pct),
+        alloc_reserve_pct: format!("{}%", br_split.reserve_pct),
+        alloc_svg_h_w: br_split.svg_housing_w,
+        alloc_svg_w_x: br_split.svg_wedding_x,
+        alloc_svg_w_w: br_split.svg_wedding_w,
+        alloc_svg_r_x: br_split.svg_reserve_x,
+        alloc_svg_r_w: br_split.svg_reserve_w,
+        action_1_title: "2인 합산 리포트에서 권역별 주택 예산 확정",
+        action_1_body: "두 사람의 합산 저축 체력과 순자산 구간을 기준으로 서울·수도권 6대 권역 전세·매매 한도를 맞춰 보세요.",
         action_2_title: "결혼 준비 전용 통장 분리",
-        action_2_body: "주거 기여분(80%), 예식·혼수(10%), 비상금(10%) 계좌를 미리 나누면 예산 초과를 막을 수 있어요.".to_owned(),
+        action_2_body: format!(
+            "예식·혼수({}%)와 6개월 비상금({}%) 상한을 먼저 고정해 두면 주거 기여분({}%) 침범을 막을 수 있어요.",
+            br_split.wedding_pct, br_split.reserve_pct, br_split.housing_pct
+        ),
         tasis_gross_label: None,
         tasis_full_top_pct: None,
         tasis_all_top_pct: None,
@@ -4275,6 +4683,116 @@ fn format_bp_rate(min_bp: u16, max_bp: u16) -> String {
     )
 }
 
+fn monthly_savings_band_mid_manwon(band: &MoneyBand) -> i64 {
+    match (band.from(), band.to()) {
+        (Some(lo), Some(hi)) => (((lo.0 + hi.0) / 2) / 10_000).max(0),
+        (Some(lo), None) => ((lo.0 / 10_000) + 200).max(0),
+        (None, Some(hi)) if hi.0 <= 0 => 0,
+        (None, Some(hi)) => ((hi.0 / 10_000) / 2).max(0),
+        (None, None) => 150,
+    }
+}
+
+fn with_euro_ro(word: &str) -> String {
+    let last = word
+        .chars()
+        .rev()
+        .find(|c| ('\u{AC00}'..='\u{D7A3}').contains(c));
+    let particle = match last {
+        Some(c) => {
+            let jong = (u32::from(c) - 0xAC00) % 28;
+            if jong == 0 || jong == 8 {
+                "로"
+            } else {
+                "으로"
+            }
+        }
+        None => "로",
+    };
+    format!("{word}{particle}")
+}
+
+fn format_months_ko(months: Option<i64>) -> String {
+    match months {
+        Some(0) => "현재 즉시 가능".to_owned(),
+        Some(m) if m < 12 => format!("약 {m}개월 뒤"),
+        Some(m) if m <= 84 => {
+            let y = m / 12;
+            let r = m % 12;
+            if r == 0 {
+                format!("약 {y}년 뒤")
+            } else {
+                format!("약 {y}년 {r}개월 뒤")
+            }
+        }
+        Some(_) => "저축률·예식비 조정 시 단축".to_owned(),
+        None => "월 흑자 확보 후 산출".to_owned(),
+    }
+}
+
+fn build_starter_views(
+    ladder: &StarterLadderDiagnosis,
+) -> (String, String, String, Vec<StarterTrackRowView>) {
+    let summary_title = if ladder.is_primary_mode {
+        "초기 신혼 맞춤 출발 트랙 & 24평 진입 로드맵 (추천)".to_owned()
+    } else {
+        "초기 주거비 절감 대안 · SH 미리내집 · 소형 안전전세 비교".to_owned()
+    };
+
+    let metro_line = if ladder.metro_24py_shortfall_manwon <= 0 {
+        format!(
+            "{} 24평 전세: 현재 자기자본으로 즉시 진입 가능",
+            ladder.metro_24py_chip
+        )
+    } else {
+        format!(
+            "{} 24평 전세까지 +{} → 현재 저축 속도 기준 {}",
+            ladder.metro_24py_chip,
+            format_compact_asset_man(ladder.metro_24py_shortfall_manwon),
+            format_months_ko(ladder.metro_24py_months)
+        )
+    };
+
+    let seoul_line = if ladder.seoul_24py_shortfall_manwon <= 0 {
+        format!(
+            "{} 24평 전세: 현재 자기자본으로 즉시 진입 가능",
+            ladder.seoul_24py_chip
+        )
+    } else {
+        format!(
+            "{} 24평 전세까지 +{} → 현재 저축 속도 기준 {}",
+            ladder.seoul_24py_chip,
+            format_compact_asset_man(ladder.seoul_24py_shortfall_manwon),
+            format_months_ko(ladder.seoul_24py_months)
+        )
+    };
+
+    let rows = ladder
+        .tracks
+        .iter()
+        .map(|t| StarterTrackRowView {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            target_label: t.target_label.clone(),
+            min_equity_label: if t.min_own_equity_manwon == 0 {
+                "최소 자기자본 제한 없음".to_owned()
+            } else {
+                format!(
+                    "최소 주거자기자본 ~{}",
+                    format_editorial_man(t.min_own_equity_manwon)
+                )
+            },
+            is_recommended: t.is_recommended,
+            badge_label: t.badge_label.clone(),
+            badge_class: t.badge_class,
+            loan_and_cost_note: t.loan_and_cost_note.clone(),
+            safety_note: t.safety_note.clone(),
+        })
+        .collect();
+
+    (summary_title, metro_line, seoul_line, rows)
+}
+
 fn money_band_mid_manwon(band: &MoneyBand, fallback_man: i64) -> i64 {
     match (band.from(), band.to()) {
         (Some(lo), Some(hi)) => ((lo.0 + hi.0) / 2) / 10_000,
@@ -4284,62 +4802,136 @@ fn money_band_mid_manwon(band: &MoneyBand, fallback_man: i64) -> i64 {
     }
 }
 
-fn build_housing_reality_fields(
-    tier_mid_manwon: i64,
-    dsr_periodic_mid_manwon: i64,
-) -> (&'static str, &'static str, String, u8, u16, String, u8, u16) {
-    let mapo_jeonse = 65_000_i64;
-    let mapo_buy = 135_000_i64;
-    let own_cap = ((tier_mid_manwon.max(0) * 85) / 100).max(1_500);
-    let jeonse_loan_cap = dsr_periodic_mid_manwon.clamp(15_000, 35_000);
-    let buy_loan_cap = dsr_periodic_mid_manwon.max(20_000);
+fn format_region_card_copy(
+    diag: &RegionDiagnosis,
+    own_cap_manwon: i64,
+    unit_label: &str,
+    ltv_pct: i64,
+) -> (String, String, String, String, String) {
+    let h1 = format!("{}에서", diag.name);
+    let h2 = match diag.verdict {
+        RegionEntryVerdict::BuyAndJeonseReady => "24평 매매·전세 모두 사정권이에요".to_owned(),
+        RegionEntryVerdict::BuyReady => "정책·주기형 활용 시 24평 매매 사정권이에요".to_owned(),
+        RegionEntryVerdict::JeonseReady => "신혼 전세 24평까지 바로 가능해요".to_owned(),
+        RegionEntryVerdict::NeedsCapitalBoost => {
+            "전세대출·종잣돈 보강을 병행하는 구간이에요".to_owned()
+        }
+    };
+    let sub = format!(
+        "{unit_label} · 가용 주거 자기자본 ~{} (예식·비상금 제외 후) · 취득·입주 부대비용 및 생애최초 LTV {ltv_pct}%·주담대 상한 반영",
+        format_compact_asset_man(own_cap_manwon)
+    );
 
-    let jeonse_pct = ((own_cap * 100) / mapo_jeonse).clamp(6, 100) as u8;
-    let buy_pct = ((own_cap * 100) / mapo_buy).clamp(4, 100) as u8;
-    let jeonse_bar_w = ((320 * u32::from(jeonse_pct)) / 100) as u16;
-    let buy_bar_w = ((320 * u32::from(buy_pct)) / 100) as u16;
-
-    let jeonse_need = (mapo_jeonse - own_cap).max(0);
-    let jeonse_meta = if jeonse_need == 0 {
-        "예상 필요 ~6.5억 원 · 대출 없이 자기자본 충당 가능".to_owned()
+    let jeonse_meta = if diag.jeonse_shortfall_manwon == 0 && diag.jeonse_used_loan_manwon == 0 {
+        format!(
+            "시세 ~{} (+입주비 ~{}) · 대출 없이 자기자본 100% 충당 가능",
+            format_eok(diag.jeonse_manwon),
+            format_compact_asset_man(diag.jeonse_closing_manwon)
+        )
+    } else if diag.jeonse_shortfall_manwon == 0 {
+        format!(
+            "시세 ~{} (+입주비 ~{}) · {} ~{} 활용 가능 (한도 ~{})",
+            format_eok(diag.jeonse_manwon),
+            format_compact_asset_man(diag.jeonse_closing_manwon),
+            diag.jeonse_loan_track,
+            format_compact_asset_man(diag.jeonse_used_loan_manwon),
+            format_compact_asset_man(diag.jeonse_loan_cap_manwon)
+        )
     } else {
         format!(
-            "예상 필요 ~6.5억 원 · 전세대출 ~{} 필요",
-            format_eok(jeonse_need)
+            "시세 ~{} · {} 상한(~{}) 외 자기자본 ~{} 추가 필요",
+            format_eok(diag.jeonse_manwon),
+            diag.jeonse_loan_track,
+            format_compact_asset_man(diag.jeonse_loan_cap_manwon),
+            format_compact_asset_man(diag.jeonse_shortfall_manwon)
         )
     };
 
-    let buy_need = (mapo_buy - own_cap).max(0);
-    let buy_meta = if buy_need <= buy_loan_cap {
+    let newborn_suffix = if diag.newborn_buy_tip {
+        " · 출산 시 신생아특례(9억↓) 가능"
+    } else {
+        ""
+    };
+    let buy_meta = if diag.buy_shortfall_manwon == 0 && diag.buy_used_loan_manwon == 0 {
         format!(
-            "예상 필요 ~13.5억 원 · 주기형 주담대 ~{} 활용 가능",
-            format_eok(buy_need)
+            "시세 ~{} (+취득·부대비 ~{}) · 대출 없이 자기자본 매수 가능{newborn_suffix}",
+            format_eok(diag.buy_manwon),
+            format_compact_asset_man(diag.buy_closing_manwon)
+        )
+    } else if diag.buy_shortfall_manwon == 0 {
+        format!(
+            "시세 ~{} (+취득·부대비 ~{}) · {} ~{} 활용 가능{newborn_suffix}",
+            format_eok(diag.buy_manwon),
+            format_compact_asset_man(diag.buy_closing_manwon),
+            diag.buy_loan_track,
+            format_compact_asset_man(diag.buy_used_loan_manwon)
         )
     } else {
         format!(
-            "예상 필요 ~13.5억 원 · 대출 외 추가 자금 ~{} 필요",
-            format_eok(buy_need - buy_loan_cap)
+            "시세 ~{} (+부대비 ~{}) · {} 한도(~{}) 외 ~{} 추가 필요{newborn_suffix}",
+            format_eok(diag.buy_manwon),
+            format_compact_asset_man(diag.buy_closing_manwon),
+            diag.buy_loan_track,
+            format_compact_asset_man(diag.buy_loan_cap_manwon),
+            format_compact_asset_man(diag.buy_shortfall_manwon)
         )
     };
 
-    let (h1, h2) = if own_cap + buy_loan_cap >= mapo_buy && own_cap >= 38_000 {
-        ("서울 마포·성동에서", "24평 매매·전세 모두 사정권이에요")
-    } else if own_cap + jeonse_loan_cap >= mapo_jeonse {
-        ("서울 마포·성동에서", "전세 24평까지 바로 가능해요")
-    } else {
-        ("서울 평균·수도권 역세권", "신혼 전세 24평부터 안정적이에요")
-    };
+    (h1, h2, sub, jeonse_meta, buy_meta)
+}
 
-    (
-        h1,
-        h2,
-        jeonse_meta,
-        jeonse_pct,
-        jeonse_bar_w,
-        buy_meta,
-        buy_pct,
-        buy_bar_w,
-    )
+fn build_region_table_rows(chosen_idx: usize, diags: &[RegionDiagnosis]) -> Vec<RegionRowView> {
+    diags
+        .iter()
+        .enumerate()
+        .map(|(idx, d)| {
+            let jeonse_detail = if d.jeonse_shortfall_manwon == 0 && d.jeonse_used_loan_manwon == 0
+            {
+                "무대출 충당".to_owned()
+            } else if d.jeonse_shortfall_manwon == 0 {
+                format!(
+                    "{} ~{}",
+                    d.jeonse_loan_track,
+                    format_compact_asset_man(d.jeonse_used_loan_manwon)
+                )
+            } else {
+                format!(
+                    "자기자본 +{} 필요",
+                    format_compact_asset_man(d.jeonse_shortfall_manwon)
+                )
+            };
+
+            let buy_detail = if d.buy_shortfall_manwon == 0 && d.buy_used_loan_manwon == 0 {
+                "무대출 매수".to_owned()
+            } else if d.buy_shortfall_manwon == 0 {
+                format!(
+                    "{} ~{}",
+                    d.buy_loan_track,
+                    format_compact_asset_man(d.buy_used_loan_manwon)
+                )
+            } else {
+                format!(
+                    "추가 +{} 필요",
+                    format_compact_asset_man(d.buy_shortfall_manwon)
+                )
+            };
+
+            RegionRowView {
+                id: d.id.clone(),
+                chip: d.chip.clone(),
+                name: d.name.clone(),
+                district_hint: d.district_hint.clone(),
+                is_active: idx == chosen_idx,
+                is_best_fit: idx == chosen_idx,
+                jeonse_price: format_eok(d.jeonse_manwon),
+                buy_price: format_eok(d.buy_manwon),
+                jeonse_detail,
+                buy_detail,
+                verdict_badge: d.verdict.badge_label(),
+                verdict_class: d.verdict.badge_class(),
+            }
+        })
+        .collect()
 }
 
 fn format_transfer_band(band: &MoneyBand) -> String {
@@ -4349,28 +4941,102 @@ fn format_transfer_band(band: &MoneyBand) -> String {
     }
 }
 
-fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -> PlanCardView {
+fn build_plan_card_view(
+    plan_opt: Option<&MarriagePlan>,
+    tier_mid_manwon: i64,
+    monthly_savings_mid_manwon: i64,
+    market: &MarketSnapshot,
+) -> PlanCardView {
+    let ctx = market.build_couple_context(plan_opt, tier_mid_manwon);
+    let (chosen_idx, diags) = market.evaluate_all_regions(&ctx);
+    let ladder = market.evaluate_starter_ladder(&ctx, &diags, monthly_savings_mid_manwon);
+    let (starter_summary_title, starter_metro_timeline, starter_seoul_timeline, starter_tracks) =
+        build_starter_views(&ladder);
+    let active_diag = &diags[chosen_idx];
+    let (mut h1, mut h2, h_sub, jm, bm) = format_region_card_copy(
+        active_diag,
+        ctx.housing_own_cap_manwon,
+        &market.meta.unit_area_label,
+        market.regulation.metro_first_time_ltv_pct,
+    );
+    if ladder.is_primary_mode {
+        h1 = format!("{} 시작해", with_euro_ro(&ladder.recommended_track_name));
+        h2 = match ladder.metro_24py_months {
+            Some(m) if (1..=84).contains(&m) => {
+                format!(
+                    "{} 24평 아파트 전세 사정권이에요",
+                    format_months_ko(Some(m))
+                )
+            }
+            _ => "신용대출 없이 안전하게 종잣돈을 모아요".to_owned(),
+        };
+    }
+    let jp = active_diag.jeonse_ready_pct;
+    let jw = active_diag.jeonse_bar_w;
+    let bp = active_diag.buy_ready_pct;
+    let bw = active_diag.buy_bar_w;
+    let active_region_id = active_diag.id.clone();
+    let region_rows = build_region_table_rows(chosen_idx, &diags);
+    let avg_wed = market.wedding_and_gift.average_wedding_cost_manwon;
+    let rec_wed_lbl = if ctx.recommended_wedding_manwon == avg_wed {
+        format!(
+            "{} (평균)",
+            format_editorial_man(ctx.recommended_wedding_manwon)
+        )
+    } else {
+        format!(
+            "{} (권장)",
+            format_editorial_man(ctx.recommended_wedding_manwon)
+        )
+    };
+
     let Some(p) = plan_opt else {
-        let (h1, h2, jm, jp, jw, bm, bp, bw) =
-            build_housing_reality_fields(tier_mid_manwon, 35_000);
         return PlanCardView {
+            market_edition: market.meta.edition.clone(),
+            market_updated_on: market.meta.updated_on.clone(),
+            market_next_review_on: market.meta.next_review_on.clone(),
+            market_unit_label: market.meta.unit_area_label.clone(),
+            market_price_source: market.meta.price_source.clone(),
+            market_policy_source: market.meta.policy_source.clone(),
+            market_json: market.client_json(),
+            active_region_id,
+            regions: region_rows,
+            monthly_savings_mid_manwon,
+            starter_is_primary: ladder.is_primary_mode,
+            starter_default_open: ladder.default_open,
+            starter_summary_title,
+            starter_metro_timeline,
+            starter_seoul_timeline,
+            starter_tracks,
             combined_gross_band: "산출 중".to_owned(),
+            combined_gross_mid_manwon: ctx.combined_gross_mid_manwon,
+            existing_debt_annual_manwon: ctx.existing_debt_annual_manwon,
             solo_special_unlocked: false,
             recommended_title: "신혼 주거 정책자금 및 시중은행 주기형 병행 비교",
-            recommended_desc: "합산 소득·순자산 구간에 맞춰 정책 전세·구입자금과 주기형 주담대를 비교해 보세요.",
+            recommended_desc: "합산 소득·순자산 구간과 주택가격 상한(6억·9억·15억)에 맞춰 최적 조달 트랙을 비교해 보세요.".to_owned(),
             loans: Vec::new(),
             dsr_periodic_band: "-".to_owned(),
             dsr_variable_band: "-".to_owned(),
-            dsr_periodic_mid_manwon: 35_000,
+            dsr_periodic_mid_manwon: ctx.dsr_periodic_mid_manwon,
             dsr_boost_note: None,
             housing_headline_line1: h1,
             housing_headline_line2: h2,
+            housing_sub: h_sub,
             housing_jeonse_meta: jm,
             housing_jeonse_pct: jp,
             housing_jeonse_bar_w: jw,
             housing_buy_meta: bm,
             housing_buy_pct: bp,
             housing_buy_bar_w: bw,
+            housing_own_cap_manwon: ctx.housing_own_cap_manwon,
+            recommended_wedding_manwon: ctx.recommended_wedding_manwon,
+            recommended_wedding_label: rec_wed_lbl,
+            average_wedding_manwon: avg_wed,
+            recommended_reserve_manwon: ctx.recommended_reserve_manwon,
+            beotimmok_eligible: ctx.beotimmok_eligible,
+            didimdol_eligible: ctx.didimdol_eligible,
+            bogeumjari_eligible: ctx.bogeumjari_eligible,
+            newborn_eligible: ctx.newborn_eligible,
             family_badge: "양가 재무 점검",
             family_headline_line1: "양가 부모 부양과 지원 일정을",
             family_headline_line2: "결혼 예산표에 함께 맞춰 보세요",
@@ -4387,80 +5053,155 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         };
     };
 
+    let pl = &market.policy_loans;
     let (recommended_title, recommended_desc) = match p.recommended_track {
         PolicyLoanCode::DidimdolPurchase => (
-            "1순위 추천 · 신혼전용 디딤돌 구입자금 (최대 3.2억)",
-            "합산 8,500만 이하 또는 2026.10 '1인 소득 특례'(단독 6,000만 이하)와 순자산 5.11억 기준에 부합해요.",
+            "1순위 추천 · 신혼전용 디딤돌 구입자금 (주택 6억↓ · 최대 3.2억)",
+            format!(
+                "6억 이하 매매 시 최저금리({}) 조달이 가능하며, 서울 6억 초과 매매 시에는 시중은행 5년 주기형(최대 6억 상한)으로 전환하세요.",
+                format_bp_rate(pl.didimdol_rate_min_bp, pl.didimdol_rate_max_bp)
+            ),
         ),
         PolicyLoanCode::BeotimmokJeonse => (
-            "1순위 추천 · 신혼전용 버팀목 전세자금 (수도권 최대 2.5억)",
-            "합산 7,500만 이하 또는 '1인 소득 특례'(단독 5,000만 이하)로 저금리 전세 레버리지가 유리해요.",
+            "1순위 추천 · 신혼전용 버팀목 전세자금 (수도권 보증금 4억↓ · 최대 2.5억)",
+            "합산 7,500만 이하 또는 '1인 소득 특례'(단독 5,000만 이하)와 순자산 3.45억 이하를 충족해 수도권 보증금 4억 이하 전세에서 가장 유리해요.".to_owned(),
         ),
         PolicyLoanCode::BogeumjariPurchase => (
-            "1순위 추천 · 보금자리론 생애최초·신혼 (최대 4.2억 · 순자산 무제한)",
-            "순자산 상한(5.11억) 제약 없이 1인 소득 특례(7,000만 이하) 또는 합산 기준으로 DSR 미적용 조달이 가능해요.",
+            "1순위 추천 · 보금자리론 생애최초·신혼 (주택 6억↓ · 최대 4.2억 · 순자산 무제한)",
+            "순자산 상한(5.11억) 제약 없이 6억 이하 수도권 역세권 매매에 DSR 미적용으로 활용하고, 6억 초과 서울 매매는 주기형 주담대를 병행하세요.".to_owned(),
         ),
         PolicyLoanCode::NewbornSpecial => (
-            "1순위 추천 · 출산 계획 연계 신생아 특례 (최대 4.0억 · 주택 9억 이하)",
-            "맞벌이 2.0억(각자 1.3억) 이하 구간으로, 초기 전세 후 2년 내 출산 시 저금리 대환·매수가 가장 유리해요.",
+            "1순위 추천 · 시중 전세·주기형 활용 후 출산 시 신생아 특례(9억↓) 전환",
+            "맞벌이 2.0억(각 1.3억↓) 구간이에요. 2년 내 출산·입양 시 9억 이하 매매(최대 4.0억)·5억 이하 전세(최대 2.4억) 특례금리가 열려요.".to_owned(),
         ),
         PolicyLoanCode::CommercialStressDsr => (
-            "1순위 추천 · 시중은행 5년 주기형 주담대 (스트레스 DSR 3단계 최적화)",
-            "정책자금 소득·자산 상한을 웃도는 상위 구간이에요. 변동형(+3.0%p) 대신 5년 주기형으로 한도를 넓히세요.",
+            "1순위 추천 · 수도권 시중은행 5년 주기형 주담대 (스트레스 DSR 3단계 최적화)",
+            format!(
+                "정책자금 상한을 웃도는 구간이에요. 생애최초 LTV {}%와 시가별 주담대 상한(15억↓ 6억 · 15억↑ 4억) 안에서 5년 주기형으로 한도를 확보하세요.",
+                market.regulation.metro_first_time_ltv_pct
+            ),
         ),
     };
 
-    let loans = p
+    let mut loans: Vec<PolicyLoanRowView> = p
         .policy_loans
         .iter()
         .map(|row| {
-            let (name, rule_note) = match row.code {
-                PolicyLoanCode::BeotimmokJeonse => (
-                    "신혼전용 버팀목 (전세)",
-                    "합산 7,500만 / 1인 특례 5,000만 · 순자산 3.45억 이하",
-                ),
+            let (name, limit_man, r_min, r_max, rule_note) = match row.code {
+                PolicyLoanCode::BeotimmokJeonse => {
+                    let sur = if row.qualification == LoanQualification::SoloSpecialEligible {
+                        pl.beotimmok_solo_surcharge_bp
+                    } else {
+                        0
+                    };
+                    (
+                        "신혼전용 버팀목 (전세 · 보증금 4억↓)",
+                        pl.beotimmok_max_limit_manwon,
+                        pl.beotimmok_rate_min_bp + sur,
+                        pl.beotimmok_rate_max_bp + sur,
+                        format!(
+                            "합산 {} / 1인 특례 {} · 순자산 {} 이하 · 보증금 {}% 이내",
+                            format_compact_asset_man(pl.beotimmok_couple_gross_max_manwon),
+                            format_compact_asset_man(pl.beotimmok_solo_gross_max_manwon),
+                            format_eok(pl.beotimmok_net_asset_cap_manwon),
+                            market.regulation.jeonse_ltv_pct
+                        ),
+                    )
+                }
                 PolicyLoanCode::DidimdolPurchase => (
-                    "신혼전용 디딤돌 (매매 6억↓)",
-                    "합산 8,500만 / 1인 특례 6,000만 · 순자산 5.11억 이하",
+                    "신혼전용 디딤돌 (매매 · 주택 6억↓)",
+                    pl.didimdol_max_limit_manwon,
+                    pl.didimdol_rate_min_bp,
+                    pl.didimdol_rate_max_bp,
+                    format!(
+                        "합산 {} / 1인 특례 {} · 순자산 {} 이하 · LTV {}%",
+                        format_compact_asset_man(pl.didimdol_couple_gross_max_manwon),
+                        format_compact_asset_man(pl.didimdol_solo_gross_max_manwon),
+                        format_eok(pl.didimdol_net_asset_cap_manwon),
+                        market.regulation.metro_first_time_ltv_pct
+                    ),
                 ),
                 PolicyLoanCode::BogeumjariPurchase => (
-                    "보금자리론 생애최초 (매매 6억↓)",
-                    "합산 8,500만 / 1인 특례 7,000만 · 순자산 제한 없음",
+                    "보금자리론 생애최초 (매매 · 주택 6억↓)",
+                    pl.bogeumjari_max_limit_manwon,
+                    pl.bogeumjari_rate_min_bp,
+                    pl.bogeumjari_rate_max_bp,
+                    format!(
+                        "합산 {} / 1인 특례 {} · 순자산 제한 없음 · DSR 미적용",
+                        format_compact_asset_man(pl.bogeumjari_couple_gross_max_manwon),
+                        format_compact_asset_man(pl.bogeumjari_solo_gross_max_manwon)
+                    ),
                 ),
                 PolicyLoanCode::NewbornSpecial => (
-                    "신생아 특례 (출산 연계 · 9억↓)",
-                    "맞벌이 2.0억(각 1.3억↓) · 순자산 5.11억 이하",
+                    "신생아 특례 (출산 연계 · 매매 9억↓ / 전세 5억↓)",
+                    pl.newborn_buy_max_limit_manwon,
+                    pl.newborn_buy_rate_min_bp,
+                    pl.newborn_buy_rate_max_bp,
+                    format!(
+                        "2년 내 출산 · 맞벌이 {}(각 {}↓) · 매매 순자산 {}↓ / 전세 {}↓(최대 {})",
+                        format_eok(pl.newborn_dual_gross_max_manwon),
+                        format_eok(pl.newborn_each_gross_max_manwon),
+                        format_eok(pl.newborn_buy_net_asset_cap_manwon),
+                        format_eok(pl.newborn_jeonse_net_asset_cap_manwon),
+                        format_eok(pl.newborn_jeonse_max_limit_manwon)
+                    ),
                 ),
                 PolicyLoanCode::CommercialStressDsr => (
-                    "시중은행 5년 주기형 주담대",
-                    "스트레스 DSR 3단계 · 주기형 가산금리 완화 적용",
+                    "수도권 시중은행 5년 주기형 주담대",
+                    market.regulation.mortgage_cap_tier1_limit_manwon,
+                    market.regulation.periodic_base_rate_bp,
+                    market.regulation.periodic_base_rate_bp + 60,
+                    "스트레스 DSR 3단계 · 시가 15억↓ 최대 6억 / 15억↑ 최대 4억".to_owned(),
                 ),
             };
-            let (badge, badge_class) = match row.qualification {
-                LoanQualification::CoupleEligible => {
+            let (badge, badge_class) = match (row.code, row.qualification) {
+                (
+                    PolicyLoanCode::NewbornSpecial,
+                    LoanQualification::CoupleEligible | LoanQualification::SoloSpecialEligible,
+                ) => ("출산 시 적격", "ed-tint-badge"),
+                (_, LoanQualification::CoupleEligible) => {
                     ("2인 합산 적격", "ed-tint-badge ed-badge-green")
                 }
-                LoanQualification::SoloSpecialEligible => ("1인 소득 특례 적격", "ed-tint-badge"),
-                LoanQualification::AssetCapWatch => ("순자산 경계 확인", "chip chip-amber"),
-                LoanQualification::ExceedsCap => ("상한 초과", "chip chip-gray"),
+                (_, LoanQualification::SoloSpecialEligible) => {
+                    ("1인 소득 특례 적격", "ed-tint-badge")
+                }
+                (_, LoanQualification::AssetCapWatch) => ("순자산 경계 확인", "chip chip-amber"),
+                (_, LoanQualification::ExceedsCap) => ("상한 초과", "chip chip-gray"),
             };
-            let max_eok = format_eok(row.max_limit_won.0 / 10_000);
+            let max_eok = format_eok(limit_man);
             PolicyLoanRowView {
                 name,
                 badge,
                 badge_class,
-                limit_and_rate: format!(
-                    "최대 {max_eok} · {}",
-                    format_bp_rate(row.rate_min_bp, row.rate_max_bp)
-                ),
+                limit_and_rate: format!("최대 {max_eok} · {}", format_bp_rate(r_min, r_max)),
                 rule_note,
             }
         })
         .collect();
 
+    let capped_metro_periodic = ctx
+        .dsr_periodic_mid_manwon
+        .min(market.regulation.mortgage_cap_tier1_limit_manwon);
+    loans.push(PolicyLoanRowView {
+        name: "수도권 시중은행 5년 주기형 주담대 (6억↑ 매매 필수)",
+        badge: "상시 활용 가능",
+        badge_class: "ed-tint-badge ed-badge-green",
+        limit_and_rate: format!(
+            "실효 한도 ~{} (DSR {})",
+            format_eok(capped_metro_periodic),
+            money_band(&p.stress_dsr.periodic_limit)
+        ),
+        rule_note: format!(
+            "생애최초 LTV {}% · 시가 15억↓ 최대 {} / 15~25억 최대 {} 규제 적용",
+            market.regulation.metro_first_time_ltv_pct,
+            format_eok(market.regulation.mortgage_cap_tier1_limit_manwon),
+            format_eok(market.regulation.mortgage_cap_tier2_limit_manwon)
+        ),
+    });
+
     let dsr_boost_note = p.stress_dsr.debt_payoff_boost.as_ref().map(|b| {
         format!(
-            "기존 대출·정기상환 이체를 선상환하면 주담대 한도가 약 +{} 늘어나요",
+            "기존 대출·정기상환 이체를 선상환하면 주기형 DSR 한도가 약 +{} 늘어나요 (단, 수도권 시가별 6억/4억 총액 상한 내)",
             money_band(b)
         )
     });
@@ -4468,7 +5209,7 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
     let beotimmok_cap_note = match p.family.beotimmok_asset_status {
         AssetCapStatus::WithinCap => "버팀목 순자산 상한(3.45억) 이내 구간",
         AssetCapStatus::NearCapBoundary => "버팀목 상한(3.45억) 경계 · 양가 지원금 입금 시점 주의",
-        AssetCapStatus::AboveCap => "버팀목 순자산 상한(3.45억) 상회",
+        AssetCapStatus::AboveCap => "버팀목 순자산 상한(3.45억) 상회 → 시중 전세대출 권장",
     };
     let didimdol_cap_note = match p.family.didimdol_asset_status {
         AssetCapStatus::WithinCap => "디딤돌 순자산 상한(5.11억) 이내 구간",
@@ -4478,10 +5219,7 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         AssetCapStatus::AboveCap => "디딤돌 순자산 상한(5.11억) 상회 → 보금자리론·시중은행 권장",
     };
 
-    let dsr_periodic_mid_manwon =
-        money_band_mid_manwon(&p.stress_dsr.periodic_limit, 40_000).max(15_000);
-    let (h1, h2, jm, jp, jw, bm, bp, bw) =
-        build_housing_reality_fields(tier_mid_manwon, dsr_periodic_mid_manwon);
+    let dsr_periodic_mid_manwon = ctx.dsr_periodic_mid_manwon;
     let fam_mid_man = money_band_mid_manwon(&p.family.monthly_family_support, 0);
     let (family_badge, family_headline_line1, family_headline_line2) = if fam_mid_man <= 15 {
         (
@@ -4539,7 +5277,25 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         .map_or_else(|| "없음~50만 원".to_owned(), format_transfer_band);
 
     PlanCardView {
+        market_edition: market.meta.edition.clone(),
+        market_updated_on: market.meta.updated_on.clone(),
+        market_next_review_on: market.meta.next_review_on.clone(),
+        market_unit_label: market.meta.unit_area_label.clone(),
+        market_price_source: market.meta.price_source.clone(),
+        market_policy_source: market.meta.policy_source.clone(),
+        market_json: market.client_json(),
+        active_region_id,
+        regions: region_rows,
+        monthly_savings_mid_manwon,
+        starter_is_primary: ladder.is_primary_mode,
+        starter_default_open: ladder.default_open,
+        starter_summary_title,
+        starter_metro_timeline,
+        starter_seoul_timeline,
+        starter_tracks,
         combined_gross_band: money_band(&p.combined_annual_gross),
+        combined_gross_mid_manwon: ctx.combined_gross_mid_manwon,
+        existing_debt_annual_manwon: ctx.existing_debt_annual_manwon,
         solo_special_unlocked: p.solo_special_unlocked,
         recommended_title,
         recommended_desc,
@@ -4550,12 +5306,22 @@ fn build_plan_card_view(plan_opt: Option<&MarriagePlan>, tier_mid_manwon: i64) -
         dsr_boost_note,
         housing_headline_line1: h1,
         housing_headline_line2: h2,
+        housing_sub: h_sub,
         housing_jeonse_meta: jm,
         housing_jeonse_pct: jp,
         housing_jeonse_bar_w: jw,
         housing_buy_meta: bm,
         housing_buy_pct: bp,
         housing_buy_bar_w: bw,
+        housing_own_cap_manwon: ctx.housing_own_cap_manwon,
+        recommended_wedding_manwon: ctx.recommended_wedding_manwon,
+        recommended_wedding_label: rec_wed_lbl,
+        average_wedding_manwon: avg_wed,
+        recommended_reserve_manwon: ctx.recommended_reserve_manwon,
+        beotimmok_eligible: ctx.beotimmok_eligible,
+        didimdol_eligible: ctx.didimdol_eligible,
+        bogeumjari_eligible: ctx.bogeumjari_eligible,
+        newborn_eligible: ctx.newborn_eligible,
         family_badge,
         family_headline_line1,
         family_headline_line2,

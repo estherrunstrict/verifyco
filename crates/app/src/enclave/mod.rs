@@ -103,6 +103,10 @@ pub trait EnclaveClient: Send + Sync {
     }
 
     fn verifying_key(&self) -> &PinnedKey;
+
+    fn health_check<'a>(&'a self) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
 }
 
 pub(crate) type PooledHttp = Client<HttpConnector, Full<Bytes>>;
@@ -325,6 +329,19 @@ impl EnclaveClient for HttpEnclave {
 
     fn verifying_key(&self) -> &PinnedKey {
         &self.pinned
+    }
+
+    fn health_check<'a>(&'a self) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            matches!(
+                tokio::time::timeout(
+                    Duration::from_secs(2),
+                    send_request(&self.http, &self.base_url, Method::GET, "/v1/health", None),
+                )
+                .await,
+                Ok(Ok((StatusCode::OK, _)))
+            )
+        })
     }
 }
 

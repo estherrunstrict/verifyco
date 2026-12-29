@@ -7,8 +7,8 @@
 <meta name="robots" content="noindex">
 <title>추가 질문 · FairProve</title>
 <link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg">
-<link rel="stylesheet" href="/static/auth.css">
-<script src="/static/auth.js" defer></script>
+<link rel="stylesheet" href="/static/auth.css?v={{ crate::api::AUTH_CSS_HASH }}">
+<script src="/static/auth.js?v={{ crate::api::AUTH_JS_HASH }}" defer></script>
 </head>
 <body data-page="questions" data-session="{{ session_id }}" data-checks="{{ checks_json }}"{% if ready %} data-ready="true"{% endif %}{% if fact_only %} data-fact-only="true"{% endif %}>
 <div class="app">
@@ -173,16 +173,21 @@
 
   <!-- STEP 2. [Housing Reality] 주거 현실 진단 -->
   <section class="ed-section" aria-label="주거 현실 진단">
-    <div class="ed-head-split">
-      <p class="ed-sec-kicker ed-m0">주거 현실 진단</p>
-      <div class="ed-seg-mini" role="group" aria-label="희망 신혼 주거지 기준">
-        <button type="button" class="ed-seg-chip is-on" data-enc-region="mapo">서울 마포·성동</button>
-        <button type="button" class="ed-seg-chip" data-enc-region="seoul">서울 평균</button>
-        <button type="button" class="ed-seg-chip" data-enc-region="metro">수도권 역세권</button>
-      </div>
+    <div class="ed-pill-row">
+      <p class="ed-sec-kicker ed-m0">서울·수도권 주거 현실 진단</p>
+      <span class="ed-tint-badge tnum">2026.12 월간 시황</span>
     </div>
-    <h2 class="ed-h2" data-enc-housing-headline>서울 마포·성동에서<br>전세 24평 진입 여력을 분석했어요</h2>
-    <p class="ed-sec-sub" data-enc-housing-sub>순자산과 2026 정책자금·주기형 주담대 조달 한도를 합산한 단독 기준선이에요.</p>
+    <h2 class="ed-h2" data-enc-housing-headline>서울 영등포·동작·강동에서<br>전세 24평 진입 여력을 분석했어요</h2>
+    <p class="ed-sec-sub" data-enc-housing-sub>순자산과 2026 정책자금·주기형 주담대 조달 한도 및 부대비용을 반영한 단독 기준선이에요.</p>
+
+    <div class="ed-region-chips" role="group" aria-label="희망 신혼 주거지 기준">
+      <button type="button" class="ed-seg-chip" data-enc-region="gangnam">강남3구·용산</button>
+      <button type="button" class="ed-seg-chip" data-enc-region="mapo">마포·성동</button>
+      <button type="button" class="ed-seg-chip is-on" data-enc-region="seoul_mid">영등포·동작·강동</button>
+      <button type="button" class="ed-seg-chip" data-enc-region="gyeonggi_prime">분당·과천·광명</button>
+      <button type="button" class="ed-seg-chip" data-enc-region="seoul_entry">노원·강서·관악</button>
+      <button type="button" class="ed-seg-chip" data-enc-region="metro_station">수도권 역세권(6억↓)</button>
+    </div>
 
     <div class="ed-ready-stack">
       <div class="ed-ready-card">
@@ -418,8 +423,8 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
         </div>
         <div class="ed-alloc-body">
-          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-80>-</span> <span class="ed-alloc-pct">(80%)</span></p></div>
-          <p class="ed-alloc-desc">대출을 최소화할 수 있는 안전한 비중이에요.</p>
+          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼집 (주거)</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-80>-</span> <span class="ed-alloc-pct" data-ed-enc-alloc-h-pct>(74%)</span></p></div>
+          <p class="ed-alloc-desc">예식·비상금 실소요 상한을 제외한 잔여 전액을 주거 종잣돈으로 보전해요.</p>
         </div>
       </div>
       <div class="ed-alloc-item">
@@ -427,8 +432,8 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
         </div>
         <div class="ed-alloc-body">
-          <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10a>-</span> <span class="ed-alloc-pct">(10%)</span></p></div>
-          <p class="ed-alloc-desc">또래 평균 결혼 비용을 고려해 주거 자금을 침범하지 않는 선이에요.</p>
+          <div class="ed-alloc-top"><p class="ed-alloc-name">결혼·혼수·신혼여행</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10a>-</span> <span class="ed-alloc-pct" data-ed-enc-alloc-w-pct>(16%)</span></p></div>
+          <p class="ed-alloc-desc">실소요 상한 캡(1인 4,800만)을 두어 주거 자금을 침범하지 않는 선이에요.</p>
         </div>
       </div>
       <div class="ed-alloc-item">
@@ -436,7 +441,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </div>
         <div class="ed-alloc-body">
-          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10b>-</span> <span class="ed-alloc-pct">(10%)</span></p></div>
+          <div class="ed-alloc-top"><p class="ed-alloc-name">신혼 비상금</p><p class="ed-alloc-amt tnum"><span data-ed-enc-alloc-10b>-</span> <span class="ed-alloc-pct" data-ed-enc-alloc-r-pct>(10%)</span></p></div>
           <p class="ed-alloc-desc">입주 후 6개월치 생활비·가족 예비비로 남겨두는 안전판이에요.</p>
         </div>
       </div>
@@ -472,7 +477,7 @@
         <div class="ed-action-row">
           <span class="ed-action-num">2</span>
           <div>
-            <p class="ed-action-title">주거용(80%) · 예식용(10%) · 비상금(10%) 통장 분리</p>
+            <p class="ed-action-title">예식·비상금 상한 고정 및 주거용 통장 분리</p>
             <p class="ed-action-desc" data-ed-enc-action2>실측 순저축 흐름에서 주거용과 예식·가족 예비비 계좌를 나누면 예산 초과를 막을 수 있어요.</p>
           </div>
         </div>

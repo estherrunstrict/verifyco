@@ -274,6 +274,14 @@ async fn pages_and_assets_answer(pool: PgPool) {
         assert_eq!(reply.status, 200, "{path}");
         assert_eq!(reply.header("content-type"), Some(kind), "{path}");
     }
+    let versioned_js = format!("/static/room.js?v={}", verify::http::room::ROOM_JS_HASH);
+    let reply = s.get(&versioned_js).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.header("cache-control"),
+        Some("public, max-age=31536000, immutable")
+    );
+    assert!(reply.header("etag").is_some());
     for path in [
         "/nope",
         "/r/zz",
@@ -2574,10 +2582,26 @@ async fn report_includes_2026_policy_loan_plan_and_kill_switch_purges_both_sides
     assert_eq!(s.submit(&room.a, &room.key, input("a")).await.status, 200);
     assert_eq!(s.submit(&room.b, &room.key, input("b")).await.status, 200);
 
+    let home = s.get("/home").await;
+    assert_eq!(home.status, 200);
+    assert!(home.body.contains("2026.12 월간 시황"));
+    assert!(home.body.contains("6대 권역 전세·매매 적합도 한눈에 비교"));
+    assert!(home.body.contains("data-market-json="));
+
     let rep_a = s.get(&format!("/r/{}/report", room.a)).await;
     assert_eq!((rep_a.status, rep_a.page()), (200, "report"));
     assert!(rep_a.body.contains("스트레스 DSR 3단계"));
     assert!(rep_a.body.contains("신혼전용 디딤돌"));
+    assert!(rep_a.body.contains("6대 권역 전세·매매 적합도 한눈에 비교"));
+    assert!(rep_a.body.contains("강남3구·용산"));
+    assert!(rep_a.body.contains("수도권 역세권(6억↓)"));
+    assert!(
+        rep_a
+            .body
+            .contains("SH·LH 신혼·신생아 매입·전세임대 · 미리내집")
+    );
+    assert!(rep_a.body.contains("공시가격 126%"));
+    assert!(rep_a.body.contains("data-sim-gift-split=\"single\""));
     assert!(rep_a.body.contains("data-action=\"purge-report\""));
 
     let purge = s

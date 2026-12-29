@@ -780,7 +780,7 @@ async fn handle_kakao_create_room(
         "무료 합산 계산 방이 준비됐어요"
     };
     let step1_desc = if is_verified {
-        "아래 버튼을 누르면 카카오톡을 벗어나지 않고 인앱 보안 시트가 열려요. 결제 후 카톡 지갑·토스 등으로 서명하면 내 1인 통계 리포트를 먼저 확인해요."
+        "아래 버튼을 누르면 카카오톡을 벗어나지 않고 인앱 보안 시트가 열려요. 결제 후 카톡·네이버·PASS로 서명하면 내 1인 통계 리포트를 먼저 확인해요."
     } else {
         "아래 버튼을 누르면 카카오톡 안에서 바로 내 숫자를 입력하고 나만 보는 1인 순자산 분위를 확인할 수 있어요."
     };
@@ -1067,7 +1067,7 @@ async fn handle_kakao_check_status(state: &KakaoState, origin: &str, raw_token: 
                 "outputs": [{
                     "textCard": {
                         "title": "기한이 지나 자동 마감·파기된 방이에요",
-                        "description": "미완료 결제 건은 전액 자동 환불 처리돼요. 아래 버튼으로 새 방을 시작할 수 있어요.",
+                        "description": "미완료 결제 건은 진행 단계별 환불정책(인증 전 전액 · 1인 완료 후 파트너분 4,000원)에 따라 자동 환불 처리돼요. 아래 버튼으로 새 방을 시작할 수 있어요.",
                         "buttons": [{
                             "action": "message",
                             "label": "새 간편인증 방 만들기",

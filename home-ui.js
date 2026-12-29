@@ -883,7 +883,7 @@
         for (const b of modeBtns) b.classList.toggle("is-active", b === btn);
         if (noteOut) {
           noteOut.textContent = activeMode === "verified"
-            ? "2인 방 1회 결제 · 7일 미완료 100% 자동 환불"
+            ? "2인 커플 할인(1인당 4,950원) · 파트너 미참여 시 4,000원 자동 환불"
             : "가계금융복지조사 공표통계 기준 · 가입 없음";
         }
         if (ctaLink) {

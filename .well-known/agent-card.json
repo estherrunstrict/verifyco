@@ -52,7 +52,7 @@
     "region": "KR",
     "authMethods": ["kakao", "naver", "pass"],
     "estimatedMinutes": 3,
-    "refundSummary": "7일 이내 미완료 시 전액 자동 환불",
+    "refundSummary": "인증 전 미완료 전액 자동 환불 · 1인 완료 후 미참여 시 파트너분 4,000원 자동 환불",
     "homeUrl": "https://fairprove.com/",
     "llmsTxtUrl": "https://fairprove.com/llms.txt",
     "privacyPolicyUrl": "https://fairprove.com/privacy.html",

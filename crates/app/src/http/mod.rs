@@ -177,7 +177,7 @@ pub fn app_with_config(
                     verified_price_won: services.verified_price_won,
                     approvals_per_person: services.approvals_per_person,
                     result_retention_days: services.result_retention_days,
-                    rate_limiter,
+                    rate_limiter: Arc::clone(&rate_limiter),
                     kakao_js_key: kakao_config.js_key,
                     alimtalk: Some(alimtalk),
                     gateway: Some(services.gateway.clone()),
@@ -190,6 +190,7 @@ pub fn app_with_config(
                 gateway: services.gateway,
                 verified_price_won: services.verified_price_won,
                 service_hours,
+                rate_limiter: Some(rate_limiter),
             }))
             .merge(funnel::routes(pool)),
         hsts,

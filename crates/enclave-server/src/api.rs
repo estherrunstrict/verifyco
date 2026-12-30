@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use enclave::{
@@ -21,6 +22,211 @@ use crate::dev;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 const MAX_STATEMENT_BODY_BYTES: usize = 4 * 1024 * 1024;
+const INTERNAL_TOKEN_HEADER: &str = "x-enclave-token";
+const AUTH_LIMIT_PER_IP: usize = 15;
+const STATEMENT_LIMIT_PER_IP: usize = 20;
+const ENCLAVE_RATE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const MAX_RATE_IP_ENTRIES: usize = 16_384;
+const PERMISSIONS_POLICY: &str = "camera=(), microphone=(), geolocation=(), payment=(self)";
+
+struct SlidingWindow {
+    max: usize,
+    window: Duration,
+    entries: HashMap<IpAddr, VecDeque<Instant>>,
+}
+
+impl SlidingWindow {
+    fn new(max: usize, window: Duration) -> Self {
+        Self {
+            max,
+            window,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u64> {
+        if let Some(q) = self.entries.get_mut(&ip) {
+            while let Some(&front) = q.front() {
+                if now.saturating_duration_since(front) >= self.window {
+                    q.pop_front();
+                } else {
+                    break;
+                }
+            }
+            if q.len() >= self.max {
+                let oldest = q.front().copied().unwrap_or(now);
+                let left = self
+                    .window
+                    .saturating_sub(now.saturating_duration_since(oldest));
+                return Err(left.as_secs().max(1));
+            }
+            q.push_back(now);
+            return Ok(());
+        }
+        if self.entries.len() >= MAX_RATE_IP_ENTRIES {
+            let window = self.window;
+            self.entries.retain(|_, q| {
+                while let Some(&front) = q.front() {
+                    if now.saturating_duration_since(front) >= window {
+                        q.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                !q.is_empty()
+            });
+            if self.entries.len() >= MAX_RATE_IP_ENTRIES
+                && let Some((&victim, _)) = self
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, q)| q.back().copied().unwrap_or(now))
+            {
+                let v = victim;
+                self.entries.remove(&v);
+            }
+        }
+        let mut q = VecDeque::with_capacity(1);
+        q.push_back(now);
+        self.entries.insert(ip, q);
+        Ok(())
+    }
+}
+
+pub struct EnclaveRateLimiter {
+    auth: Mutex<SlidingWindow>,
+    statement: Mutex<SlidingWindow>,
+}
+
+impl EnclaveRateLimiter {
+    pub fn new() -> Self {
+        Self {
+            auth: Mutex::new(SlidingWindow::new(AUTH_LIMIT_PER_IP, ENCLAVE_RATE_WINDOW)),
+            statement: Mutex::new(SlidingWindow::new(
+                STATEMENT_LIMIT_PER_IP,
+                ENCLAVE_RATE_WINDOW,
+            )),
+        }
+    }
+
+    fn check_auth(&self, ip: IpAddr) -> Result<(), u64> {
+        self.auth
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check(ip, Instant::now())
+    }
+
+    fn check_statement(&self, ip: IpAddr) -> Result<(), u64> {
+        self.statement
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check(ip, Instant::now())
+    }
+}
+
+impl Default for EnclaveRateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_client_ip(headers: &hyper::HeaderMap) -> IpAddr {
+    for hop in headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .rev()
+        .flat_map(|v| v.as_bytes().split(|&b| b == b',').rev())
+        .map(<[u8]>::trim_ascii)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(s) = std::str::from_utf8(hop)
+            && let Ok(ip) = s.parse::<IpAddr>()
+        {
+            return ip;
+        }
+    }
+    IpAddr::V4(Ipv4Addr::LOCALHOST)
+}
+
+fn internal_authorized(state: &EnclaveState, headers: &hyper::HeaderMap) -> bool {
+    if let Some(expected) = state.internal_token.as_deref() {
+        let Some(provided) = headers
+            .get(INTERNAL_TOKEN_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+        else {
+            return false;
+        };
+        return constant_time_eq(provided.as_bytes(), expected.as_bytes());
+    }
+    !headers.contains_key("x-forwarded-for")
+}
+
+fn browser_origin_allowed(state: &EnclaveState, headers: &hyper::HeaderMap) -> bool {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let Some(first) = origins.next() else {
+        return true;
+    };
+    if origins.next().is_some() {
+        return false;
+    }
+    let Ok(raw) = first.to_str() else {
+        return false;
+    };
+    let candidate = raw.trim().trim_end_matches('/');
+    if candidate.eq_ignore_ascii_case("null") {
+        let mut sfs = headers.get_all("sec-fetch-site").iter();
+        let Some(site) = sfs.next() else {
+            return false;
+        };
+        return sfs.next().is_none()
+            && site
+                .to_str()
+                .ok()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("same-origin"));
+    }
+    if let Some(expected) = state.enclave_origin.as_deref() {
+        return candidate.eq_ignore_ascii_case(expected.trim_end_matches('/'));
+    }
+    let Some((scheme, authority)) = candidate.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    if !is_loopback_authority(authority) {
+        return false;
+    }
+    match headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    {
+        Some(host) => is_loopback_authority(host) && authority.eq_ignore_ascii_case(host),
+        None => true,
+    }
+}
+
+fn rate_limited_reply(retry_after_secs: u64) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::RETRY_AFTER, retry_after_secs.max(1).to_string())
+        .body(Full::new(Bytes::from_static(
+            br#"{"error":"rate_limited"}"#,
+        )))
+        .expect("valid 429 reply")
+}
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WEB_SESSIONS: usize = 4_096;
 const WEB_META_GRACE_SECS: i64 = 3_600;
@@ -143,6 +349,9 @@ pub struct EnclaveState {
     pub dev_fake: Option<Arc<FakeProvider>>,
     pub codef: Option<Arc<CodefProvider>>,
     pub app_origin: Option<String>,
+    pub enclave_origin: Option<String>,
+    pub internal_token: Option<Zeroizing<String>>,
+    pub rate_limiter: Arc<EnclaveRateLimiter>,
 }
 
 #[derive(Template)]
@@ -410,6 +619,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if *method == Method::GET && path == "/v1/attestation" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Some(nonce_hex) = query.and_then(|q| query_param(q, "nonce")) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_nonce");
         };
@@ -545,6 +757,15 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         && let Some(id_hex) = rest.strip_suffix("/statement")
         && !id_hex.contains('/')
     {
+        if !browser_origin_allowed(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden_origin");
+        }
+        if let Err(retry_secs) = state
+            .rate_limiter
+            .check_statement(extract_client_ip(headers))
+        {
+            return rate_limited_reply(retry_secs);
+        }
         let Some(sid) = SessionId::parse_hex(id_hex) else {
             return error_reply(StatusCode::NOT_FOUND, "session_not_found");
         };
@@ -571,6 +792,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     let now = UnixSeconds::now();
 
     if path == "/v1/sessions" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<CreateSessionRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -620,6 +844,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if path == "/v1/combine" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<CombineRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -638,6 +865,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if path == "/v1/refresh" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<RefreshRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -648,6 +878,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if let Some(rest) = path.strip_prefix("/v1/sessions/") {
+        if !browser_origin_allowed(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden_origin");
+        }
         let Some((id_hex, action)) = rest.split_once('/') else {
             return error_reply(StatusCode::NOT_FOUND, "not_found");
         };
@@ -681,6 +914,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 }
             }
             "auth" => {
+                if let Err(retry_secs) = state.rate_limiter.check_auth(extract_client_ip(headers)) {
+                    return rate_limited_reply(retry_secs);
+                }
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
@@ -1326,6 +1562,10 @@ fn with_security_headers(mut response: Response<Full<Bytes>>, hsts: bool) -> Res
         header::CONTENT_SECURITY_POLICY,
         header::HeaderValue::from_static(HTML_CSP),
     );
+    headers.insert(
+        "permissions-policy",
+        header::HeaderValue::from_static(PERMISSIONS_POLICY),
+    );
     if hsts {
         headers.insert(
             header::STRICT_TRANSPORT_SECURITY,
@@ -1689,6 +1929,9 @@ mod tests {
                 dev_fake: dev_mode.then_some(fake),
                 codef: None,
                 app_origin,
+                enclave_origin: None,
+                internal_token: None,
+                rate_limiter: Arc::new(EnclaveRateLimiter::new()),
             });
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
@@ -1790,6 +2033,9 @@ mod tests {
             dev_fake: Some(fake.clone()),
             codef: None,
             app_origin: None,
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         };
         let now = UnixSeconds::now();
         let (sid, expires_at) = state
@@ -1890,6 +2136,9 @@ mod tests {
             dev_fake: Some(fake.clone()),
             codef: None,
             app_origin: Some("https://verify.co".to_owned()),
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         });
         let now = UnixSeconds::now();
         let (sid, expires_at) = state
@@ -2035,6 +2284,9 @@ mod tests {
             dev_fake: Some(fake.clone()),
             codef: None,
             app_origin: Some("https://verify.co".to_owned()),
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -2146,5 +2398,63 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&fin_resp).unwrap()
         );
         srv.abort();
+    }
+
+    #[test]
+    fn internal_token_and_browser_origin_guards_fail_closed() {
+        use enclave::{EnclaveKeys, Provider};
+
+        let table = Arc::new(crate::local::load_table(None).unwrap());
+        let fake = Arc::new(FakeProvider::new());
+        let provider: Arc<dyn Provider> = fake;
+        let state = EnclaveState {
+            keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+            table: Arc::clone(&table),
+            sessions: Arc::new(SessionStore::new(
+                provider,
+                table,
+                SessionStore::DEFAULT_LIMITS,
+            )),
+            web_sessions: Arc::new(WebSessions::new()),
+            report_ttl_secs: 3600,
+            dev_fake: None,
+            codef: None,
+            app_origin: Some("https://app.fairprove.com".to_owned()),
+            enclave_origin: Some("https://auth.fairprove.com".to_owned()),
+            internal_token: Some(Zeroizing::new("secret-internal-tok-32b".to_owned())),
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
+        };
+
+        let mut headers = hyper::HeaderMap::new();
+        assert!(!internal_authorized(&state, &headers));
+        headers.insert(
+            INTERNAL_TOKEN_HEADER,
+            header::HeaderValue::from_static("wrong-token"),
+        );
+        assert!(!internal_authorized(&state, &headers));
+        headers.insert(
+            INTERNAL_TOKEN_HEADER,
+            header::HeaderValue::from_static("secret-internal-tok-32b"),
+        );
+        assert!(internal_authorized(&state, &headers));
+
+        let mut browser_headers = hyper::HeaderMap::new();
+        assert!(browser_origin_allowed(&state, &browser_headers));
+        browser_headers.insert(
+            header::ORIGIN,
+            header::HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!browser_origin_allowed(&state, &browser_headers));
+        browser_headers.insert(
+            header::ORIGIN,
+            header::HeaderValue::from_static("https://auth.fairprove.com"),
+        );
+        assert!(browser_origin_allowed(&state, &browser_headers));
+
+        let resp = with_security_headers(json_static(StatusCode::OK, "{}"), true);
+        assert_eq!(
+            resp.headers().get("permissions-policy"),
+            Some(&header::HeaderValue::from_static(PERMISSIONS_POLICY))
+        );
     }
 }

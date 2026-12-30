@@ -384,9 +384,13 @@ fn resolved_origin(state: &KakaoState, headers: &HeaderMap) -> String {
     format!("{scheme}://{host}")
 }
 
-fn skill_secret_authorized(expected: Option<&str>, headers: &HeaderMap) -> bool {
+fn skill_secret_authorized(
+    expected: Option<&str>,
+    require_secret: bool,
+    headers: &HeaderMap,
+) -> bool {
     let Some(expected) = expected else {
-        return true;
+        return !require_secret;
     };
     if let Some(val) = headers
         .get("x-kakao-skill-secret")
@@ -564,8 +568,13 @@ async fn kakao_skill(
     addr: ClientAddr,
     body: Bytes,
 ) -> Response {
+    let require_secret = state
+        .public_origin
+        .as_deref()
+        .is_some_and(|o| o.starts_with("https://"));
     if !skill_secret_authorized(
         state.config.bot_skill_secret.as_ref().map(|s| s.as_str()),
+        require_secret,
         &headers,
     ) {
         return (

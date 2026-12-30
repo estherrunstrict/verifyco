@@ -282,6 +282,14 @@ async fn sweep(
             Ok(swept) => tracing::info!(swept, "swept expired room results"),
             Err(err) => tracing::error!(error = %err, "sweeping room results failed"),
         }
+        let webhook_cutoff = now - time::Duration::days(90);
+        if let Err(err) = sqlx::query("DELETE FROM payment_webhooks WHERE received_at < $1")
+            .bind(webhook_cutoff)
+            .execute(store.pool())
+            .await
+        {
+            tracing::error!(error = %err, "pruning old payment webhooks failed");
+        }
         if *shutdown.borrow() {
             break;
         }

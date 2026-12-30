@@ -15,6 +15,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::config::ServiceHours;
+use crate::http::funnel::ClientAddr;
+use crate::http::limit::{RateLimiter, api_limit_response};
 use crate::payments::confirm::{
     ConfirmError, ConfirmInput, Confirmed, WebhookError, WebhookOutcome, confirm_payment,
     process_webhook,
@@ -41,6 +43,7 @@ pub struct PayState {
     pub gateway: Arc<dyn PaymentGateway>,
     pub verified_price_won: i64,
     pub service_hours: Option<ServiceHours>,
+    pub rate_limiter: Option<Arc<RateLimiter>>,
 }
 
 pub fn routes(state: PayState) -> Router {
@@ -521,7 +524,17 @@ async fn confirm_form_response(
     }
 }
 
-async fn webhook(State(pay): State<PayState>, headers: HeaderMap, body: Bytes) -> Response {
+async fn webhook(
+    State(pay): State<PayState>,
+    addr: ClientAddr,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Some(limiter) = pay.rate_limiter.as_ref()
+        && let Err(hit) = limiter.check_webhook(addr.bucket_ip())
+    {
+        return api_limit_response("/api/pay/webhook", hit);
+    }
     let signature = headers
         .get(WEBHOOK_SIGNATURE_HEADER)
         .and_then(|v| v.to_str().ok());

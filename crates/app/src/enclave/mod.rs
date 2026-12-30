@@ -13,11 +13,13 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::config::{AppEnv, EnclaveConfig};
 
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+pub const INTERNAL_TOKEN_HEADER: &str = "x-enclave-token";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenedSession {
@@ -166,10 +168,24 @@ pub struct HttpEnclave {
     base_url: String,
     http: PooledHttp,
     pinned: PinnedKey,
+    internal_token: Option<Zeroizing<String>>,
 }
 
 impl HttpEnclave {
     pub async fn connect(config: &EnclaveConfig, env: AppEnv) -> Result<Self, EnclaveError> {
+        let internal_token = std::env::var("ENCLAVE_INTERNAL_TOKEN")
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .map(Zeroizing::new);
+        Self::connect_with_token(config, env, internal_token).await
+    }
+
+    pub async fn connect_with_token(
+        config: &EnclaveConfig,
+        env: AppEnv,
+        internal_token: Option<Zeroizing<String>>,
+    ) -> Result<Self, EnclaveError> {
         if env == AppEnv::Production && config.attestation == AttestationPolicy::Local {
             return Err(EnclaveError::LocalRefusedInProduction);
         }
@@ -177,7 +193,15 @@ impl HttpEnclave {
         let http = pooled_http_client();
         let nonce = AttestationNonce::generate();
         let path = format!("/v1/attestation?nonce={}", nonce.to_hex());
-        let (status, body) = send_request(&http, &base_url, Method::GET, &path, None).await?;
+        let (status, body) = send_request_with_token(
+            &http,
+            &base_url,
+            Method::GET,
+            &path,
+            None,
+            internal_token.as_deref().map(String::as_str),
+        )
+        .await?;
         if status != StatusCode::OK {
             return Err(parse_rejection(status, &body));
         }
@@ -188,6 +212,7 @@ impl HttpEnclave {
             base_url,
             http,
             pinned,
+            internal_token,
         })
     }
 
@@ -200,12 +225,13 @@ impl HttpEnclave {
     }
 
     async fn post_session(&self, payload: Vec<u8>) -> Result<OpenedSession, EnclaveError> {
-        let (status, body) = send_request(
+        let (status, body) = send_request_with_token(
             &self.http,
             &self.base_url,
             Method::POST,
             "/v1/sessions",
             Some(payload),
+            self.internal_token.as_deref().map(String::as_str),
         )
         .await?;
         if status != StatusCode::CREATED {
@@ -270,12 +296,13 @@ impl EnclaveClient for HttpEnclave {
                 disclosures: input.disclosures,
             })
             .map_err(|_| EnclaveError::Malformed)?;
-            let (status, body) = send_request(
+            let (status, body) = send_request_with_token(
                 &self.http,
                 &self.base_url,
                 Method::POST,
                 "/v1/combine",
                 Some(payload),
+                self.internal_token.as_deref().map(String::as_str),
             )
             .await?;
             if status != StatusCode::OK {
@@ -309,12 +336,13 @@ impl EnclaveClient for HttpEnclave {
                 report_token: token,
             })
             .map_err(|_| EnclaveError::Malformed)?;
-            let (status, body) = send_request(
+            let (status, body) = send_request_with_token(
                 &self.http,
                 &self.base_url,
                 Method::POST,
                 "/v1/refresh",
                 Some(payload),
+                self.internal_token.as_deref().map(String::as_str),
             )
             .await?;
             if status != StatusCode::OK {
@@ -361,10 +389,24 @@ pub(crate) async fn send_request(
     path_and_query: &str,
     json_body: Option<Vec<u8>>,
 ) -> Result<(StatusCode, Bytes), EnclaveError> {
+    send_request_with_token(client, base_url, method, path_and_query, json_body, None).await
+}
+
+pub(crate) async fn send_request_with_token(
+    client: &PooledHttp,
+    base_url: &str,
+    method: Method,
+    path_and_query: &str,
+    json_body: Option<Vec<u8>>,
+    internal_token: Option<&str>,
+) -> Result<(StatusCode, Bytes), EnclaveError> {
     let uri: Uri = format!("{base_url}{path_and_query}")
         .parse()
         .map_err(|_| EnclaveError::InvalidUrl)?;
     let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(tok) = internal_token {
+        builder = builder.header(INTERNAL_TOKEN_HEADER, tok);
+    }
     let body = match json_body {
         Some(bytes) => {
             builder = builder.header(header::CONTENT_TYPE, "application/json");

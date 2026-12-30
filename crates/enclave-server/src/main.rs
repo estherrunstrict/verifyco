@@ -15,8 +15,9 @@ use enclave::{
     SessionStore,
 };
 
-use crate::api::{EnclaveState, WebSessions};
+use crate::api::{EnclaveRateLimiter, EnclaveState, WebSessions};
 use crate::local::KeySource;
+use zeroize::Zeroizing;
 
 enum ProviderKind {
     Fake,
@@ -311,6 +312,15 @@ fn main() -> ExitCode {
         Arc::clone(&table),
         SessionStore::DEFAULT_LIMITS,
     ));
+    let internal_token = std::env::var("ENCLAVE_INTERNAL_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .map(Zeroizing::new);
+    let enclave_origin = std::env::var("ENCLAVE_ORIGIN")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|v| api::normalize_origin(&v));
     let state = Arc::new(EnclaveState {
         keys,
         table,
@@ -320,6 +330,9 @@ fn main() -> ExitCode {
         dev_fake: loaded.dev_fake,
         codef: codef_provider.clone(),
         app_origin: args.app_origin,
+        enclave_origin,
+        internal_token,
+        rate_limiter: Arc::new(EnclaveRateLimiter::new()),
     });
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()

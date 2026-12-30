@@ -191,6 +191,7 @@ pub async fn bench_pay(config: &Config, webhooks: usize) -> Result<(), Box<dyn s
         gateway,
         verified_price_won: config.verified_price_won,
         service_hours: None,
+        rate_limiter: None,
     });
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;

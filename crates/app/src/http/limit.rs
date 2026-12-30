@@ -13,6 +13,8 @@ pub const ROOM_CREATE_LIMIT: usize = 10;
 pub const ROOM_CREATE_WINDOW: Duration = Duration::from_secs(60 * 60);
 pub const ENCLAVE_SESSION_LIMIT_PER_IP: usize = 30;
 pub const ENCLAVE_SESSION_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+pub const WEBHOOK_LIMIT_PER_IP: usize = 300;
+pub const WEBHOOK_WINDOW: Duration = Duration::from_secs(60);
 
 const PRUNE_START: usize = 4_096;
 const MAX_ENTRIES: usize = 65_536;
@@ -306,6 +308,7 @@ struct EnclaveBuckets {
 
 pub struct RateLimiter {
     room_creates: Mutex<WindowMap>,
+    webhooks: Mutex<WindowMap>,
     enclave: Mutex<EnclaveBuckets>,
     clock: Clock,
 }
@@ -318,12 +321,24 @@ impl RateLimiter {
     pub fn with_clock(daily_cap: u64, clock: Clock) -> Self {
         Self {
             room_creates: Mutex::new(WindowMap::new(ROOM_CREATE_LIMIT, ROOM_CREATE_WINDOW)),
+            webhooks: Mutex::new(WindowMap::new(WEBHOOK_LIMIT_PER_IP, WEBHOOK_WINDOW)),
             enclave: Mutex::new(EnclaveBuckets {
                 sessions: WindowMap::new(ENCLAVE_SESSION_LIMIT_PER_IP, ENCLAVE_SESSION_WINDOW),
                 daily: DailyCounter::new(daily_cap, ENCLAVE_SESSION_WINDOW),
             }),
             clock,
         }
+    }
+
+    pub fn check_webhook(&self, ip: IpAddr) -> Result<(), LimitHit> {
+        let now = (self.clock)();
+        let mut webhooks = self.webhooks.lock().unwrap_or_else(|e| e.into_inner());
+        webhooks
+            .check(ip, now)
+            .map_err(|retry_after_secs| LimitHit {
+                kind: LimitKind::Room,
+                retry_after_secs,
+            })
     }
 
     pub fn check_room_create(&self, ip: IpAddr) -> Result<(), LimitHit> {

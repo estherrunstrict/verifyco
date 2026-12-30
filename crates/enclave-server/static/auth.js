@@ -3262,6 +3262,11 @@
       if (gross.institutional_savings_3y) {
         notes.push("연말정산 청약·연금·IRP 3년 납입 " + formatCompactBand(gross.institutional_savings_3y, "+"));
       }
+      if (gross.national_tax_advisory === "clear") {
+        notes.push("국세 대규모 체납 이상 없음 (홈택스 납세증명 보조 확인)");
+      } else if (gross.national_tax_advisory === "major_arrears") {
+        notes.push("국세 체납 내역 감지 · 홈택스 납세증명서에서 미납 내역을 확인해 주세요");
+      }
       if (notes.length > 0) {
         nhisEl.textContent = notes.join(" · ");
         nhisEl.hidden = false;

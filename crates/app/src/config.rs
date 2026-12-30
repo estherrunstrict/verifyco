@@ -24,6 +24,39 @@ pub enum AppEnv {
     Production,
 }
 
+/// Daily KST (UTC+9) operating window for Verified Simple-Auth checkout and authentication,
+/// matching the common clean operating hours of Hometax (소득금액증명·납세증명서) and WeTax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceHours {
+    pub start_hour_kst: u8,
+    pub end_hour_kst: u8,
+}
+
+impl ServiceHours {
+    pub const DEFAULT_CLEAN_KST: Self = Self {
+        start_hour_kst: 8,
+        end_hour_kst: 22,
+    };
+
+    pub fn is_open_at(self, now_utc: time::OffsetDateTime) -> bool {
+        let kst_secs = now_utc.unix_timestamp().saturating_add(9 * 3_600);
+        let hour = (kst_secs.rem_euclid(86_400) / 3_600) as u8;
+        hour >= self.start_hour_kst && hour < self.end_hour_kst
+    }
+
+    pub fn is_open_now(self) -> bool {
+        self.is_open_at(time::OffsetDateTime::now_utc())
+    }
+
+    pub fn label(self) -> String {
+        format!("{:02}:00~{:02}:00", self.start_hour_kst, self.end_hour_kst)
+    }
+
+    pub fn open_time_label(self) -> String {
+        format!("{:02}:00", self.start_hour_kst)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnclaveConfig {
     pub url: String,
@@ -95,6 +128,7 @@ pub struct Config {
     pub trusted_proxies: TrustedProxies,
     pub enclave_daily_cap: u64,
     pub db_max_connections: u32,
+    pub service_hours: Option<ServiceHours>,
     pub kakao: KakaoConfig,
 }
 
@@ -221,6 +255,7 @@ impl Config {
             "ENCLAVE_DAILY_CAP",
         )?;
         let db_max_connections = parse_db_max_connections(lookup("DB_MAX_CONNECTIONS").as_deref())?;
+        let service_hours = parse_service_hours(lookup("SERVICE_HOURS_KST").as_deref())?;
         let kakao = parse_kakao_config(env, &lookup)?;
 
         Ok(Self {
@@ -239,6 +274,7 @@ impl Config {
             trusted_proxies,
             enclave_daily_cap,
             db_max_connections,
+            service_hours,
             kakao,
         })
     }
@@ -322,6 +358,46 @@ fn parse_db_max_connections(raw: Option<&str>) -> Result<u32, ConfigError> {
         });
     }
     Ok(max)
+}
+
+fn parse_kst_hour(token: &str) -> Option<u8> {
+    let trimmed = token.trim();
+    let hour_str = trimmed.strip_suffix(":00").unwrap_or(trimmed);
+    let hour: u8 = hour_str.parse().ok()?;
+    (hour <= 24).then_some(hour)
+}
+
+pub fn parse_service_hours(raw: Option<&str>) -> Result<Option<ServiceHours>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.eq_ignore_ascii_case("off")
+        || raw.eq_ignore_ascii_case("none")
+        || raw.eq_ignore_ascii_case("24h")
+    {
+        return Ok(None);
+    }
+    let Some((start_raw, end_raw)) = raw.split_once('-').or_else(|| raw.split_once('~')) else {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    };
+    let (Some(start_hour_kst), Some(end_hour_kst)) =
+        (parse_kst_hour(start_raw), parse_kst_hour(end_raw))
+    else {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    };
+    if start_hour_kst >= end_hour_kst || end_hour_kst > 24 {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    }
+    Ok(Some(ServiceHours {
+        start_hour_kst,
+        end_hour_kst,
+    }))
 }
 
 fn parse_price_won(raw: Option<&str>) -> Result<i64, ConfigError> {
@@ -590,6 +666,30 @@ mod tests {
     fn missing_database_url_names_the_variable() {
         let err = Config::from_lookup(|_| None).unwrap_err();
         assert_eq!(err.to_string(), "DATABASE_URL is not set");
+    }
+
+    #[test]
+    fn service_hours_parses_kst_window_and_checks_boundaries() {
+        let parsed = parse_service_hours(Some("08:00-22:00")).unwrap().unwrap();
+        assert_eq!(parsed, ServiceHours::DEFAULT_CLEAN_KST);
+        assert_eq!(parsed.label(), "08:00~22:00");
+        assert_eq!(parsed.open_time_label(), "08:00");
+        assert_eq!(parse_service_hours(Some("off")).unwrap(), None);
+        assert_eq!(parse_service_hours(Some("24h")).unwrap(), None);
+        assert!(parse_service_hours(Some("22:00-08:00")).is_err());
+
+        // 07:59 KST = 22:59 UTC (previous day) -> closed
+        let kst_0759 = time::OffsetDateTime::from_unix_timestamp(1_767_049_140).unwrap();
+        // 08:00 KST = 23:00 UTC -> open
+        let kst_0800 = kst_0759 + time::Duration::seconds(60);
+        // 21:59 KST -> open
+        let kst_2159 = kst_0800 + time::Duration::hours(13) + time::Duration::minutes(59);
+        // 22:00 KST -> closed
+        let kst_2200 = kst_0800 + time::Duration::hours(14);
+        assert!(!parsed.is_open_at(kst_0759));
+        assert!(parsed.is_open_at(kst_0800));
+        assert!(parsed.is_open_at(kst_2159));
+        assert!(!parsed.is_open_at(kst_2200));
     }
 
     #[test]

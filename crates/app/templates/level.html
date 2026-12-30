@@ -1,7 +1,9 @@
 <section class="stack-10" aria-label="참여 단계 선택" data-level-chooser>
 <div class="card card-dark glass-dark gap-10 level-card" data-level-card="VERIFIED">
 <div class="level-head">
-{% if daily_cap_reached %}
+{% if service_hours_closed %}
+<span class="chip chip-amber"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 야간 점검 중 ({{ service_hours_open_time }} 오픈)</span>
+{% else if daily_cap_reached %}
 <span class="chip chip-amber"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 오늘 마감</span>
 {% else %}
 <span class="chip chip-navy"><img class="fp-emo fp-emo-xs" src="/static/icon-pair.png" alt="" width="20" height="20"> 예비 부부 추천</span>
@@ -10,9 +12,12 @@
 </div>
 <div class="stack-2">
 <h2 class="card-dark-title one-line">간편인증 리포트</h2>
-<p class="dark-note one-line">홈택스 3개년 실측 · 내 결과 확인 후 초대</p>
+<p class="dark-note one-line">홈택스 3개년 실측 · 매일 {{ service_hours_label }} 운영</p>
 </div>
-{% if daily_cap_reached %}
+{% if service_hours_closed %}
+<p class="dark-cap-note one-line">공공기관 야간 점검 시간이에요 · 지금은 무료 계산만 이용할 수 있어요</p>
+<button type="button" class="btn btn-accent btn-compact" disabled>매일 {{ service_hours_label }} 이용 가능 ({{ service_hours_open_time }} 오픈)</button>
+{% else if daily_cap_reached %}
 <button type="button" class="btn btn-accent btn-compact" disabled>오늘은 접수가 끝났어요</button>
 {% else %}
 <div class="row-between nowrap-row">

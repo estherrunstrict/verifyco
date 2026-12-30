@@ -42,6 +42,9 @@ pub struct ScrapeSignals {
     pub estimated_mortgage_debt_won: i64,
     /// Number of non-self family dependents detected in year-end tax records.
     pub detected_dependents: u8,
+    /// Advisory major national-tax arrears check piggybacked onto Hometax Push 1 with zero extra
+    /// pushes (`Some(false)` = no major arrears, `Some(true)` = major arrears flagged, `None` = skipped/unavailable).
+    pub national_tax_major_arrears: Option<bool>,
 }
 
 /// Verified property-tax (`위택스 재산세`) housing ownership and statutory official price summary.

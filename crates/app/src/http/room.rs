@@ -27,7 +27,7 @@ use time::OffsetDateTime;
 
 use crate::config::{
     DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_RESULT_RETENTION_DAYS,
-    DEFAULT_VERIFIED_PRICE_WON,
+    DEFAULT_VERIFIED_PRICE_WON, ServiceHours,
 };
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::{Client, ClientAddr, Marks};
@@ -70,6 +70,7 @@ pub struct RoomsOptions {
     pub alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
     pub gateway: Option<Arc<dyn PaymentGateway>>,
     pub market: Option<MarketHandle>,
+    pub service_hours: Option<ServiceHours>,
 }
 
 #[derive(Clone)]
@@ -89,6 +90,7 @@ pub struct Rooms {
     kakao_js_key: Option<String>,
     alimtalk: Option<Arc<crate::http::kakao::AlimtalkQueue>>,
     gateway: Option<Arc<dyn PaymentGateway>>,
+    service_hours: Option<ServiceHours>,
 }
 
 impl Rooms {
@@ -118,6 +120,7 @@ impl Rooms {
                 alimtalk: None,
                 gateway: None,
                 market: None,
+                service_hours: None,
             },
         )
     }
@@ -145,7 +148,17 @@ impl Rooms {
             kakao_js_key: options.kakao_js_key,
             alimtalk: options.alimtalk,
             gateway: options.gateway,
+            service_hours: options.service_hours,
         }
+    }
+
+    fn is_verified_closed_at(&self, now: OffsetDateTime) -> bool {
+        self.service_hours.is_some_and(|h| !h.is_open_at(now))
+    }
+
+    fn effective_service_hours(&self) -> ServiceHours {
+        self.service_hours
+            .unwrap_or(ServiceHours::DEFAULT_CLEAN_KST)
     }
 }
 
@@ -475,6 +488,9 @@ struct StartPage {
     daily_cap_reached: bool,
     daily_cap_display: String,
     daily_remaining_display: String,
+    service_hours_closed: bool,
+    service_hours_label: String,
+    service_hours_open_time: String,
 }
 
 #[derive(Template)]
@@ -496,6 +512,9 @@ struct ConsentPage {
     max_attempts: i64,
     remaining_attempts: i64,
     limit_reached: bool,
+    service_hours_closed: bool,
+    service_hours_label: String,
+    service_hours_open_time: String,
 }
 
 #[derive(Template)]
@@ -1631,12 +1650,17 @@ async fn llms_txt(State(rooms): State<Rooms>) -> Response {
 
 async fn start(State(rooms): State<Rooms>) -> Response {
     let cap = rooms.rate_limiter.daily_cap_status();
+    let now = OffsetDateTime::now_utc();
+    let hours = rooms.effective_service_hours();
     render(
         StartPage {
             verified_price_display: format_won(rooms.verified_price_won),
             daily_cap_reached: cap.is_reached(),
             daily_cap_display: format_count(cap.cap),
             daily_remaining_display: format_count(cap.remaining),
+            service_hours_closed: rooms.is_verified_closed_at(now),
+            service_hours_label: hours.label(),
+            service_hours_open_time: hours.open_time_label(),
         },
         StatusCode::OK,
     )
@@ -1741,6 +1765,8 @@ async fn render_consent(
         Err(err) => return failure_page(err.into()),
     };
     let remaining = (MAX_AUTH_SESSIONS_PER_PARTNER - attempts).max(0);
+    let now = OffsetDateTime::now_utc();
+    let hours = rooms.effective_service_hours();
     render(
         ConsentPage {
             token: token.to_hex(),
@@ -1749,6 +1775,9 @@ async fn render_consent(
             max_attempts: MAX_AUTH_SESSIONS_PER_PARTNER,
             remaining_attempts: remaining,
             limit_reached: attempts >= MAX_AUTH_SESSIONS_PER_PARTNER,
+            service_hours_closed: rooms.is_verified_closed_at(now),
+            service_hours_label: hours.label(),
+            service_hours_open_time: hours.open_time_label(),
         },
         StatusCode::OK,
     )
@@ -1953,6 +1982,9 @@ async fn invite_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
     }
     let verified = seat.view.level.base == BaseLevel::Verified;
     let now = OffsetDateTime::now_utc();
+    if rooms.is_verified_closed_at(now) {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "service_hours");
+    }
     match seat_stage(&seat, now) {
         Stage::PendingPayment => to_checkout(&token).into_response(),
         Stage::Expired => rooms.ended(&token, &seat).await,
@@ -2002,6 +2034,9 @@ async fn report_page(State(rooms): State<Rooms>, Path(token): Path<String>) -> R
         Err(f) => return failure_page(f),
     };
     let now = OffsetDateTime::now_utc();
+    if rooms.is_verified_closed_at(now) {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "service_hours");
+    }
     match seat_stage(&seat, now) {
         Stage::PendingPayment => to_room(&token).into_response(),
         Stage::Opened => report(&rooms, &token, &seat, now).await,
@@ -2158,6 +2193,9 @@ async fn create(State(rooms): State<Rooms>, addr: ClientAddr, body: Bytes) -> Re
     let level = match base {
         BaseLevel::SelfTyped => VerificationLevel::self_typed(),
         BaseLevel::Verified => {
+            if rooms.is_verified_closed_at(OffsetDateTime::now_utc()) {
+                return api_error(StatusCode::SERVICE_UNAVAILABLE, "service_hours");
+            }
             if !rooms.store.supports_verified() {
                 return api_error(StatusCode::SERVICE_UNAVAILABLE, "enclave_unavailable");
             }
@@ -2309,6 +2347,9 @@ async fn auth_start(
         return api_error(StatusCode::CONFLICT, "not_verified_room");
     }
     let now = OffsetDateTime::now_utc();
+    if rooms.is_verified_closed_at(now) {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "service_hours");
+    }
     match seat_stage(&seat, now) {
         Stage::PendingPayment => return api_error(StatusCode::CONFLICT, "payment_required"),
         Stage::Expired => return api_error(StatusCode::GONE, "expired"),

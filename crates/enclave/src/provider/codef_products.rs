@@ -1368,6 +1368,105 @@ pub fn parse_nhis_payment(
     })
 }
 
+/// Minimum won threshold (`5,000,000원`) to treat quantified national-tax arrears rows as major
+/// arrears in advisory piggyback mode, avoiding false alarms on small short-term unpaid amounts.
+pub const MAJOR_ARREARS_THRESHOLD_WON: i64 = 5_000_000;
+
+fn parse_won_digits(val: &Value) -> Option<i64> {
+    if let Some(n) = val.as_i64() {
+        return (n >= 0).then_some(n);
+    }
+    let raw = val.as_str()?.trim();
+    if raw.is_empty() || is_masked_placeholder(raw) {
+        return None;
+    }
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<i64>().ok()
+}
+
+/// Advisory national-tax parser used on the 1st Hometax push (`one_shot_hometax`):
+/// - Returns `Ok(true)` when quantified arrears total `>= MAJOR_ARREARS_THRESHOLD_WON` (500만 원),
+///   or when Hometax flags arrears without itemized amounts.
+/// - Returns `Ok(false)` when clear OR when quantified arrears are below `MAJOR_ARREARS_THRESHOLD_WON`.
+pub fn parse_national_tax_major_arrears(data: Value) -> Result<bool, ProviderError> {
+    let first = match &data {
+        Value::Object(obj) => obj,
+        Value::Array(arr) => {
+            arr.first()
+                .and_then(Value::as_object)
+                .ok_or(ProviderError::Malformed {
+                    field: "national_tax",
+                })?
+        }
+        _ => {
+            return Err(ProviderError::Malformed {
+                field: "national_tax",
+            });
+        }
+    };
+    if !first.contains_key("resArrearsList")
+        && !first.contains_key("resPaymentTaxStatusCd")
+        && !first.contains_key("resIssueYN")
+        && !first.contains_key("resIssueNo")
+    {
+        return Err(ProviderError::Malformed {
+            field: "resArrearsList",
+        });
+    }
+    if let Some(arr) = first.get("resArrearsList").and_then(Value::as_array) {
+        let mut saw_non_empty = false;
+        let mut saw_amount = false;
+        let mut total_arrears_won: i64 = 0;
+        for item in arr {
+            let Some(obj) = item.as_object() else {
+                continue;
+            };
+            let row_non_empty = obj.values().any(|v| {
+                v.as_str().is_some_and(|s| {
+                    let t = s.trim();
+                    !t.is_empty() && t != "0" && !is_masked_placeholder(t)
+                }) || v.as_i64().is_some_and(|n| n > 0)
+            });
+            if !row_non_empty {
+                continue;
+            }
+            saw_non_empty = true;
+            for key in [
+                "resArrearsAmt",
+                "resTotalAmt",
+                "resTaxAmt",
+                "resUnpaidAmt",
+                "resAmt",
+                "resPayAmt",
+            ] {
+                if let Some(amt) = obj.get(key).and_then(parse_won_digits)
+                    && amt > 0
+                {
+                    saw_amount = true;
+                    total_arrears_won = total_arrears_won.saturating_add(amt);
+                    break;
+                }
+            }
+        }
+        if saw_amount {
+            return Ok(total_arrears_won >= MAJOR_ARREARS_THRESHOLD_WON);
+        }
+        if saw_non_empty {
+            return Ok(true);
+        }
+    }
+    if let Some(code) = first.get("resPaymentTaxStatusCd").and_then(Value::as_str) {
+        let trimmed = code.trim();
+        if !trimmed.is_empty() && trimmed != "ZZ" && trimmed != "00" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Parses 홈택스 국세 납세증명서 (`tax-cert-all`). Returns `true` when arrears exist.
 pub fn parse_national_tax_arrears(data: Value) -> Result<bool, ProviderError> {
     let first = match &data {
@@ -2311,5 +2410,29 @@ mod tests {
         ]);
         let parsed_exp = parse_year_end_tax(explicit, false).unwrap();
         assert_eq!(parsed_exp.mortgage_loan_principal_est, 215_000_000);
+    }
+
+    #[test]
+    fn advisory_national_tax_filters_small_arrears_and_flags_major_or_unquantified() {
+        let clear = json!({ "resArrearsList": [], "resPaymentTaxStatusCd": "ZZ" });
+        assert!(!parse_national_tax_major_arrears(clear).unwrap());
+
+        let small = json!({
+            "resArrearsList": [{ "resTaxName": "종합소득세", "resArrearsAmt": "350,000" }],
+            "resPaymentTaxStatusCd": "01"
+        });
+        assert!(!parse_national_tax_major_arrears(small).unwrap());
+
+        let major = json!({
+            "resArrearsList": [{ "resTaxName": "양도소득세", "resArrearsAmt": "12,500,000" }],
+            "resPaymentTaxStatusCd": "01"
+        });
+        assert!(parse_national_tax_major_arrears(major).unwrap());
+
+        let unquantified = json!({
+            "resArrearsList": [{ "resTaxName": "종합소득세" }],
+            "resPaymentTaxStatusCd": "01"
+        });
+        assert!(parse_national_tax_major_arrears(unquantified).unwrap());
     }
 }

@@ -17,7 +17,7 @@ use sqlx::PgPool;
 
 use crate::config::{
     DEFAULT_APPROVALS_PER_PERSON, DEFAULT_ENCLAVE_DAILY_CAP, DEFAULT_FAKE_WEBHOOK_SECRET,
-    DEFAULT_RESULT_RETENTION_DAYS, DEFAULT_VERIFIED_PRICE_WON, KakaoConfig,
+    DEFAULT_RESULT_RETENTION_DAYS, DEFAULT_VERIFIED_PRICE_WON, KakaoConfig, ServiceHours,
 };
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::TrustedProxies;
@@ -108,6 +108,16 @@ pub fn app_with_kakao(
     services: AppServices,
     kakao_config: KakaoConfig,
 ) -> Router {
+    app_with_config(pool, table, services, kakao_config, None)
+}
+
+pub fn app_with_config(
+    pool: PgPool,
+    table: PercentileTable,
+    services: AppServices,
+    kakao_config: KakaoConfig,
+    service_hours: Option<ServiceHours>,
+) -> Router {
     let hsts = services
         .public_origin
         .as_deref()
@@ -138,7 +148,8 @@ pub fn app_with_kakao(
         services.verified_checks.clone(),
         services.verified_price_won,
         Arc::clone(&rate_limiter),
-    );
+    )
+    .with_service_hours(service_hours);
     let kakao_state = kakao::KakaoState::new(
         pool.clone(),
         table.clone(),
@@ -171,12 +182,14 @@ pub fn app_with_kakao(
                     alimtalk: Some(alimtalk),
                     gateway: Some(services.gateway.clone()),
                     market: Some(market),
+                    service_hours,
                 },
             )))
             .merge(pay::routes(pay::PayState {
                 pool: pool.clone(),
                 gateway: services.gateway,
                 verified_price_won: services.verified_price_won,
+                service_hours,
             }))
             .merge(funnel::routes(pool)),
         hsts,

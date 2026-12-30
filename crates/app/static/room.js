@@ -716,9 +716,11 @@
           return;
         }
         if (errorBody) {
-          errorBody.textContent = body.error === "enclave_unavailable"
-            ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
-            : "잠시 후 다시 눌러 주세요.";
+          errorBody.textContent = body.error === "service_hours"
+            ? "공공기관 간편인증은 매일 08:00~22:00에 이용할 수 있어요. 지금은 무료 계산만 가능해요."
+            : body.error === "enclave_unavailable"
+              ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+              : "잠시 후 다시 눌러 주세요.";
         }
         throw new Error(String(res.status));
       }
@@ -779,11 +781,13 @@
         return;
       }
       if (errorText) {
-        errorText.textContent = data.error === "auth_limit_reached"
-          ? "간편인증 시도 횟수를 모두 사용했어요."
-          : data.error === "enclave_unavailable"
-            ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
-            : "간편인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
+        errorText.textContent = data.error === "service_hours"
+          ? "공공기관 간편인증 운영시간(매일 08:00~22:00)이 아니에요. 오전 8시 이후 이어서 진행해 주세요."
+          : data.error === "auth_limit_reached"
+            ? "간편인증 시도 횟수를 모두 사용했어요."
+            : data.error === "enclave_unavailable"
+              ? "간편인증 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
+              : "간편인증을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.";
       }
       if (errorBox) errorBox.hidden = false;
     } catch {

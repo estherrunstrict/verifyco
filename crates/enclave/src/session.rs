@@ -165,6 +165,13 @@ pub enum NhisGapSignal {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NationalTaxAdvisory {
+    Clear,
+    MajorArrears,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonalGrossSummary {
     pub annual_gross: PersonalBand,
     pub deduction_rate: PersonalRateBand,
@@ -182,6 +189,8 @@ pub struct PersonalGrossSummary {
     pub estimated_housing_debt: Option<PersonalBand>,
     #[serde(default)]
     pub detected_dependents: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub national_tax_advisory: Option<NationalTaxAdvisory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -501,6 +510,14 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
     let estimated_housing_debt = (total_housing_debt_est > 0)
         .then(|| band_from_edges(&PERSONAL_ACCUM_EDGES, total_housing_debt_est));
 
+    let national_tax_advisory = scrape.signals.national_tax_major_arrears.map(|flagged| {
+        if flagged {
+            NationalTaxAdvisory::MajorArrears
+        } else {
+            NationalTaxAdvisory::Clear
+        }
+    });
+
     Some(PersonalGrossSummary {
         annual_gross: band_from_edges(&PERSONAL_GROSS_ANNUAL_EDGES, mean_gross),
         deduction_rate: rate_from_custom_edges(
@@ -515,6 +532,7 @@ fn summarize_personal_gross(scrape: &Scrape) -> Option<PersonalGrossSummary> {
         has_housing_loan_deduction: scrape.signals.has_housing_loan_deduction,
         estimated_housing_debt,
         detected_dependents: scrape.signals.detected_dependents,
+        national_tax_advisory,
     })
 }
 

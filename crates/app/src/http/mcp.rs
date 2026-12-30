@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use crate::config::DEFAULT_VERIFIED_PRICE_WON;
+use crate::config::{DEFAULT_VERIFIED_PRICE_WON, ServiceHours};
 use crate::enclave::EnclaveClient;
 use crate::http::funnel::ClientAddr;
 use crate::http::limit::RateLimiter;
@@ -75,6 +75,7 @@ pub struct McpState {
     pub verified_checks: Arc<BTreeSet<CheckKind>>,
     pub verified_price_won: i64,
     pub rate_limiter: Arc<RateLimiter>,
+    pub service_hours: Option<ServiceHours>,
 }
 
 impl McpState {
@@ -104,7 +105,17 @@ impl McpState {
             verified_checks: Arc::new(verified_checks),
             verified_price_won,
             rate_limiter,
+            service_hours: None,
         }
+    }
+
+    pub fn with_service_hours(mut self, service_hours: Option<ServiceHours>) -> Self {
+        self.service_hours = service_hours;
+        self
+    }
+
+    fn is_verified_closed_now(&self) -> bool {
+        self.service_hours.is_some_and(|h| !h.is_open_now())
     }
 }
 
@@ -734,6 +745,22 @@ async fn tool_create_couple_room(
     let agent_id = extract_agent_id(headers, args.get("agent_id").and_then(Value::as_str));
     let level = match requested {
         BaseLevel::Verified => {
+            if state.is_verified_closed_now() {
+                let hours = state
+                    .service_hours
+                    .unwrap_or(ServiceHours::DEFAULT_CLEAN_KST);
+                return tool_err(
+                    "service_hours",
+                    &format!(
+                        "Verified Simple-Auth checkout and authentication operate daily {} KST (Korean public portal hours).",
+                        hours.label()
+                    ),
+                    &format!(
+                        "Retry during {} KST, or create a 24/7 free room now with {{'level': 'SELF_TYPED'}}.",
+                        hours.label()
+                    ),
+                );
+            }
             if !state.enclave_enabled {
                 return tool_err(
                     "verified_unavailable",
@@ -1216,6 +1243,11 @@ fn handle_resource_read(state: &McpState, headers: &HeaderMap, id: Value, params
                 "pricing_and_refund_policy": {
                     "free_self_typed_won": 0,
                     "verified_couple_package_won": state.verified_price_won.max(DEFAULT_VERIFIED_PRICE_WON),
+                    "verified_service_hours_kst": state
+                        .service_hours
+                        .unwrap_or(ServiceHours::DEFAULT_CLEAN_KST)
+                        .label(),
+                    "free_self_typed_hours": "24/7",
                     "single_report_base_won": SINGLE_REPORT_PRICE_WON,
                     "per_person_effective_won": state.verified_price_won / 2,
                     "refund_before_first_completion_won": state.verified_price_won,

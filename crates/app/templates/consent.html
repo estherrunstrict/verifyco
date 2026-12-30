@@ -36,15 +36,19 @@
 </div>
 </div>
 
-{% if limit_reached %}
+{% if service_hours_closed %}
+<div class="alert alert-compact" role="alert"><div><p class="alert-title">공공기관 간편인증 운영시간({{ service_hours_label }})이 아니에요</p><p class="sub">{{ service_hours_open_time }} 이후 이 화면에서 바로 이어서 진행해 주세요. 시도 횟수는 차감되지 않으며 방은 7일간 유지돼요.</p></div></div>
+{% else if limit_reached %}
 <div class="alert alert-compact" role="alert"><div><p class="alert-title one-line">시도 횟수({{ max_attempts }}회)를 모두 사용했어요</p></div></div>
 {% endif %}
 <div class="alert alert-compact" role="alert" data-auth-start-error hidden><div><p class="alert-title" data-auth-start-error-text></p></div></div>
 
 <div class="flow-dock">
-{% if !limit_reached %}
+{% if service_hours_closed %}
+<button type="button" class="btn" disabled>매일 {{ service_hours_label }} 인증 가능 ({{ service_hours_open_time }} 오픈)</button>
+{% else if !limit_reached %}
 <button type="button" class="btn" data-action="start-auth" data-one-tap-consent="true" data-needs-key disabled><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 동의하고 바로 시작</button>
-<p class="hint center one-line">AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.</p>
+<p class="hint center one-line">매일 {{ service_hours_label }} 간편인증 가능 · AI 비서는 대신할 수 없어요</p>
 {% endif %}
 </div>
 </div>

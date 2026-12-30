@@ -22,8 +22,8 @@ use super::codef_products::{
     build_income_tax_credit_body, build_local_tax_body, build_national_tax_body,
     build_nhis_payment_body, build_proof_income_body, build_two_way_continue_body,
     build_wetax_payment_body, parse_envelope, parse_local_tax_arrears, parse_national_tax_arrears,
-    parse_nhis_payment, parse_proof_income, parse_wetax_housing, parse_year_end_tax,
-    scrub_json_value,
+    parse_national_tax_major_arrears, parse_nhis_payment, parse_proof_income, parse_wetax_housing,
+    parse_year_end_tax, scrub_json_value,
 };
 use super::scrape::{ScrapeSignals, ScrapedArrears, ScrapedHousing, ScrapedSex, ScrapedYear};
 use super::{
@@ -96,6 +96,7 @@ pub struct CodefConfig {
     pub manual_confirm: bool,
     pub one_shot_hometax: bool,
     pub skip_tax_cert: bool,
+    pub advisory_national_tax: bool,
     rsa_key: RsaPublicKey,
 }
 
@@ -168,6 +169,7 @@ impl CodefConfig {
             manual_confirm: false,
             one_shot_hometax: false,
             skip_tax_cert: false,
+            advisory_national_tax: false,
             rsa_key,
         })
     }
@@ -257,6 +259,11 @@ impl CodefConfig {
 
     pub fn with_skip_tax_cert(mut self, skip: bool) -> Self {
         self.skip_tax_cert = skip;
+        self
+    }
+
+    pub fn with_advisory_national_tax(mut self, advisory: bool) -> Self {
+        self.advisory_national_tax = advisory;
         self
     }
 }
@@ -1127,9 +1134,11 @@ impl CodefProvider {
                 return Err(ProviderError::NotFound);
             };
 
-            let national_tax_opt = if skip_tax_cert {
-                None
-            } else {
+            let (national_tax_opt, advisory_major_arrears) = if skip_tax_cert {
+                (None, None)
+            } else if self.config.advisory_national_tax {
+                // Zero-extra-push advisory mode: read the piggybacked `tax-cert-all` outcome only
+                // if it resolved cleanly on Push 1. Never request a 2-way extra push or fail auth.
                 let first_nat_res = match queued_nat_outcome {
                     Some(task) => task.join().await,
                     None => {
@@ -1138,6 +1147,21 @@ impl CodefProvider {
                     }
                 };
                 match first_nat_res {
+                    Ok(CodefOutcome::Ok(data)) => {
+                        let major = parse_national_tax_major_arrears(data).ok();
+                        (major, major)
+                    }
+                    _ => (None, None),
+                }
+            } else {
+                let first_nat_res = match queued_nat_outcome {
+                    Some(task) => task.join().await,
+                    None => {
+                        self.post_product(NATIONAL_TAX_CERT_PATH, &nat_body, "national_tax")
+                            .await
+                    }
+                };
+                let strict = match first_nat_res {
                     Ok(CodefOutcome::Ok(data)) => Some(parse_national_tax_arrears(data)?),
                     Ok(CodefOutcome::RetryableNotSigned) => None,
                     Ok(CodefOutcome::TwoWay(mut two_way)) => {
@@ -1180,7 +1204,8 @@ impl CodefProvider {
                     // firing a second unauthenticated 2-way push or aborting 3-year income fetch.
                     Err(ProviderError::Unavailable | ProviderError::ServiceHours) => None,
                     Err(err) => return Err(err),
-                }
+                };
+                (strict, strict)
             };
 
             // Push 2 (연말정산간소화 0004 다건 요청): stagger all 3 귀속 years 600ms apart under
@@ -1415,6 +1440,7 @@ impl CodefProvider {
                     estimated_jeonse_debt_won: latest_jeonse_est,
                     estimated_mortgage_debt_won: latest_mortgage_est,
                     detected_dependents: max_deps,
+                    national_tax_major_arrears: advisory_major_arrears,
                 },
             });
         }
@@ -1632,6 +1658,7 @@ impl CodefProvider {
                 estimated_jeonse_debt_won: full_latest_jeonse_est,
                 estimated_mortgage_debt_won: full_latest_mortgage_est,
                 detected_dependents: full_max_deps,
+                national_tax_major_arrears: Some(national_tax),
             },
         })
     }

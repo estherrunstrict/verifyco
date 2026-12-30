@@ -267,7 +267,11 @@ fn main() -> ExitCode {
             let one_shot = matches!(args.provider, ProviderKind::Codef)
                 && std::env::var("CODEF_FULL_DOCS").as_deref() != Ok("1")
                 && !checks_require_full_docs;
+            let advisory_national_tax = one_shot
+                && std::env::var("CODEF_ADVISORY_NATIONAL_TAX").as_deref() == Ok("1")
+                && std::env::var("CODEF_SKIP_TAX_CERT").as_deref() != Ok("1");
             let skip_tax_cert = one_shot
+                && !advisory_national_tax
                 && (std::env::var("CODEF_SKIP_TAX_CERT").as_deref() == Ok("1")
                     || std::env::var("VERIFIED_CHECKS")
                         .ok()
@@ -279,7 +283,8 @@ fn main() -> ExitCode {
             ) {
                 Ok(cfg) => cfg
                     .with_one_shot_hometax(one_shot)
-                    .with_skip_tax_cert(skip_tax_cert),
+                    .with_skip_tax_cert(skip_tax_cert)
+                    .with_advisory_national_tax(advisory_national_tax),
                 Err(code) => {
                     eprintln!("verify-enclave: {code}");
                     return ExitCode::from(2);

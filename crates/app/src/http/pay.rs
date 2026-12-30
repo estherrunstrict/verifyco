@@ -14,6 +14,9 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::config::ServiceHours;
+use crate::http::funnel::ClientAddr;
+use crate::http::limit::{RateLimiter, api_limit_response};
 use crate::payments::confirm::{
     ConfirmError, ConfirmInput, Confirmed, WebhookError, WebhookOutcome, confirm_payment,
     process_webhook,
@@ -39,6 +42,8 @@ pub struct PayState {
     pub pool: PgPool,
     pub gateway: Arc<dyn PaymentGateway>,
     pub verified_price_won: i64,
+    pub service_hours: Option<ServiceHours>,
+    pub rate_limiter: Option<Arc<RateLimiter>>,
 }
 
 pub fn routes(state: PayState) -> Router {
@@ -69,6 +74,9 @@ struct CheckoutPage {
     is_test_key: bool,
     widget_client_key: Option<String>,
     error_message: Option<String>,
+    service_hours_closed: bool,
+    service_hours_label: String,
+    service_hours_open_time: String,
 }
 
 #[derive(Template)]
@@ -206,8 +214,14 @@ fn render_checkout_form(
     } else {
         StatusCode::OK
     };
-    let widget_client_key = pay.gateway.widget().map(|w| w.client_key.clone());
-    let is_fake = widget_client_key.is_none();
+    let effective_hours = pay.service_hours.unwrap_or(ServiceHours::DEFAULT_CLEAN_KST);
+    let service_hours_closed = pay.service_hours.is_some_and(|h| !h.is_open_now());
+    let widget_client_key = if service_hours_closed {
+        None
+    } else {
+        pay.gateway.widget().map(|w| w.client_key.clone())
+    };
+    let is_fake = !service_hours_closed && widget_client_key.is_none();
     let is_test_key = widget_client_key
         .as_deref()
         .is_some_and(|k| k.starts_with("test_"));
@@ -222,10 +236,13 @@ fn render_checkout_form(
             is_test_key,
             widget_client_key,
             error_message,
+            service_hours_closed,
+            service_hours_label: effective_hours.label(),
+            service_hours_open_time: effective_hours.open_time_label(),
         },
         status,
     );
-    if !is_fake {
+    if !is_fake && !service_hours_closed {
         response.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(TOSS_CHECKOUT_CSP),
@@ -507,7 +524,17 @@ async fn confirm_form_response(
     }
 }
 
-async fn webhook(State(pay): State<PayState>, headers: HeaderMap, body: Bytes) -> Response {
+async fn webhook(
+    State(pay): State<PayState>,
+    addr: ClientAddr,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Some(limiter) = pay.rate_limiter.as_ref()
+        && let Err(hit) = limiter.check_webhook(addr.bucket_ip())
+    {
+        return api_limit_response("/api/pay/webhook", hit);
+    }
     let signature = headers
         .get(WEBHOOK_SIGNATURE_HEADER)
         .and_then(|v| v.to_str().ok());

@@ -6,7 +6,9 @@ use aes_gcm::aead::{Aead, Payload};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::Signature;
-use engine::{Arrears, Check, CheckKind, SharedReport, VerifiedInput, YearFigures, Years};
+use engine::{
+    Arrears, Check, CheckKind, MarriagePlan, SharedReport, VerifiedInput, YearFigures, Years,
+};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -563,6 +565,8 @@ pub enum ReportOutcome {
         report: Box<SharedReport>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         disclosed_checks: Vec<CheckKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<Box<MarriagePlan>>,
     },
     Held,
 }

@@ -1,0 +1,210 @@
+# Monthly Korean real-estate, mortgage/jeonse regulation, policy-loan, and wedding budget snapshot.
+#
+# Monthly update workflow (target: once a month after MOLIT/REB monthly apartment stats & HF/HUG notices):
+#   1. Update `[meta]` (`edition`, `updated_on`, `next_review_on`) and any changed figures below.
+#   2. Validate and inspect the asset-tier matrix with:
+#        verify table market-check tables/market/current.toml
+#   3. Deploy by committing or pointing `MARKET_PATH=tables/market/current.toml` (auto-reloaded within 60s
+#      on file mtime change without restarting or recompiling `verify`).
+#
+# Units:
+# - `*_manwon`: 만원 (10,000 KRW)
+# - `*_won`: 원 (1 KRW)
+# - `*_pct`: whole percent (e.g. 70 = 70%)
+# - `*_permille`: tenths of a percent (e.g. 42 = 4.2%, 3800 = 380.0% = 3.8x)
+# - `*_bp`: basis points (e.g. 255 = 2.55%)
+#
+# Copy discipline: never use "부부", "여성", "남성", "검증", "자산 확인", "탈락", "연체", "카드론", "현금서비스".
+
+[meta]
+edition = "2026.12"
+updated_on = "2026-12-27"
+next_review_on = "2027-01-27"
+cadence_days = 31
+unit_area_label = "전용 59㎡(24평)"
+price_source = "국토교통부 실거래가 공개시스템 · 한국부동산원 월간 아파트 시세"
+policy_source = "금융위원회 가계부채 관리방안 · 주택도시기금 · 한국주택금융공사(HF)"
+
+[regulation]
+# 수도권 생애최초 LTV 상한 (6·27 및 후속 대책: 80% -> 70% 강화)
+metro_first_time_ltv_pct = 70
+# 수도권 규제지역 일반 무주택·처분조건 LTV 참고치
+metro_general_ltv_pct = 40
+# 수도권 주택구입 목적 주담대 시가 구간별 총액 상한:
+# 시가 15억 이하 최대 6.0억 / 15억 초과~25억 이하 최대 4.0억 / 25억 초과 최대 2.0억
+mortgage_cap_tier1_price_manwon = 150000
+mortgage_cap_tier1_limit_manwon = 60000
+mortgage_cap_tier2_price_manwon = 250000
+mortgage_cap_tier2_limit_manwon = 40000
+mortgage_cap_tier3_limit_manwon = 20000
+# 스트레스 DSR 3단계 은행권 상한 (40%) 및 30년 만기 원리금균등 1억당 연 상환액
+dsr_cap_pct = 40
+periodic_base_rate_bp = 420
+periodic_stress_add_bp = 120
+periodic_annual_cost_per_eok_won = 6738000
+variable_stress_add_bp = 300
+variable_annual_cost_per_eok_won = 8145000
+# 전세대출 보증금 대비 LTV 상한 (80%) 및 무주택 수도권 시중은행(HUG·HF·SGI) 실효 보증 한도
+jeonse_ltv_pct = 80
+commercial_jeonse_max_manwon = 45000
+commercial_jeonse_income_mult_permille = 3800
+# 1주택자 수도권 전세대출 일괄 보증 상한 참고치 (6·27 대책 2.0억)
+one_home_jeonse_cap_manwon = 20000
+# 매매 필수 부대비용률 (취득세·지방교육세·중개보수·등기·이사 합산, 현금 자기자본에서 선차감):
+# 6억 이하 1.8% (생애최초 감면 반영) / 6억 초과~9억 이하 2.8% / 9억 초과 4.2%
+buy_closing_low_permille = 18
+buy_closing_mid_permille = 28
+buy_closing_high_permille = 42
+# 전세 입주 부대비용률 (중개보수·이사 합산: 0.6%)
+jeonse_closing_permille = 6
+
+[policy_loans]
+# 1. 신혼전용 버팀목 전세자금 (수도권 임차보증금 4억 이하, 최대 2.5억, 보증금 80% 이내; HUG 반환보증 상한은 7억)
+beotimmok_couple_gross_max_manwon = 7500
+beotimmok_solo_gross_max_manwon = 5000
+beotimmok_net_asset_cap_manwon = 34500
+beotimmok_deposit_cap_manwon = 40000
+beotimmok_max_limit_manwon = 25000
+beotimmok_rate_min_bp = 190
+beotimmok_rate_max_bp = 330
+beotimmok_solo_surcharge_bp = 30
+
+# 2. 신혼전용 디딤돌 구입자금 (주택가격 6억 이하, 최대 3.2억, LTV 70%)
+didimdol_couple_gross_max_manwon = 8500
+didimdol_solo_gross_max_manwon = 6000
+didimdol_net_asset_cap_manwon = 51100
+didimdol_price_cap_manwon = 60000
+didimdol_max_limit_manwon = 32000
+didimdol_rate_min_bp = 255
+didimdol_rate_max_bp = 385
+
+# 3. 보금자리론 생애최초·신혼 (주택가격 6억 이하, 생애최초 최대 4.2억, 순자산 제한 없음)
+bogeumjari_couple_gross_max_manwon = 8500
+bogeumjari_solo_gross_max_manwon = 7000
+bogeumjari_price_cap_manwon = 60000
+bogeumjari_max_limit_manwon = 42000
+bogeumjari_rate_min_bp = 465
+bogeumjari_rate_max_bp = 495
+
+# 4. 신생아 특례 (2년 내 출산·입양 가구: 매매 9억 이하 최대 4.0억 / 전세 수도권 5억 이하 최대 2.4억)
+newborn_dual_gross_max_manwon = 20000
+newborn_each_gross_max_manwon = 13000
+newborn_buy_price_cap_manwon = 90000
+newborn_buy_net_asset_cap_manwon = 51100
+newborn_buy_max_limit_manwon = 40000
+newborn_buy_rate_min_bp = 180
+newborn_buy_rate_max_bp = 450
+newborn_jeonse_deposit_cap_manwon = 50000
+newborn_jeonse_net_asset_cap_manwon = 34500
+newborn_jeonse_max_limit_manwon = 24000
+newborn_jeonse_rate_min_bp = 130
+newborn_jeonse_rate_max_bp = 430
+
+[wedding_and_gift]
+average_wedding_cost_manwon = 5900
+frugal_wedding_cost_manwon = 3000
+slider_wedding_min_manwon = 1500
+slider_wedding_max_manwon = 10000
+slider_wedding_step_manwon = 500
+gift_tax_free_single_manwon = 15000
+gift_tax_free_couple_manwon = 30000
+slider_gift_max_manwon = 50000
+slider_gift_step_manwon = 1000
+
+# 누진 한계비율 기반 실전 예산 배분 (고정 80/10/10 착시 해소: 경계 단절 없이 단조 증가하며 상한 캡 작동)
+# 구간: [0~tier1], (tier1~tier2], (tier2~tier3], (tier3~∞)
+[budget_allocation]
+tier1_edge_manwon = 10000
+tier2_edge_manwon = 30000
+tier3_edge_manwon = 60000
+# 예식·혼수·신혼여행 구간별 한계 배분율 (%) 및 상한 캡 (만원)
+wedding_marginal_pcts = [22, 12, 6, 3]
+wedding_couple_cap_manwon = 8000
+wedding_single_cap_manwon = 4800
+# 신혼 비상금(6개월 생활·입주 예비금) 구간별 한계 배분율 (%) 및 상한 캡 (만원)
+reserve_marginal_pcts = [13, 8, 5, 3]
+reserve_couple_cap_manwon = 7000
+reserve_single_cap_manwon = 4200
+
+# 서울·수도권 6대 대표 권역 시세표 (전용 59㎡ · 24평 실수요 아파트 평균 기준)
+[[regions]]
+id = "gangnam"
+chip = "강남3구·용산"
+name = "서울 강남·서초·송파·용산"
+district_hint = "잠실·개포·반포·한강로 24평 평균 · 15억↑ 주담대 4억 상한"
+jeonse_manwon = 88000
+buy_manwon = 198000
+
+[[regions]]
+id = "mapo"
+chip = "마포·성동"
+name = "서울 마포·성동·광진"
+district_hint = "공덕·아현·옥수·행당 24평 평균 · 주담대 6억 상한"
+jeonse_manwon = 72000
+buy_manwon = 148000
+
+[[regions]]
+id = "seoul_mid"
+chip = "영등포·동작·강동"
+name = "서울 영등포·동작·강동"
+district_hint = "서울 24평 평균권 · HUG 반환보증(7억↓) 안정권"
+jeonse_manwon = 58000
+buy_manwon = 114000
+
+[[regions]]
+id = "gyeonggi_prime"
+chip = "분당·과천·광명"
+name = "경기 분당·과천·광명"
+district_hint = "판교·강남 직주근접 수도권 상급지 · 주담대 6억 상한"
+jeonse_manwon = 60000
+buy_manwon = 122000
+
+[[regions]]
+id = "seoul_entry"
+chip = "노원·강서·관악"
+name = "서울 강서·노원·관악"
+district_hint = "인서울 실속 진입권 · 출산 시 신생아특례(9억↓) 매매권"
+jeonse_manwon = 42000
+buy_manwon = 76000
+
+[[regions]]
+id = "metro_station"
+chip = "수도권 역세권(6억↓)"
+name = "수도권 GTX·역세권"
+district_hint = "수원·안양·구리·김포 · 버팀목(4억↓)·디딤돌(6억↓) 적격"
+jeonse_manwon = 35000
+buy_manwon = 58000
+
+# 수도권 역세권 24평 아파트 전세(최소 주거 자기자본 ~7,210만) 아래 구간 고객을 위한 3단계 초기 신혼 출발·징검다리 트랙 (매월 업데이트)
+[[starter_tracks]]
+id = "small_safe_jeonse"
+name = "인서울·수도권 소형(15~18평) 안전 전세"
+target_label = "주거용 오피스텔·소형 아파트 · 보증금 ~2.2억"
+deposit_manwon = 22000
+min_own_equity_manwon = 3800
+net_asset_cap_manwon = 0
+gross_income_cap_manwon = 0
+loan_and_cost_note = "신혼 버팀목(4억↓·연 1.9~3.3%) 80% 활용 시 자기자본 ~4,500만 · 월 이자 약 30만 원대"
+safety_note = "선순위 채권 포함 공시가격 126% 이내(HUG 전세보증보험 가입 필수) 및 건축물대장 주거용만 계약하세요."
+
+[[starter_tracks]]
+id = "public_newlywed_rental"
+name = "SH·LH 신혼·신생아 매입·전세임대 · 미리내집"
+target_label = "시세 30~80% 공공임대 · 보증금 ~0.6~1.2억"
+deposit_manwon = 8000
+min_own_equity_manwon = 1300
+net_asset_cap_manwon = 36200
+gross_income_cap_manwon = 17500
+loan_and_cost_note = "매입·전세임대 Ⅱ형(맞벌이 소득 200%·총자산 3.62억↓) 본인부담 20% · 서울 미리내집(총자산 6.62억↓) 병행 청약"
+safety_note = "공공 임대인으로 전세사기 위험이 없으며, 출산 시 최장 20년 거주 연장·우선매수청구권 혜택이 열려요."
+
+[[starter_tracks]]
+id = "semi_jeonse_stepping_stone"
+name = "보증부 월세·반전세 징검다리 + 24평 적립"
+target_label = "신용대출 없는 안전 출발 · 보증금 ~2,000~4,000만"
+deposit_manwon = 3000
+min_own_equity_manwon = 0
+net_asset_cap_manwon = 0
+gross_income_cap_manwon = 0
+loan_and_cost_note = "전세 20% 자기자본을 고금리 신용대출로 메우지 않고 월 합산 순저축으로 24평 진입 종잣돈을 먼저 확보"
+safety_note = "월 주거비(월세+관리비)를 합산 실수령의 20% 이내로 묶으면 24평 전세 진입 시점을 가장 빠르게 앞당길 수 있어요."

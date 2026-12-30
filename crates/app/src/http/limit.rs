@@ -13,6 +13,8 @@ pub const ROOM_CREATE_LIMIT: usize = 10;
 pub const ROOM_CREATE_WINDOW: Duration = Duration::from_secs(60 * 60);
 pub const ENCLAVE_SESSION_LIMIT_PER_IP: usize = 30;
 pub const ENCLAVE_SESSION_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+pub const WEBHOOK_LIMIT_PER_IP: usize = 300;
+pub const WEBHOOK_WINDOW: Duration = Duration::from_secs(60);
 
 const PRUNE_START: usize = 4_096;
 const MAX_ENTRIES: usize = 65_536;
@@ -306,6 +308,7 @@ struct EnclaveBuckets {
 
 pub struct RateLimiter {
     room_creates: Mutex<WindowMap>,
+    webhooks: Mutex<WindowMap>,
     enclave: Mutex<EnclaveBuckets>,
     clock: Clock,
 }
@@ -318,12 +321,24 @@ impl RateLimiter {
     pub fn with_clock(daily_cap: u64, clock: Clock) -> Self {
         Self {
             room_creates: Mutex::new(WindowMap::new(ROOM_CREATE_LIMIT, ROOM_CREATE_WINDOW)),
+            webhooks: Mutex::new(WindowMap::new(WEBHOOK_LIMIT_PER_IP, WEBHOOK_WINDOW)),
             enclave: Mutex::new(EnclaveBuckets {
                 sessions: WindowMap::new(ENCLAVE_SESSION_LIMIT_PER_IP, ENCLAVE_SESSION_WINDOW),
                 daily: DailyCounter::new(daily_cap, ENCLAVE_SESSION_WINDOW),
             }),
             clock,
         }
+    }
+
+    pub fn check_webhook(&self, ip: IpAddr) -> Result<(), LimitHit> {
+        let now = (self.clock)();
+        let mut webhooks = self.webhooks.lock().unwrap_or_else(|e| e.into_inner());
+        webhooks
+            .check(ip, now)
+            .map_err(|retry_after_secs| LimitHit {
+                kind: LimitKind::Room,
+                retry_after_secs,
+            })
     }
 
     pub fn check_room_create(&self, ip: IpAddr) -> Result<(), LimitHit> {
@@ -462,8 +477,7 @@ pub fn page_limit_response(route: &str, hit: LimitHit) -> Response {
 struct LimitedPage {
     title: &'static str,
     kind: &'static str,
-    icon_class: &'static str,
-    icon_stroke: &'static str,
+    icon_src: &'static str,
     heading: &'static str,
     body: &'static str,
     note: Option<&'static str>,
@@ -475,8 +489,7 @@ pub fn render_limited_page(kind: LimitKind, retry_after_secs: Option<u64>) -> Re
         LimitKind::DailyCap => LimitedPage {
             title: "오늘 접수 마감",
             kind: kind.query_param(),
-            icon_class: "icon-amber",
-            icon_stroke: "#9A4A12",
+            icon_src: "/static/icon-lock.png",
             heading: "오늘은 접수가 끝났어요",
             body: "오늘 준비된 간편인증 리포트 접수가 모두 마감됐어요. 내일 다시 이용할 수 있어요.",
             note: Some(
@@ -487,8 +500,7 @@ pub fn render_limited_page(kind: LimitKind, retry_after_secs: Option<u64>) -> Re
         LimitKind::Session => LimitedPage {
             title: "잠시 후 다시 시도해 주세요",
             kind: kind.query_param(),
-            icon_class: "icon-amber",
-            icon_stroke: "#9A4A12",
+            icon_src: "/static/icon-phone.png",
             heading: "오늘 간편인증 요청 한도에 도달했어요",
             body: "같은 네트워크에서 하루에 시작할 수 있는 간편인증 횟수를 모두 사용했어요. 잠시 후 또는 내일 다시 시도해 주세요.",
             note: Some("진행 중인 방의 상태는 그대로 유지돼요."),
@@ -497,8 +509,7 @@ pub fn render_limited_page(kind: LimitKind, retry_after_secs: Option<u64>) -> Re
         LimitKind::Room => LimitedPage {
             title: "잠시 후 다시 시도해 주세요",
             kind: kind.query_param(),
-            icon_class: "icon-gray",
-            icon_stroke: "#5A6270",
+            icon_src: "/static/icon-scan.png",
             heading: "잠시 후 다시 시도해 주세요",
             body: "짧은 시간에 방을 여러 번 만들어 잠시 쉬어가고 있어요. 잠시 후 다시 시도해 주세요.",
             note: None,

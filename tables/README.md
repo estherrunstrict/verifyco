@@ -86,3 +86,33 @@ verify table synth --from fixtures/mdis/synthetic-table.json --layout fixtures/m
 ```
 
 `crates/app/tests/table_build.rs` fails if the committed files differ from what this command writes.
+
+## National benchmark registry (`benchmarks/`)
+
+[`benchmarks/2026.toml`](benchmarks/2026.toml) holds the official national reference indicators rendered on the 1-person and 2-person report scorecards (KOSIS `DT_1HDAAA21`, `DT_1HDAAA04`, `DT_1HDAAA06`, `DT_1NW1001`, and national household surplus rate), each with its `table_id`, `url`, `compiled_on`, and `read_on`.
+
+- By default, `verify` embeds `tables/benchmarks/2026.toml` via `NationalBenchmarks::embedded()`.
+- To hot-swap updated annual statistics without recompiling, set `BENCHMARK_PATH=tables/benchmarks/<year>.toml` alongside `TABLE_PATH=tables/kosis-<year>.json`.
+
+## Monthly housing & policy market registry (`market/`)
+
+[`market/current.toml`](market/current.toml) is the monthly source of truth for the report's core housing, mortgage/jeonse regulation, policy-loan, and progressive budget-allocation suggestions:
+
+- **6 Seoul & Capital-Metro zones (`전용 59㎡ · 24평`):** `강남3구·용산`, `마포·성동`, `영등포·동작·강동`, `분당·과천·광명`, `노원·강서·관악`, and `수도권 역세권(6억↓)`.
+- **3 starter & stepping-stone tracks (`[[starter_tracks]]`):** For couples below the 24평 apartment Jeonse equity threshold (~7,210만 원), automatically promotes (1) 인서울·수도권 소형(15~18평) 안전 전세 (HUG 공시가격 126% 반환보증 필수), (2) SH·LH 신혼·신생아 매입·전세임대 Ⅱ형 · 미리내집, or (3) 보증부 월세·반전세 징검다리, together with a monthly-savings countdown to 24평 apartment entry.
+- **Active regulation & closing costs:** Capital-Metro first-time LTV (`70%`), price-tier mortgage caps (`≤15억 → 6억`, `15~25억 → 4억`, `>25억 → 2억`), Stress DSR Stage 3 (`5년 주기형` vs `변동형`), Jeonse LTV (`80%`) & commercial guarantee caps, and cash closing-cost deductions (acquisition tax, brokerage, registration, moving).
+- **2026 policy loans & progressive budget allocation:** Income/net-asset/price/deposit caps and interest-rate ranges for 신혼 버팀목, 신혼 디딤돌, 보금자리론, and 신생아 특례, plus progressive marginal wedding/emergency-reserve caps so housing equity scales monotonically without flat 80/10/10 distortion.
+
+### Monthly update procedure (once a month)
+
+1. In the first week of each month, review the latest 국토교통부 실거래가 공개시스템 / 한국부동산원 monthly apartment figures (`전용 59㎡`) and 금융위원회 / 주택도시기금 / HF rate and cap notices.
+2. Update `[meta]` (`edition = "YYYY.MM"`, `updated_on`, `next_review_on` +1 month), `[[regions]]`, `[regulation]`, and `[policy_loans]` in [`market/current.toml`](market/current.toml).
+3. Validate schema, copy discipline, monotonicity, and the asset-tier × 6-region realism matrix:
+
+```sh
+verify table market-check tables/market/current.toml
+```
+
+4. Deploy:
+   - **Live hot-reload (no restart or recompile):** When `MARKET_PATH` points to `tables/market/current.toml` on the host, `verify` checks file `mtime` every 60 seconds and atomically swaps in the validated snapshot, updating both SSR HTML and interactive JS simulators (`data-market-json`).
+   - **Release commit:** Commit the updated `tables/market/current.toml` so the embedded default stays current across new builds.

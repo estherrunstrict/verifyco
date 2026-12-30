@@ -240,8 +240,12 @@ pub enum AllowanceToParents {
     From300kTo700k,
     #[serde(rename = "700k_to_1500k")]
     From700kTo1500k,
-    #[serde(rename = "1500k_or_more")]
+    #[serde(rename = "1500k_or_more", alias = "1500k_to_2500k")]
     From1500k,
+    #[serde(rename = "2500k_to_4000k")]
+    From2500kTo4000k,
+    #[serde(rename = "4000k_or_more")]
+    From4000k,
 }
 
 /// Monthly rent paid by bank transfer.
@@ -255,8 +259,12 @@ pub enum RentByTransfer {
     From500kTo1m,
     #[serde(rename = "1m_to_1500k")]
     From1mTo1500k,
-    #[serde(rename = "1500k_or_more")]
+    #[serde(rename = "1500k_or_more", alias = "1500k_to_2500k")]
     From1500k,
+    #[serde(rename = "2500k_to_4000k")]
+    From2500kTo4000k,
+    #[serde(rename = "4000k_or_more")]
+    From4000k,
 }
 
 /// Other regular monthly transfers, such as insurance or loan repayments. Not savings deposits.
@@ -270,8 +278,12 @@ pub enum OtherTransfers {
     From300kTo700k,
     #[serde(rename = "700k_to_1500k")]
     From700kTo1500k,
-    #[serde(rename = "1500k_or_more")]
+    #[serde(rename = "1500k_or_more", alias = "1500k_to_2500k")]
     From1500k,
+    #[serde(rename = "2500k_to_4000k")]
+    From2500kTo4000k,
+    #[serde(rename = "4000k_or_more")]
+    From4000k,
 }
 
 /// What one partner types. Every field is a checked type, so a value that exists is valid.
@@ -365,6 +377,10 @@ pub struct SharedReport {
     /// report that took at least one check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clean_pass: Option<CleanPass>,
+    /// Optional marriage, housing, dense combined net-asset band, and fixed-transfer plan
+    /// persisted with self-typed room reports after individual inputs are wiped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Box<crate::plan::MarriagePlan>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

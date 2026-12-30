@@ -75,7 +75,22 @@ pub fn shared_report(
         citation: table.citation(),
         three_year: None,
         clean_pass: None,
+        plan: None,
     })
+}
+
+/// Self-typed couple report bundled with its symmetric `MarriagePlan` (dense combined net-asset
+/// band and fixed-transfer bands) so web rooms retain full plan precision after raw inputs drop.
+pub fn shared_report_with_plan(
+    a: &PartnerInput,
+    b: &PartnerInput,
+    table: &PercentileTable,
+) -> Result<SharedReport, MissingSegment> {
+    let mut report = shared_report(a, b, table)?;
+    report.plan = Some(Box::new(crate::plan::self_typed_marriage_plan(
+        a, b, table,
+    )?));
+    Ok(report)
 }
 
 /// The report both partners of a verified room see. It is the same when `a` and `b` swap.
@@ -103,6 +118,7 @@ pub fn verified_report(
         citation: table.citation(),
         three_year: Some(household.three_year),
         clean_pass,
+        plan: None,
     })
 }
 

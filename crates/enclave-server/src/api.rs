@@ -1,15 +1,17 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use enclave::{
-    Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CombineError, DisclosureChoice,
-    Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken, ProviderError,
-    ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec, SessionStore,
-    TokenError, UnixSeconds, VerifiedLevel, combine, refresh,
+    Answers, AttestationNonce, AuthMethod, AuthPoll, CheckKind, CodefProvider, CombineError,
+    DisclosureChoice, Disclosures, FakeProvider, Identity, KeyRing, Partner, PartnerToken,
+    ProviderError, ReportToken, RoomId, Secret, SessionError, SessionId, SessionPhase, SessionSpec,
+    SessionStore, TokenError, UnixSeconds, VerifiedLevel, combine, parse_statement_in_memory,
+    refresh,
 };
-use engine::{NetAssets, PercentileTable};
+use engine::{AllowanceToParents, NetAssets, OtherTransfers, PercentileTable, RentByTransfer};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode, header};
@@ -19,6 +21,212 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::dev;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_STATEMENT_BODY_BYTES: usize = 4 * 1024 * 1024;
+const INTERNAL_TOKEN_HEADER: &str = "x-enclave-token";
+const AUTH_LIMIT_PER_IP: usize = 15;
+const STATEMENT_LIMIT_PER_IP: usize = 20;
+const ENCLAVE_RATE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const MAX_RATE_IP_ENTRIES: usize = 16_384;
+const PERMISSIONS_POLICY: &str = "camera=(), microphone=(), geolocation=(), payment=(self)";
+
+struct SlidingWindow {
+    max: usize,
+    window: Duration,
+    entries: HashMap<IpAddr, VecDeque<Instant>>,
+}
+
+impl SlidingWindow {
+    fn new(max: usize, window: Duration) -> Self {
+        Self {
+            max,
+            window,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u64> {
+        if let Some(q) = self.entries.get_mut(&ip) {
+            while let Some(&front) = q.front() {
+                if now.saturating_duration_since(front) >= self.window {
+                    q.pop_front();
+                } else {
+                    break;
+                }
+            }
+            if q.len() >= self.max {
+                let oldest = q.front().copied().unwrap_or(now);
+                let left = self
+                    .window
+                    .saturating_sub(now.saturating_duration_since(oldest));
+                return Err(left.as_secs().max(1));
+            }
+            q.push_back(now);
+            return Ok(());
+        }
+        if self.entries.len() >= MAX_RATE_IP_ENTRIES {
+            let window = self.window;
+            self.entries.retain(|_, q| {
+                while let Some(&front) = q.front() {
+                    if now.saturating_duration_since(front) >= window {
+                        q.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                !q.is_empty()
+            });
+            if self.entries.len() >= MAX_RATE_IP_ENTRIES
+                && let Some((&victim, _)) = self
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, q)| q.back().copied().unwrap_or(now))
+            {
+                let v = victim;
+                self.entries.remove(&v);
+            }
+        }
+        let mut q = VecDeque::with_capacity(1);
+        q.push_back(now);
+        self.entries.insert(ip, q);
+        Ok(())
+    }
+}
+
+pub struct EnclaveRateLimiter {
+    auth: Mutex<SlidingWindow>,
+    statement: Mutex<SlidingWindow>,
+}
+
+impl EnclaveRateLimiter {
+    pub fn new() -> Self {
+        Self {
+            auth: Mutex::new(SlidingWindow::new(AUTH_LIMIT_PER_IP, ENCLAVE_RATE_WINDOW)),
+            statement: Mutex::new(SlidingWindow::new(
+                STATEMENT_LIMIT_PER_IP,
+                ENCLAVE_RATE_WINDOW,
+            )),
+        }
+    }
+
+    fn check_auth(&self, ip: IpAddr) -> Result<(), u64> {
+        self.auth
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check(ip, Instant::now())
+    }
+
+    fn check_statement(&self, ip: IpAddr) -> Result<(), u64> {
+        self.statement
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .check(ip, Instant::now())
+    }
+}
+
+impl Default for EnclaveRateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_client_ip(headers: &hyper::HeaderMap) -> IpAddr {
+    for hop in headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .rev()
+        .flat_map(|v| v.as_bytes().split(|&b| b == b',').rev())
+        .map(<[u8]>::trim_ascii)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(s) = std::str::from_utf8(hop)
+            && let Ok(ip) = s.parse::<IpAddr>()
+        {
+            return ip;
+        }
+    }
+    IpAddr::V4(Ipv4Addr::LOCALHOST)
+}
+
+fn internal_authorized(state: &EnclaveState, headers: &hyper::HeaderMap) -> bool {
+    if let Some(expected) = state.internal_token.as_deref() {
+        let Some(provided) = headers
+            .get(INTERNAL_TOKEN_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+        else {
+            return false;
+        };
+        return constant_time_eq(provided.as_bytes(), expected.as_bytes());
+    }
+    !headers.contains_key("x-forwarded-for")
+}
+
+fn browser_origin_allowed(state: &EnclaveState, headers: &hyper::HeaderMap) -> bool {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let Some(first) = origins.next() else {
+        return true;
+    };
+    if origins.next().is_some() {
+        return false;
+    }
+    let Ok(raw) = first.to_str() else {
+        return false;
+    };
+    let candidate = raw.trim().trim_end_matches('/');
+    if candidate.eq_ignore_ascii_case("null") {
+        let mut sfs = headers.get_all("sec-fetch-site").iter();
+        let Some(site) = sfs.next() else {
+            return false;
+        };
+        return sfs.next().is_none()
+            && site
+                .to_str()
+                .ok()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("same-origin"));
+    }
+    if let Some(expected) = state.enclave_origin.as_deref() {
+        return candidate.eq_ignore_ascii_case(expected.trim_end_matches('/'));
+    }
+    let Some((scheme, authority)) = candidate.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    if !is_loopback_authority(authority) {
+        return false;
+    }
+    match headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    {
+        Some(host) => is_loopback_authority(host) && authority.eq_ignore_ascii_case(host),
+        None => true,
+    }
+}
+
+fn rate_limited_reply(retry_after_secs: u64) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::RETRY_AFTER, retry_after_secs.max(1).to_string())
+        .body(Full::new(Bytes::from_static(
+            br#"{"error":"rate_limited"}"#,
+        )))
+        .expect("valid 429 reply")
+}
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_WEB_SESSIONS: usize = 4_096;
 const WEB_META_GRACE_SECS: i64 = 3_600;
@@ -139,7 +347,11 @@ pub struct EnclaveState {
     pub web_sessions: Arc<WebSessions>,
     pub report_ttl_secs: i64,
     pub dev_fake: Option<Arc<FakeProvider>>,
+    pub codef: Option<Arc<CodefProvider>>,
     pub app_origin: Option<String>,
+    pub enclave_origin: Option<String>,
+    pub internal_token: Option<Zeroizing<String>>,
+    pub rate_limiter: Arc<EnclaveRateLimiter>,
 }
 
 #[derive(Template)]
@@ -154,6 +366,7 @@ struct ApprovePage {
     session_id: String,
     approvals_per_person: u8,
     fake_approve_path: Option<String>,
+    fact_only: bool,
 }
 
 #[derive(Template)]
@@ -162,6 +375,7 @@ struct QuestionsPage {
     session_id: String,
     checks_json: String,
     ready: bool,
+    fact_only: bool,
 }
 
 #[derive(Template)]
@@ -220,20 +434,34 @@ struct AuthResponse {
 }
 
 #[derive(Serialize)]
+struct ProgressInfo {
+    step: u8,
+    total: u8,
+    label: &'static str,
+    checking: bool,
+    retry_count: u8,
+}
+
+#[derive(Serialize)]
 struct StatusResponse {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     return_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<ProgressInfo>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswersRequest {
-    #[serde(flatten)]
-    answers: Answers,
+    allowance_to_parents: AllowanceToParents,
+    rent_by_transfer: RentByTransfer,
+    other_transfers: OtherTransfers,
     net_assets: NetAssets,
+    #[serde(default)]
+    spending_monthly: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -270,6 +498,22 @@ struct RefreshResponse {
     report_token: ReportToken,
 }
 
+const fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
+    }
+    hash
+}
+
+const AUTH_JS_BYTES: &[u8] = include_bytes!("../static/auth.js");
+const AUTH_CSS_BYTES: &[u8] = include_bytes!("../static/auth.css");
+pub const AUTH_JS_HASH: u64 = fnv1a64(AUTH_JS_BYTES);
+pub const AUTH_CSS_HASH: u64 = fnv1a64(AUTH_CSS_BYTES);
+
 pub async fn route(
     state: Arc<EnclaveState>,
     req: Request<Incoming>,
@@ -294,20 +538,90 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if *method == Method::GET && path == "/static/auth.js" {
-        return static_asset(
-            include_bytes!("../static/auth.js"),
+        return static_asset_cached(
+            headers,
+            query,
+            AUTH_JS_BYTES,
+            AUTH_JS_HASH,
             "text/javascript; charset=utf-8",
+            "no-cache",
         );
     }
 
     if *method == Method::GET && path == "/static/auth.css" {
-        return static_asset(
-            include_bytes!("../static/auth.css"),
+        return static_asset_cached(
+            headers,
+            query,
+            AUTH_CSS_BYTES,
+            AUTH_CSS_HASH,
             "text/css; charset=utf-8",
+            "no-cache",
+        );
+    }
+
+    if *method == Method::GET && path == "/static/fairprove-logo.jpg" {
+        let bytes = include_bytes!("../../app/static/fairprove-logo.jpg");
+        return static_asset_cached(
+            headers,
+            query,
+            bytes,
+            fnv1a64(bytes),
+            "image/jpeg",
+            "public, max-age=604800",
+        );
+    }
+
+    if *method == Method::GET && path == "/static/push-chime.wav" {
+        let bytes = include_bytes!("../../app/static/push-chime.wav");
+        return static_asset_cached(
+            headers,
+            query,
+            bytes,
+            fnv1a64(bytes),
+            "audio/wav",
+            "public, max-age=604800",
+        );
+    }
+
+    if *method == Method::GET
+        && let Some(icon_bytes) = match path {
+            "/static/icon-wipe.png" => Some(&include_bytes!("../../app/static/icon-wipe.png")[..]),
+            "/static/icon-lock.png" => Some(&include_bytes!("../../app/static/icon-lock.png")[..]),
+            "/static/icon-pair.png" => Some(&include_bytes!("../../app/static/icon-pair.png")[..]),
+            "/static/icon-shield.png" => {
+                Some(&include_bytes!("../../app/static/icon-shield.png")[..])
+            }
+            "/static/icon-phone.png" => {
+                Some(&include_bytes!("../../app/static/icon-phone.png")[..])
+            }
+            "/static/icon-scan.png" => Some(&include_bytes!("../../app/static/icon-scan.png")[..]),
+            "/static/icon-doc.png" => Some(&include_bytes!("../../app/static/icon-doc.png")[..]),
+            "/static/icon-card.png" => Some(&include_bytes!("../../app/static/icon-card.png")[..]),
+            "/static/icon-home.png" => Some(&include_bytes!("../../app/static/icon-home.png")[..]),
+            "/static/icon-chart.png" => {
+                Some(&include_bytes!("../../app/static/icon-chart.png")[..])
+            }
+            "/static/icon-chat.png" => Some(&include_bytes!("../../app/static/icon-chat.png")[..]),
+            "/static/icon-spark.png" => {
+                Some(&include_bytes!("../../app/static/icon-spark.png")[..])
+            }
+            _ => None,
+        }
+    {
+        return static_asset_cached(
+            headers,
+            query,
+            icon_bytes,
+            fnv1a64(icon_bytes),
+            "image/png",
+            "public, max-age=604800",
         );
     }
 
     if *method == Method::GET && path == "/v1/attestation" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Some(nonce_hex) = query.and_then(|q| query_param(q, "nonce")) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_nonce");
         };
@@ -332,20 +646,41 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                 return error_reply(StatusCode::NOT_FOUND, "session_not_found");
             };
             return match state.sessions.poll_auth(&sid) {
-                Ok(AuthPoll::Pending) => json_reply(
-                    StatusCode::OK,
-                    &StatusResponse {
-                        state: "pending",
-                        reason: None,
-                        return_url: None,
-                    },
-                ),
+                Ok(AuthPoll::Pending) => {
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    let progress = state
+                        .codef
+                        .as_ref()
+                        .and_then(|c| {
+                            handle
+                                .as_deref()
+                                .and_then(|h| c.step_progress_for(h))
+                                .or_else(|| c.current_step_progress())
+                        })
+                        .map(|p| ProgressInfo {
+                            step: p.step,
+                            total: p.total,
+                            label: p.label,
+                            checking: p.checking,
+                            retry_count: p.retry_count,
+                        });
+                    json_reply(
+                        StatusCode::OK,
+                        &StatusResponse {
+                            state: "pending",
+                            reason: None,
+                            return_url: None,
+                            progress,
+                        },
+                    )
+                }
                 Ok(AuthPoll::Approved) => json_reply(
                     StatusCode::OK,
                     &StatusResponse {
                         state: "approved",
                         reason: None,
                         return_url: None,
+                        progress: None,
                     },
                 ),
                 Err(err) => {
@@ -358,8 +693,25 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                             state: "failed",
                             reason: Some(session_error_reason(err)),
                             return_url,
+                            progress: None,
                         },
                     )
+                }
+            };
+        }
+
+        if let Some(id_hex) = rest.strip_suffix("/prefill") {
+            let Some(sid) = SessionId::parse_hex(id_hex) else {
+                return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+            };
+            return match state.sessions.prefill(&sid) {
+                Ok(Some(prefill)) => json_reply(StatusCode::OK, &prefill),
+                Ok(None) => json_static(StatusCode::OK, "{}"),
+                Err(err) => {
+                    let return_url = is_terminal_error(err)
+                        .then(|| state.web_sessions.get_return_url(&sid))
+                        .flatten();
+                    session_error_reply(err, return_url)
                 }
             };
         }
@@ -401,6 +753,38 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
         return error_reply(StatusCode::NOT_FOUND, "not_found");
     }
 
+    if let Some(rest) = path.strip_prefix("/v1/sessions/")
+        && let Some(id_hex) = rest.strip_suffix("/statement")
+        && !id_hex.contains('/')
+    {
+        if !browser_origin_allowed(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden_origin");
+        }
+        if let Err(retry_secs) = state
+            .rate_limiter
+            .check_statement(extract_client_ip(headers))
+        {
+            return rate_limited_reply(retry_secs);
+        }
+        let Some(sid) = SessionId::parse_hex(id_hex) else {
+            return error_reply(StatusCode::NOT_FOUND, "session_not_found");
+        };
+        if let Err(err) = state.sessions.inspect(&sid) {
+            let return_url = is_terminal_error(err)
+                .then(|| state.web_sessions.get_return_url(&sid))
+                .flatten();
+            return session_error_reply(err, return_url);
+        }
+        let raw_buf = match read_body_with_limit(body, MAX_STATEMENT_BODY_BYTES).await {
+            Ok(b) => b,
+            Err(resp) => return resp,
+        };
+        return match parse_statement_in_memory(raw_buf) {
+            Ok(summary) => json_reply(StatusCode::OK, &summary),
+            Err(err) => error_reply(StatusCode::UNPROCESSABLE_ENTITY, err.code()),
+        };
+    }
+
     let body = match read_body(body).await {
         Ok(b) => b,
         Err(resp) => return resp,
@@ -408,6 +792,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     let now = UnixSeconds::now();
 
     if path == "/v1/sessions" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<CreateSessionRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -457,6 +844,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if path == "/v1/combine" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<CombineRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -475,6 +865,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if path == "/v1/refresh" {
+        if !internal_authorized(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden");
+        }
         let Ok(req) = serde_json::from_slice::<RefreshRequest>(&body) else {
             return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
         };
@@ -485,6 +878,9 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
     }
 
     if let Some(rest) = path.strip_prefix("/v1/sessions/") {
+        if !browser_origin_allowed(&state, headers) {
+            return error_reply(StatusCode::FORBIDDEN, "forbidden_origin");
+        }
         let Some((id_hex, action)) = rest.split_once('/') else {
             return error_reply(StatusCode::NOT_FOUND, "not_found");
         };
@@ -495,7 +891,32 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
             return error_reply(StatusCode::NOT_FOUND, "session_not_found");
         };
         return match action {
+            "confirm" => {
+                if let Some(codef) = state.codef.as_ref() {
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    codef.confirm_for(handle.as_deref());
+                }
+                json_reply(StatusCode::OK, &serde_json::json!({ "ok": true }))
+            }
+            "reset" => {
+                if let Some(codef) = state.codef.as_ref() {
+                    let handle = state.web_sessions.page_meta(&sid).and_then(|m| m.handle);
+                    codef.cancel_for(handle.as_deref()).await;
+                }
+                match state.sessions.reset_auth(&sid) {
+                    Ok(()) => json_reply(StatusCode::OK, &serde_json::json!({ "ok": true })),
+                    Err(err) => {
+                        let return_url = is_terminal_error(err)
+                            .then(|| state.web_sessions.get_return_url(&sid))
+                            .flatten();
+                        session_error_reply(err, return_url)
+                    }
+                }
+            }
             "auth" => {
+                if let Err(retry_secs) = state.rate_limiter.check_auth(extract_client_ip(headers)) {
+                    return rate_limited_reply(retry_secs);
+                }
                 let Ok(req) = serde_json::from_slice::<AuthRequest>(&body) else {
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
@@ -524,10 +945,17 @@ async fn dispatch(state: Arc<EnclaveState>, req: Request<Incoming>) -> Response<
                     return error_reply(StatusCode::BAD_REQUEST, "invalid_request");
                 };
                 drop(body);
-                match state
-                    .sessions
-                    .set_answers(&sid, req.answers, req.net_assets)
-                {
+                let answers = Answers {
+                    allowance_to_parents: req.allowance_to_parents,
+                    rent_by_transfer: req.rent_by_transfer,
+                    other_transfers: req.other_transfers,
+                };
+                match state.sessions.set_answers_with_spending(
+                    &sid,
+                    answers,
+                    req.net_assets,
+                    req.spending_monthly,
+                ) {
                     Ok(()) => json_static(StatusCode::OK, r#"{"ok":true}"#),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
@@ -664,18 +1092,29 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                         .and_then(|m| m.handle.as_deref())
                         .map(|h| format!("/dev/approve/{h}?s={sid_hex}"))
                 });
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
                 render_template(ApprovePage {
                     session_id: sid_hex,
                     approvals_per_person,
                     fake_approve_path,
+                    fact_only,
                 })
             }
         },
         Some("questions") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
             SessionPhase::Authing | SessionPhase::Collecting { approved: false } => {
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
                 match state.sessions.poll_auth(&sid) {
-                    Ok(AuthPoll::Approved) => render_questions(sid_hex, &snapshot.level, false),
+                    Ok(AuthPoll::Approved) => {
+                        render_questions(sid_hex, &snapshot.level, false, fact_only)
+                    }
                     Ok(AuthPoll::Pending) => redirect(&format!("/s/{sid_hex}/approve")),
                     Err(err) => {
                         let return_url = is_terminal_error(err)
@@ -693,9 +1132,19 @@ fn handle_page(state: &EnclaveState, rest: &str) -> Response<Full<Bytes>> {
                 redirect(&format!("/s/{sid_hex}/notice"))
             }
             SessionPhase::Collecting { approved: true } | SessionPhase::Finishing => {
-                render_questions(sid_hex, &snapshot.level, false)
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
+                render_questions(sid_hex, &snapshot.level, false, fact_only)
             }
-            SessionPhase::ReadyToMint => render_questions(sid_hex, &snapshot.level, true),
+            SessionPhase::ReadyToMint => {
+                let fact_only = state
+                    .codef
+                    .as_ref()
+                    .is_some_and(|c| c.is_one_shot_hometax());
+                render_questions(sid_hex, &snapshot.level, true, fact_only)
+            }
         },
         Some("notice") => match snapshot.phase {
             SessionPhase::Open => redirect(&format!("/s/{sid_hex}")),
@@ -728,6 +1177,7 @@ fn render_questions(
     session_id: String,
     level: &VerifiedLevel,
     ready: bool,
+    fact_only: bool,
 ) -> Response<Full<Bytes>> {
     let items: Vec<CheckItem> = CheckKind::ALL
         .into_iter()
@@ -742,6 +1192,7 @@ fn render_questions(
         session_id,
         checks_json,
         ready,
+        fact_only,
     })
 }
 
@@ -852,6 +1303,8 @@ fn session_error_reason(err: SessionError) -> &'static str {
     match err {
         SessionError::Provider(ProviderError::Cancelled) => "cancelled",
         SessionError::Provider(ProviderError::TimedOut) => "timeout",
+        SessionError::Provider(ProviderError::ServiceHours) => "service_hours",
+        SessionError::Provider(ProviderError::NotFound) => "identity_mismatch",
         SessionError::Expired | SessionError::RoomExpired | SessionError::NotFound => {
             "session_expired"
         }
@@ -882,7 +1335,7 @@ fn render_template(page: impl Template) -> Response<Full<Bytes>> {
 fn session_ended_page(status: StatusCode) -> Response<Full<Bytes>> {
     html_response(
         status,
-        r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>인증 세션 만료 · Verify.co</title><link rel="stylesheet" href="/static/auth.css"></head><body data-page="ended"><div class="app"><main><header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header><div class="content gap-16"><h1 class="h1 h1-md">인증 세션이 끝났어요</h1><p class="sub">시간이 지났거나 이미 끝난 인증이에요. 방 화면으로 돌아가 다시 시작해 주세요.</p></div></main></div></body></html>"#.to_owned(),
+        r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>인증 세션 만료 · FairProve</title><link rel="icon" href="/static/fairprove-logo.jpg?v=2" type="image/jpeg"><link rel="stylesheet" href="/static/auth.css"></head><body data-page="ended"><div class="app"><main><header class="top"><span class="brand">fairprove</span><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-lock.png" alt="" width="20" height="20"> 만료</span></header><div class="content flow-screen flow-center"><div class="orb-stage"><div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-lock.png" alt="" width="92" height="92"></div><h1 class="flow-title center">인증 세션이 끝났어요</h1><p class="sub center">시간이 지났거나 이미 끝난 인증이에요. 방 화면으로 돌아가 다시 시작해 주세요.</p></div></div></main></div></body></html>"#.to_owned(),
     )
 }
 
@@ -902,17 +1355,56 @@ fn redirect(location: &str) -> Response<Full<Bytes>> {
         .expect("valid redirect")
 }
 
-fn static_asset(bytes: &'static [u8], content_type: &'static str) -> Response<Full<Bytes>> {
+fn static_asset_cached(
+    headers: &hyper::HeaderMap,
+    query: Option<&str>,
+    bytes: &'static [u8],
+    hash: u64,
+    content_type: &'static str,
+    default_cache: &'static str,
+) -> Response<Full<Bytes>> {
+    let etag = format!("\"{hash:016x}\"");
+    let cache = if query
+        .and_then(|q| query_param(q, "v"))
+        .is_some_and(|v| v == hash.to_string().as_str())
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        default_cache
+    };
+    let matches_etag = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',')
+                .any(|part| part.trim() == etag || part.trim() == "*")
+        });
+    if matches_etag {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, cache)
+            .body(Full::new(Bytes::new()))
+            .expect("valid 304 asset");
+    }
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
-        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::ETAG, etag)
         .body(Full::new(Bytes::from_static(bytes)))
         .expect("valid asset")
 }
 
 async fn read_body(body: Incoming) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
-    let mut limited = Limited::new(body, MAX_BODY_BYTES);
+    read_body_with_limit(body, MAX_BODY_BYTES).await
+}
+
+async fn read_body_with_limit(
+    body: Incoming,
+    max_bytes: usize,
+) -> Result<Zeroizing<Vec<u8>>, Response<Full<Bytes>>> {
+    let mut limited = Limited::new(body, max_bytes);
     let mut buf = Zeroizing::new(Vec::new());
     let fut = async {
         while let Some(frame_res) = limited.frame().await {
@@ -927,7 +1419,7 @@ async fn read_body(body: Incoming) -> Result<Zeroizing<Vec<u8>>, Response<Full<B
                 Err(_) => return Err(error_reply(StatusCode::BAD_REQUEST, "invalid_request")),
             };
             if let Some(data) = frame.data_ref() {
-                if buf.len() + data.len() > MAX_BODY_BYTES {
+                if buf.len() + data.len() > max_bytes {
                     return Err(error_reply(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "payload_too_large",
@@ -968,7 +1460,9 @@ fn session_error_reply(err: SessionError, return_url: Option<String>) -> Respons
         SessionError::Provider(ProviderError::Cancelled) => StatusCode::CONFLICT,
         SessionError::Provider(ProviderError::TimedOut) => StatusCode::REQUEST_TIMEOUT,
         SessionError::Provider(ProviderError::NotFound) => StatusCode::NOT_FOUND,
-        SessionError::Provider(ProviderError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
+        SessionError::Provider(ProviderError::ServiceHours | ProviderError::Unavailable) => {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
         SessionError::Provider(ProviderError::Malformed { .. }) => StatusCode::BAD_GATEWAY,
         SessionError::Convert(_) | SessionError::Coarse(_) | SessionError::MissingSegment => {
             StatusCode::UNPROCESSABLE_ENTITY
@@ -1068,6 +1562,10 @@ fn with_security_headers(mut response: Response<Full<Bytes>>, hsts: bool) -> Res
         header::CONTENT_SECURITY_POLICY,
         header::HeaderValue::from_static(HTML_CSP),
     );
+    headers.insert(
+        "permissions-policy",
+        header::HeaderValue::from_static(PERMISSIONS_POLICY),
+    );
     if hsts {
         headers.insert(
             header::STRICT_TRANSPORT_SECURITY,
@@ -1146,6 +1644,7 @@ mod tests {
             session_id: sid.clone(),
             approvals_per_person: 3,
             fake_approve_path: Some(format!("/dev/approve/fake-1?s={sid}")),
+            fact_only: false,
         }
         .render()
         .unwrap();
@@ -1157,6 +1656,7 @@ mod tests {
             }])
             .unwrap(),
             ready: false,
+            fact_only: false,
         }
         .render()
         .unwrap();
@@ -1205,9 +1705,9 @@ mod tests {
         assert_eq!(
             counts.into_iter().collect::<Vec<_>>(),
             vec![
-                ("allowance_to_parents".to_owned(), 5),
-                ("other_transfers".to_owned(), 5),
-                ("rent_by_transfer".to_owned(), 5),
+                ("allowance_to_parents".to_owned(), 7),
+                ("other_transfers".to_owned(), 7),
+                ("rent_by_transfer".to_owned(), 7),
             ]
         );
     }
@@ -1335,8 +1835,18 @@ mod tests {
                 .get(header::STRICT_TRANSPORT_SECURITY)
                 .is_none()
         );
-        let asset_resp =
-            with_security_headers(static_asset(b"body{}", "text/css; charset=utf-8"), true);
+        let empty_headers = hyper::HeaderMap::new();
+        let asset_resp = with_security_headers(
+            static_asset_cached(
+                &empty_headers,
+                None,
+                b"body{}",
+                fnv1a64(b"body{}"),
+                "text/css; charset=utf-8",
+                "no-cache",
+            ),
+            true,
+        );
         assert_eq!(
             asset_resp.headers().get(header::CONTENT_SECURITY_POLICY),
             Some(&header::HeaderValue::from_static(HTML_CSP))
@@ -1345,6 +1855,39 @@ mod tests {
             asset_resp.headers().get(header::STRICT_TRANSPORT_SECURITY),
             Some(&header::HeaderValue::from_static(HSTS))
         );
+        assert!(asset_resp.headers().get(header::ETAG).is_some());
+
+        let hash = fnv1a64(b"body{}");
+        let query = format!("v={hash}");
+        let immutable_resp = static_asset_cached(
+            &empty_headers,
+            Some(&query),
+            b"body{}",
+            hash,
+            "text/css; charset=utf-8",
+            "no-cache",
+        );
+        assert_eq!(
+            immutable_resp.headers().get(header::CACHE_CONTROL),
+            Some(&header::HeaderValue::from_static(
+                "public, max-age=31536000, immutable"
+            ))
+        );
+
+        let mut req_headers = hyper::HeaderMap::new();
+        req_headers.insert(
+            header::IF_NONE_MATCH,
+            immutable_resp.headers().get(header::ETAG).unwrap().clone(),
+        );
+        let not_modified = static_asset_cached(
+            &req_headers,
+            Some(&query),
+            b"body{}",
+            hash,
+            "text/css; charset=utf-8",
+            "no-cache",
+        );
+        assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
     }
 
     #[test]
@@ -1384,7 +1927,11 @@ mod tests {
                 web_sessions: Arc::new(WebSessions::new()),
                 report_ttl_secs: 3600,
                 dev_fake: dev_mode.then_some(fake),
+                codef: None,
                 app_origin,
+                enclave_origin: None,
+                internal_token: None,
+                rate_limiter: Arc::new(EnclaveRateLimiter::new()),
             });
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
@@ -1484,7 +2031,11 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: None,
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         };
         let now = UnixSeconds::now();
         let (sid, expires_at) = state
@@ -1516,6 +2067,8 @@ mod tests {
                 day: 17,
             },
             phone: "01012345678".to_owned(),
+            rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         };
         let handle = state
@@ -1581,7 +2134,11 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: Some("https://verify.co".to_owned()),
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         });
         let now = UnixSeconds::now();
         let (sid, expires_at) = state
@@ -1615,6 +2172,8 @@ mod tests {
                 day: 17,
             },
             phone: "01012345678".to_owned(),
+            rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         };
         let handle = state
@@ -1723,7 +2282,11 @@ mod tests {
             web_sessions: Arc::new(WebSessions::new()),
             report_ttl_secs: 3600,
             dev_fake: Some(fake.clone()),
+            codef: None,
             app_origin: Some("https://verify.co".to_owned()),
+            enclave_origin: None,
+            internal_token: None,
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1835,5 +2398,63 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&fin_resp).unwrap()
         );
         srv.abort();
+    }
+
+    #[test]
+    fn internal_token_and_browser_origin_guards_fail_closed() {
+        use enclave::{EnclaveKeys, Provider};
+
+        let table = Arc::new(crate::local::load_table(None).unwrap());
+        let fake = Arc::new(FakeProvider::new());
+        let provider: Arc<dyn Provider> = fake;
+        let state = EnclaveState {
+            keys: Arc::new(KeyRing::single(EnclaveKeys::ephemeral())),
+            table: Arc::clone(&table),
+            sessions: Arc::new(SessionStore::new(
+                provider,
+                table,
+                SessionStore::DEFAULT_LIMITS,
+            )),
+            web_sessions: Arc::new(WebSessions::new()),
+            report_ttl_secs: 3600,
+            dev_fake: None,
+            codef: None,
+            app_origin: Some("https://app.fairprove.com".to_owned()),
+            enclave_origin: Some("https://auth.fairprove.com".to_owned()),
+            internal_token: Some(Zeroizing::new("secret-internal-tok-32b".to_owned())),
+            rate_limiter: Arc::new(EnclaveRateLimiter::new()),
+        };
+
+        let mut headers = hyper::HeaderMap::new();
+        assert!(!internal_authorized(&state, &headers));
+        headers.insert(
+            INTERNAL_TOKEN_HEADER,
+            header::HeaderValue::from_static("wrong-token"),
+        );
+        assert!(!internal_authorized(&state, &headers));
+        headers.insert(
+            INTERNAL_TOKEN_HEADER,
+            header::HeaderValue::from_static("secret-internal-tok-32b"),
+        );
+        assert!(internal_authorized(&state, &headers));
+
+        let mut browser_headers = hyper::HeaderMap::new();
+        assert!(browser_origin_allowed(&state, &browser_headers));
+        browser_headers.insert(
+            header::ORIGIN,
+            header::HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(!browser_origin_allowed(&state, &browser_headers));
+        browser_headers.insert(
+            header::ORIGIN,
+            header::HeaderValue::from_static("https://auth.fairprove.com"),
+        );
+        assert!(browser_origin_allowed(&state, &browser_headers));
+
+        let resp = with_security_headers(json_static(StatusCode::OK, "{}"), true);
+        assert_eq!(
+            resp.headers().get("permissions-policy"),
+            Some(&header::HeaderValue::from_static(PERMISSIONS_POLICY))
+        );
     }
 }

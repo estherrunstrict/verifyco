@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use enclave::AttestationPolicy;
 use engine::CheckKind;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::http::funnel::TrustedProxies;
 use crate::payments::toss::TossSettings;
@@ -15,11 +16,45 @@ pub const DEFAULT_FAKE_WEBHOOK_SECRET: &str = "fake-webhook-secret";
 pub const DEFAULT_SWEEP_INTERVAL_SECS: u64 = 5 * 60;
 pub const DEFAULT_REFUND_BACKOFF_MS: u64 = 100;
 pub const DEFAULT_ENCLAVE_DAILY_CAP: u64 = 1_000;
+pub const DEFAULT_DB_MAX_CONNECTIONS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
     Development,
     Production,
+}
+
+/// Daily KST (UTC+9) operating window for Verified Simple-Auth checkout and authentication,
+/// matching the common clean operating hours of Hometax (소득금액증명·납세증명서) and WeTax.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceHours {
+    pub start_hour_kst: u8,
+    pub end_hour_kst: u8,
+}
+
+impl ServiceHours {
+    pub const DEFAULT_CLEAN_KST: Self = Self {
+        start_hour_kst: 8,
+        end_hour_kst: 22,
+    };
+
+    pub fn is_open_at(self, now_utc: time::OffsetDateTime) -> bool {
+        let kst_secs = now_utc.unix_timestamp().saturating_add(9 * 3_600);
+        let hour = (kst_secs.rem_euclid(86_400) / 3_600) as u8;
+        hour >= self.start_hour_kst && hour < self.end_hour_kst
+    }
+
+    pub fn is_open_now(self) -> bool {
+        self.is_open_at(time::OffsetDateTime::now_utc())
+    }
+
+    pub fn label(self) -> String {
+        format!("{:02}:00~{:02}:00", self.start_hour_kst, self.end_hour_kst)
+    }
+
+    pub fn open_time_label(self) -> String {
+        format!("{:02}:00", self.start_hour_kst)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +80,37 @@ impl std::fmt::Debug for PaymentSetup {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct KakaoConfig {
+    pub js_key: Option<String>,
+    pub channel_public_id: Option<String>,
+    pub bot_skill_secret: Option<Zeroizing<String>>,
+    pub alimtalk_webhook_url: Option<String>,
+    pub alimtalk_api_key: Option<Zeroizing<String>>,
+    pub alimtalk_sender_key: Option<String>,
+    pub alimtalk_template_code: Option<String>,
+}
+
+impl std::fmt::Debug for KakaoConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KakaoConfig")
+            .field("js_key", &self.js_key)
+            .field("channel_public_id", &self.channel_public_id)
+            .field(
+                "bot_skill_secret",
+                &self.bot_skill_secret.as_ref().map(|_| "<redacted>"),
+            )
+            .field("alimtalk_webhook_url", &self.alimtalk_webhook_url)
+            .field(
+                "alimtalk_api_key",
+                &self.alimtalk_api_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("alimtalk_sender_key", &self.alimtalk_sender_key)
+            .field("alimtalk_template_code", &self.alimtalk_template_code)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub database_url: String,
@@ -61,6 +127,9 @@ pub struct Config {
     pub enclave_origin: Option<String>,
     pub trusted_proxies: TrustedProxies,
     pub enclave_daily_cap: u64,
+    pub db_max_connections: u32,
+    pub service_hours: Option<ServiceHours>,
+    pub kakao: KakaoConfig,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -185,6 +254,9 @@ impl Config {
             DEFAULT_ENCLAVE_DAILY_CAP,
             "ENCLAVE_DAILY_CAP",
         )?;
+        let db_max_connections = parse_db_max_connections(lookup("DB_MAX_CONNECTIONS").as_deref())?;
+        let service_hours = parse_service_hours(lookup("SERVICE_HOURS_KST").as_deref())?;
+        let kakao = parse_kakao_config(env, &lookup)?;
 
         Ok(Self {
             database_url,
@@ -201,6 +273,9 @@ impl Config {
             enclave_origin,
             trusted_proxies,
             enclave_daily_cap,
+            db_max_connections,
+            service_hours,
+            kakao,
         })
     }
 
@@ -221,6 +296,9 @@ pub fn parse_verified_checks(raw: Option<&str>) -> Result<BTreeSet<CheckKind>, C
     let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(CheckKind::ALL.into_iter().collect());
     };
+    if raw.eq_ignore_ascii_case("none") {
+        return Ok(BTreeSet::new());
+    }
     let mut checks = BTreeSet::new();
     for part in raw.split(',') {
         let item = part.trim();
@@ -265,6 +343,61 @@ fn parse_retention_days(raw: Option<&str>) -> Result<u32, ConfigError> {
         });
     }
     Ok(days)
+}
+
+fn parse_db_max_connections(raw: Option<&str>) -> Result<u32, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(DEFAULT_DB_MAX_CONNECTIONS);
+    };
+    let max: u32 = raw.parse().map_err(|_| ConfigError::Invalid {
+        var: "DB_MAX_CONNECTIONS",
+    })?;
+    if max == 0 || max > 100 {
+        return Err(ConfigError::Invalid {
+            var: "DB_MAX_CONNECTIONS",
+        });
+    }
+    Ok(max)
+}
+
+fn parse_kst_hour(token: &str) -> Option<u8> {
+    let trimmed = token.trim();
+    let hour_str = trimmed.strip_suffix(":00").unwrap_or(trimmed);
+    let hour: u8 = hour_str.parse().ok()?;
+    (hour <= 24).then_some(hour)
+}
+
+pub fn parse_service_hours(raw: Option<&str>) -> Result<Option<ServiceHours>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.eq_ignore_ascii_case("off")
+        || raw.eq_ignore_ascii_case("none")
+        || raw.eq_ignore_ascii_case("24h")
+    {
+        return Ok(None);
+    }
+    let Some((start_raw, end_raw)) = raw.split_once('-').or_else(|| raw.split_once('~')) else {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    };
+    let (Some(start_hour_kst), Some(end_hour_kst)) =
+        (parse_kst_hour(start_raw), parse_kst_hour(end_raw))
+    else {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    };
+    if start_hour_kst >= end_hour_kst || end_hour_kst > 24 {
+        return Err(ConfigError::Invalid {
+            var: "SERVICE_HOURS_KST",
+        });
+    }
+    Ok(Some(ServiceHours {
+        start_hour_kst,
+        end_hour_kst,
+    }))
 }
 
 fn parse_price_won(raw: Option<&str>) -> Result<i64, ConfigError> {
@@ -430,6 +563,92 @@ pub fn parse_trusted_proxies(
     })
 }
 
+fn parse_safe_token(var: &'static str, raw: Option<&str>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.bytes().any(|b| {
+        b.is_ascii_control() || matches!(b, b' ' | b'"' | b'\'' | b'<' | b'>' | b'\\' | b'`')
+    }) {
+        return Err(ConfigError::Invalid { var });
+    }
+    Ok(Some(raw.to_owned()))
+}
+
+fn parse_webhook_url(
+    env: AppEnv,
+    var: &'static str,
+    raw: Option<&str>,
+) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw
+        .bytes()
+        .any(|b| b.is_ascii_control() || matches!(b, b' ' | b'"' | b'\'' | b'<' | b'>'))
+    {
+        return Err(ConfigError::Invalid { var });
+    }
+    if let Some(rest) = raw.strip_prefix("https://") {
+        if rest.is_empty() {
+            return Err(ConfigError::Invalid { var });
+        }
+        Ok(Some(raw.to_owned()))
+    } else if let Some(rest) = raw.strip_prefix("http://") {
+        if env == AppEnv::Production {
+            return Err(ConfigError::ForbiddenInProduction {
+                var,
+                value: "http://",
+            });
+        }
+        if rest.is_empty() {
+            return Err(ConfigError::Invalid { var });
+        }
+        Ok(Some(raw.to_owned()))
+    } else {
+        Err(ConfigError::Invalid { var })
+    }
+}
+
+fn parse_kakao_config(
+    env: AppEnv,
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<KakaoConfig, ConfigError> {
+    let js_key = parse_safe_token("KAKAO_JS_KEY", lookup("KAKAO_JS_KEY").as_deref())?;
+    let channel_public_id = parse_safe_token(
+        "KAKAO_CHANNEL_PUBLIC_ID",
+        lookup("KAKAO_CHANNEL_PUBLIC_ID").as_deref(),
+    )?;
+    let bot_skill_secret = lookup("KAKAO_BOT_SKILL_SECRET")
+        .map(|v| Zeroizing::new(v.trim().to_owned()))
+        .filter(|v| !v.is_empty());
+    let alimtalk_webhook_url = parse_webhook_url(
+        env,
+        "KAKAO_ALIMTALK_WEBHOOK_URL",
+        lookup("KAKAO_ALIMTALK_WEBHOOK_URL").as_deref(),
+    )?;
+    let alimtalk_api_key = lookup("KAKAO_ALIMTALK_API_KEY")
+        .map(|v| Zeroizing::new(v.trim().to_owned()))
+        .filter(|v| !v.is_empty());
+    let alimtalk_sender_key = parse_safe_token(
+        "KAKAO_ALIMTALK_SENDER_KEY",
+        lookup("KAKAO_ALIMTALK_SENDER_KEY").as_deref(),
+    )?;
+    let alimtalk_template_code = parse_safe_token(
+        "KAKAO_ALIMTALK_TEMPLATE_CODE",
+        lookup("KAKAO_ALIMTALK_TEMPLATE_CODE").as_deref(),
+    )?;
+    Ok(KakaoConfig {
+        js_key,
+        channel_public_id,
+        bot_skill_secret,
+        alimtalk_webhook_url,
+        alimtalk_api_key,
+        alimtalk_sender_key,
+        alimtalk_template_code,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,6 +666,30 @@ mod tests {
     fn missing_database_url_names_the_variable() {
         let err = Config::from_lookup(|_| None).unwrap_err();
         assert_eq!(err.to_string(), "DATABASE_URL is not set");
+    }
+
+    #[test]
+    fn service_hours_parses_kst_window_and_checks_boundaries() {
+        let parsed = parse_service_hours(Some("08:00-22:00")).unwrap().unwrap();
+        assert_eq!(parsed, ServiceHours::DEFAULT_CLEAN_KST);
+        assert_eq!(parsed.label(), "08:00~22:00");
+        assert_eq!(parsed.open_time_label(), "08:00");
+        assert_eq!(parse_service_hours(Some("off")).unwrap(), None);
+        assert_eq!(parse_service_hours(Some("24h")).unwrap(), None);
+        assert!(parse_service_hours(Some("22:00-08:00")).is_err());
+
+        // 07:59 KST = 22:59 UTC (previous day) -> closed
+        let kst_0759 = time::OffsetDateTime::from_unix_timestamp(1_767_049_140).unwrap();
+        // 08:00 KST = 23:00 UTC -> open
+        let kst_0800 = kst_0759 + time::Duration::seconds(60);
+        // 21:59 KST -> open
+        let kst_2159 = kst_0800 + time::Duration::hours(13) + time::Duration::minutes(59);
+        // 22:00 KST -> closed
+        let kst_2200 = kst_0800 + time::Duration::hours(14);
+        assert!(!parsed.is_open_at(kst_0759));
+        assert!(parsed.is_open_at(kst_0800));
+        assert!(parsed.is_open_at(kst_2159));
+        assert!(!parsed.is_open_at(kst_2200));
     }
 
     #[test]
@@ -471,6 +714,33 @@ mod tests {
         );
         assert_eq!(config.result_retention_days, 7);
         assert_eq!(config.approvals_per_person, DEFAULT_APPROVALS_PER_PERSON);
+        assert_eq!(config.db_max_connections, DEFAULT_DB_MAX_CONNECTIONS);
+        let custom_pool = Config::from_lookup(map_lookup(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("DB_MAX_CONNECTIONS", "16"),
+        ]))
+        .expect("valid DB_MAX_CONNECTIONS");
+        assert_eq!(custom_pool.db_max_connections, 16);
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://x"),
+                ("DB_MAX_CONNECTIONS", "0"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "DB_MAX_CONNECTIONS"
+            }
+        );
+        assert_eq!(
+            Config::from_lookup(map_lookup(&[
+                ("DATABASE_URL", "postgres://x"),
+                ("DB_MAX_CONNECTIONS", "101"),
+            ]))
+            .unwrap_err(),
+            ConfigError::Invalid {
+                var: "DB_MAX_CONNECTIONS"
+            }
+        );
         assert_eq!(config.enclave_origin, None);
         assert_eq!(config.verified_price_won, DEFAULT_VERIFIED_PRICE_WON);
         assert_eq!(

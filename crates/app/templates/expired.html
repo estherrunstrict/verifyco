@@ -1,14 +1,16 @@
 {% extends "base.html" %}
-{% block title %}방 마감 · Verify.co{% endblock %}
+{% block title %}방 마감 · FairProve{% endblock %}
 {% block body %}data-page="expired"{% endblock %}
 {% block main %}
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span></header>
-<div class="content gap-20">
-<div class="icon-box icon-gray icon-lg"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#5A6270" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16"/><path d="M9.5 14.5l5 0"/></svg></div>
-<h1 class="h1">이번 방은 마감됐어요</h1>
-<p class="lead">7일 동안 두 분이 모두 참여하지 않아 방이 닫혔어요. 먼저 넣어 둔 숫자는 모두 지웠어요.</p>
+<header class="top"><a href="/home" class="brand brand-link">fairprove</a><span class="top-pill"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.png" alt="" width="20" height="20"> 마감</span></header>
+<div class="content flow-screen flow-center">
+<div class="orb-stage">
+<div class="glass-orb" aria-hidden="true"><img class="fp-emo-orb" src="/static/icon-wipe.png" alt="" width="92" height="92"></div>
+<h1 class="flow-title center">이번 방은 마감됐어요</h1>
+<p class="flow-sub center">7일 미참여로 닫혔으며 입력 숫자는 모두 소거됐어요</p>
 </div>
-<div class="actions">
-<a class="btn" href="/">새 방 만들기</a>
+<div class="flow-dock">
+<a class="btn" href="/"><img class="fp-emo" src="/static/icon-spark.png" alt="" width="24" height="24"> 새 방 만들기</a>
+</div>
 </div>
 {% endblock %}

@@ -312,7 +312,7 @@ impl Compute for EngineCompute {
                     Ok(Outcome::Open(Computed::SelfTyped {
                         private_a: engine::private_result(&a.0, &self.table)?,
                         private_b: engine::private_result(&b.0, &self.table)?,
-                        shared: Box::new(engine::shared_report(&a.0, &b.0, &self.table)?),
+                        shared: Box::new(engine::shared_report_with_plan(&a.0, &b.0, &self.table)?),
                     }))
                 })()
             }

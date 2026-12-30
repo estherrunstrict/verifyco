@@ -47,7 +47,7 @@ pub fn handle(
 <body data-page="dev-approve">
 <div class="app">
 <main>
-<header class="top"><span class="brand">Verify<span class="brand-co">.co</span></span><span class="top-title">테스트 승인</span></header>
+<header class="top"><span class="brand">fairprove</span><span class="top-pill">테스트 승인</span></header>
 <div class="content gap-20">
 <span class="chip chip-indigo">로컬 테스트 전용</span>
 <div class="stack-8">

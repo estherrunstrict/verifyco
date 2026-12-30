@@ -14,7 +14,7 @@ use super::gateway::{
 use crate::rooms::RoomId;
 
 pub const DEFAULT_API_BASE: &str = "https://api.tosspayments.com";
-const CANCEL_REASON: &str = "7일 안에 두 분이 모두 마치지 않아 전액 자동 환불합니다";
+const CANCEL_REASON: &str = "7일 미완료 방 자동 환불 처리";
 const ERROR_MESSAGE_LIMIT: usize = 200;
 
 #[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
@@ -344,7 +344,7 @@ impl TossGateway {
         match canceled {
             Ok(bytes) => {
                 let payment = parse_payment(&bytes)?;
-                if payment.status == "CANCELED" {
+                if matches!(payment.status.as_str(), "CANCELED" | "PARTIAL_CANCELED") {
                     Ok(Cancellation {
                         amount_won: request.amount_won,
                     })

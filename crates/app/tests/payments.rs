@@ -107,6 +107,8 @@ impl InProcessEnclave {
                 day: 17,
             },
             phone: "01012345678".into(),
+            rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         });
         let pending = self
@@ -360,9 +362,10 @@ async fn checkout_page_and_form_confirm_move_room_to_created_and_invite(pool: Pg
         .await;
     assert_eq!(page.status, 200);
     assert!(page.body.contains("9,900원"));
+    assert!(page.body.contains("2인 커플 패키지 (1인당 4,950원)"));
     assert!(
         page.body
-            .contains("7일 안에 두 분이 모두 마치지 않으면 자동으로 환불돼요")
+            .contains("인증 전 전액 · 1인 완료 후 미참여 시 4,000원 자동 환불")
     );
     assert!(page.body.contains(">결제</button>"));
     for forbidden in ["검증", "자산 확인", "탈락", "연체", "카드론", "현금서비스"]
@@ -1956,7 +1959,12 @@ async fn spawn_mock_toss() -> (String, Arc<Mutex<MockTossState>>) {
                                 })),
                             );
                         }
-                        *status = "CANCELED".into();
+                        let partial = body["cancelAmount"].as_i64().is_some_and(|c| c < *amount);
+                        *status = if partial {
+                            "PARTIAL_CANCELED".into()
+                        } else {
+                            "CANCELED".into()
+                        };
                         (
                             StatusCode::OK,
                             Json(json!({
@@ -2194,4 +2202,163 @@ async fn toss_gateway_checkout_confirm_cancel_5xx_retry_and_webhook(pool: PgPool
     assert_eq!(wh2.status, 200);
     assert!(wh2.body.contains("duplicate"));
     assert_eq!(mock_state.lock().unwrap().fetch_calls, fetches_before);
+}
+
+#[sqlx::test(migrator = "verify::MIGRATOR")]
+async fn tiered_refund_cancels_full_on_zero_completed_and_4000_on_single_partner_completed(
+    pool: PgPool,
+) {
+    use verify::payments::toss::{TossGateway, TossSettings};
+
+    let enclave = Arc::new(InProcessEnclave::new());
+    let store = make_store(pool.clone(), Some(enclave.clone()));
+    let (mock_base, mock_state) = spawn_mock_toss().await;
+    let settings = TossSettings::parse(
+        "test_gsk_docs_OaPz8L5KdmQXkzRz3y47BMw6",
+        "test_gck_docs_Ovk5rk1EwkEbP0W43n07xlzm",
+        Some(&mock_base),
+    )
+    .unwrap();
+    let toss = TossGateway::new(&settings);
+
+    // Case A: 0-person completed expiry (CREATED -> EXPIRED) refunds 100% (9,900원).
+    let room_zero = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    mock_state.lock().unwrap().payments.insert(
+        "pk-zero".into(),
+        (room_zero.room_id.0.to_string(), PRICE, "DONE".into()),
+    );
+    confirm_payment(
+        &pool,
+        &toss,
+        PRICE,
+        ConfirmInput {
+            room_id: room_zero.room_id,
+            payment_key: "pk-zero".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '8 days' WHERE id = $1")
+        .bind(room_zero.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    // Case B: 1-person completed expiry (WAITING_FOR_PARTNER -> EXPIRED) retains 5,900원 and refunds 4,000원,
+    // while any duplicate payment on the same room still refunds 100% (9,900원).
+    let room_one = store
+        .create(&VerificationLevel::verified_all_checks())
+        .await
+        .unwrap();
+    mock_state.lock().unwrap().payments.insert(
+        "pk-one".into(),
+        (room_one.room_id.0.to_string(), PRICE, "DONE".into()),
+    );
+    mock_state.lock().unwrap().payments.insert(
+        "pk-one-dup".into(),
+        (room_one.room_id.0.to_string(), PRICE, "DONE".into()),
+    );
+    confirm_payment(
+        &pool,
+        &toss,
+        PRICE,
+        ConfirmInput {
+            room_id: room_one.room_id,
+            payment_key: "pk-one".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap();
+
+    let tok_a = enclave
+        .mint_token(room_one.room_id, Partner::A, "steady")
+        .await;
+    let sub_a = store
+        .submit(
+            room_one.room_id,
+            Partner::A,
+            &room_one.token_a,
+            &room_one.key,
+            &Submission::verified(tok_a),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sub_a.to, RoomStatus::WaitingForPartner);
+
+    // Duplicate payment arriving while WAITING_FOR_PARTNER must refund full 9,900원 immediately.
+    let dup_err = confirm_payment(
+        &pool,
+        &toss,
+        PRICE,
+        ConfirmInput {
+            room_id: room_one.room_id,
+            payment_key: "pk-one-dup".into(),
+            amount_won: PRICE,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        dup_err,
+        ConfirmError::DuplicateRefunded {
+            status: PaymentStatus::Refunded,
+            ..
+        }
+    ));
+
+    // Expire room_one after Partner A verified but Partner B never joined -> partial refund 4,000원!
+    sqlx::query("UPDATE rooms SET paid_at = paid_at - interval '8 days' WHERE id = $1")
+        .bind(room_one.room_id.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.expire_due(OffsetDateTime::now_utc()).await.unwrap(),
+        1
+    );
+
+    let sweep = sweep_due(
+        &pool,
+        &toss,
+        &RefundPolicy::with_backoff(Duration::ZERO),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((sweep.refunded, sweep.failed), (2, 0));
+
+    {
+        let st = mock_state.lock().unwrap();
+        // Order of cancels:
+        // 1. pk-one-dup immediate duplicate refund -> 9,900
+        // 2. pk-zero (0-person expiry) -> 9,900 (CANCELED)
+        // 3. pk-one (1-person expiry) -> 4,000 (PARTIAL_CANCELED)
+        assert_eq!(st.cancel_amounts, vec![9_900, 9_900, 4_000]);
+        assert_eq!(st.payments["pk-zero"].2, "CANCELED");
+        assert_eq!(st.payments["pk-one"].2, "PARTIAL_CANCELED");
+    }
+
+    // Verify payments table accurately records refunded_amount_won (9,900 vs 4,000) for accounting.
+    let all_rows = list_payments(&pool, false).await.unwrap();
+    let zero_row = all_rows
+        .iter()
+        .find(|r| r.room_id == room_zero.room_id)
+        .unwrap();
+    assert_eq!(zero_row.refunded_amount_won, Some(9_900));
+    let mut one_refunded: Vec<Option<i64>> = all_rows
+        .iter()
+        .filter(|r| r.room_id == room_one.room_id)
+        .map(|r| r.refunded_amount_won)
+        .collect();
+    one_refunded.sort();
+    assert_eq!(one_refunded, vec![Some(4_000), Some(9_900)]);
 }

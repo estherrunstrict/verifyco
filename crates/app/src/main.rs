@@ -48,6 +48,8 @@ enum Command {
     Refunds(verify::cli::refunds::RefundsArgs),
     /// Drive, verify tokens against, and benchmark the enclave stand-in.
     Enclave(verify::cli::enclave::EnclaveArgs),
+    /// Run a local stdio Model Context Protocol (MCP) bridge to FairProve's MCP server.
+    Mcp(verify::cli::mcp::McpArgs),
     /// Time a code path.
     Bench {
         #[command(subcommand)]
@@ -70,6 +72,7 @@ async fn main() -> ExitCode {
                 }
             };
         }
+        Command::Mcp(args) => return verify::cli::mcp::run(args).await,
         Command::Bench { ref target } if !target.needs_database() => {
             return verify::cli::bench::run(target);
         }
@@ -99,7 +102,11 @@ async fn main() -> ExitCode {
         Command::Bench {
             target: BenchTarget::Pay { webhooks },
         } => verify::cli::refunds::bench_pay(&config, webhooks).await,
-        Command::Engine(_) | Command::Table(_) | Command::Enclave(_) | Command::Bench { .. } => {
+        Command::Engine(_)
+        | Command::Table(_)
+        | Command::Enclave(_)
+        | Command::Mcp(_)
+        | Command::Bench { .. } => {
             unreachable!("handled before the config loads")
         }
     };
@@ -114,11 +121,19 @@ async fn main() -> ExitCode {
 
 fn pool(config: &Config) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
-        .max_connections(32)
-        .min_connections(2)
+        .max_connections(config.db_max_connections)
+        .min_connections(1)
         .acquire_timeout(Duration::from_secs(5))
         .idle_timeout(Duration::from_secs(300))
         .max_lifetime(Duration::from_secs(1800))
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                sqlx::query("SET statement_timeout = '10s'")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
         .connect_lazy(&config.database_url)
 }
 
@@ -168,7 +183,7 @@ async fn serve(config: &Config, host: IpAddr, port: u16) -> Result<(), Box<dyn s
         shutdown_rx,
     ));
     let pool_for_close = pool.clone();
-    let app = verify::http::app_with_options(
+    let app = verify::http::app_with_config(
         pool,
         table,
         verify::http::AppServices {
@@ -184,6 +199,8 @@ async fn serve(config: &Config, host: IpAddr, port: u16) -> Result<(), Box<dyn s
             result_retention_days: config.result_retention_days,
             rate_limiter: None,
         },
+        config.kakao.clone(),
+        config.service_hours,
     );
     let addr = SocketAddr::from((host, port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -264,6 +281,14 @@ async fn sweep(
             Ok(0) => {}
             Ok(swept) => tracing::info!(swept, "swept expired room results"),
             Err(err) => tracing::error!(error = %err, "sweeping room results failed"),
+        }
+        let webhook_cutoff = now - time::Duration::days(90);
+        if let Err(err) = sqlx::query("DELETE FROM payment_webhooks WHERE received_at < $1")
+            .bind(webhook_cutoff)
+            .execute(store.pool())
+            .await
+        {
+            tracing::error!(error = %err, "pruning old payment webhooks failed");
         }
         if *shutdown.borrow() {
             break;

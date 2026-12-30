@@ -125,6 +125,8 @@ impl InProcessEnclave {
                 day: 17,
             },
             phone: "01012345678".into(),
+            rrn_back: String::new(),
+            include_wetax: false,
             carrier: Carrier::Kt,
         });
         let pending = self

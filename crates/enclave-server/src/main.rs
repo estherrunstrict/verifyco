@@ -15,8 +15,9 @@ use enclave::{
     SessionStore,
 };
 
-use crate::api::{EnclaveState, WebSessions};
+use crate::api::{EnclaveRateLimiter, EnclaveState, WebSessions};
 use crate::local::KeySource;
+use zeroize::Zeroizing;
 
 enum ProviderKind {
     Fake,
@@ -256,12 +257,35 @@ fn main() -> ExitCode {
         ProviderKind::CodefSandbox | ProviderKind::Codef => {
             let forced_env =
                 matches!(args.provider, ProviderKind::CodefSandbox).then_some(CodefEnv::Sandbox);
+            let checks_require_full_docs =
+                std::env::var("VERIFIED_CHECKS").ok().is_some_and(|raw| {
+                    raw.split(',').any(|part| {
+                        let item = part.trim();
+                        item.eq_ignore_ascii_case("local_tax")
+                            || item.eq_ignore_ascii_case("health_insurance")
+                    })
+                });
+            let one_shot = matches!(args.provider, ProviderKind::Codef)
+                && std::env::var("CODEF_FULL_DOCS").as_deref() != Ok("1")
+                && !checks_require_full_docs;
+            let advisory_national_tax = one_shot
+                && std::env::var("CODEF_ADVISORY_NATIONAL_TAX").as_deref() == Ok("1")
+                && std::env::var("CODEF_SKIP_TAX_CERT").as_deref() != Ok("1");
+            let skip_tax_cert = one_shot
+                && !advisory_national_tax
+                && (std::env::var("CODEF_SKIP_TAX_CERT").as_deref() == Ok("1")
+                    || std::env::var("VERIFIED_CHECKS")
+                        .ok()
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("none")));
             let cfg = match CodefConfig::from_env(
                 |name| std::env::var(name).ok(),
                 forced_env,
                 args.is_prod,
             ) {
-                Ok(cfg) => cfg,
+                Ok(cfg) => cfg
+                    .with_one_shot_hometax(one_shot)
+                    .with_skip_tax_cert(skip_tax_cert)
+                    .with_advisory_national_tax(advisory_national_tax),
                 Err(code) => {
                     eprintln!("verify-enclave: {code}");
                     return ExitCode::from(2);
@@ -288,6 +312,15 @@ fn main() -> ExitCode {
         Arc::clone(&table),
         SessionStore::DEFAULT_LIMITS,
     ));
+    let internal_token = std::env::var("ENCLAVE_INTERNAL_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+        .map(Zeroizing::new);
+    let enclave_origin = std::env::var("ENCLAVE_ORIGIN")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|v| api::normalize_origin(&v));
     let state = Arc::new(EnclaveState {
         keys,
         table,
@@ -295,7 +328,11 @@ fn main() -> ExitCode {
         web_sessions: Arc::new(WebSessions::new()),
         report_ttl_secs: args.report_ttl_secs,
         dev_fake: loaded.dev_fake,
+        codef: codef_provider.clone(),
         app_origin: args.app_origin,
+        enclave_origin,
+        internal_token,
+        rate_limiter: Arc::new(EnclaveRateLimiter::new()),
     });
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()

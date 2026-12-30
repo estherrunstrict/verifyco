@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use enclave::{BoxFuture, Disclosures};
-use engine::{PercentileTable, private_result, shared_report};
+use engine::{PercentileTable, private_result, shared_report_with_plan};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -78,7 +78,7 @@ fn input(partner: &str) -> PartnerInput {
 }
 
 fn expected_shared(a: &PartnerInput, b: &PartnerInput, table: &PercentileTable) -> Value {
-    serde_json::to_value(shared_report(a.engine(), b.engine(), table).unwrap()).unwrap()
+    serde_json::to_value(shared_report_with_plan(a.engine(), b.engine(), table).unwrap()).unwrap()
 }
 
 fn level() -> VerificationLevel {
@@ -170,7 +170,10 @@ async fn second_submit_stores_results_and_deletes_the_ciphertext(pool: PgPool) {
         &std::fs::read(repo_path("fixtures/engine/couple-a.expected.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(shared, expected["shared"]);
+    let mut shared_core = shared.clone();
+    assert!(shared_core["plan"]["combined_asset_band"].is_object());
+    shared_core.as_object_mut().unwrap().remove("plan");
+    assert_eq!(shared_core, expected["shared"]);
     assert_eq!(private_a, expected["a"]["private"]);
     assert_eq!(private_b, expected["b"]["private"]);
     assert_eq!(

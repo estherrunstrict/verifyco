@@ -1226,7 +1226,7 @@ async fn verified_signup_routes_consent_cap_and_unknown_field_rejection(pool: Pg
             .body
             .contains("AI 비서는 인증을 대신할 수 없어요. 직접 눌러 주세요.")
     );
-    assert!(consent.body.contains("총 2번 승인해요"));
+    assert!(consent.body.contains("최대 2번 승인해요"));
     for forbidden in ["검증", "자산 확인", "탈락", "연체", "카드론", "현금서비스"]
     {
         assert!(
@@ -1378,7 +1378,7 @@ async fn consent_renders_dynamic_checks_and_approval_count(pool: PgPool) {
     assert_eq!(consent.status, 200);
     assert!(consent.body.contains("국세·건강보험료 체납 여부"));
     assert!(!consent.body.contains("지방세"));
-    assert!(consent.body.contains("총 1번 승인해요"));
+    assert!(consent.body.contains("최대 1번 승인해요"));
 }
 
 #[sqlx::test(migrator = "verify::MIGRATOR")]

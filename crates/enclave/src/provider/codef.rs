@@ -635,13 +635,11 @@ impl CodefProvider {
                 () = notify.notified() => {}
                 () = self.confirm_notify.notified() => {}
             }
-        } else if self.config.one_shot_hometax
-            && self.config.poll_interval >= DEFAULT_CODEF_POLL_INTERVAL
-        {
+        } else if self.config.poll_interval >= DEFAULT_CODEF_POLL_INTERVAL {
             // Hometax allows only 2 unapproved `simpleAuth="1"` retries before permanently
-            // terminating the transaction with `CF-12872`. Never auto-poll every 15s/25s before
-            // the user finishes biometric/PIN signing in KakaoTalk/Toss/PASS; wait for the user's
-            // explicit confirmation button (with a single late safety check before 2-way expiry).
+            // terminating the transaction with `CF-12872`. Never auto-poll every 1.5s before
+            // the user finishes biometric/PIN signing in KakaoTalk/Naver/PASS; wait for the user's
+            // explicit confirmation signal (with a single late safety check before 2-way expiry).
             tokio::select! {
                 () = notify.notified() => {}
                 () = self.confirm_notify.notified() => {}

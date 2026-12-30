@@ -16,7 +16,7 @@
 </div>
 <div class="flow-head">
 <div class="glass-chips-row nowrap-row">
-<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> 총 {{ approvals_per_person }}번 승인해요</span>
+<span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-phone.png" alt="" width="20" height="20"> 최대 {{ approvals_per_person }}번 승인해요</span>
 <span class="glass-chip"><img class="fp-emo fp-emo-xs" src="/static/icon-wipe.png" alt="" width="20" height="20"> 남은 {{ remaining_attempts }}회</span>
 </div>
 <h1 class="flow-title"><img class="fp-emo fp-emo-lg" src="/static/icon-doc.png" alt="" width="36" height="36"> <span>불러올 공적자료 확인</span></h1>
@@ -28,6 +28,7 @@
 <label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-doc.png" alt="" width="20" height="20"> 소득금액증명 (최근 3년)</span></label>
 <label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-card.png" alt="" width="20" height="20"> 연말정산 카드·현금영수증 합계 (최근 3년)</span></label>
 <label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> 건강보험료 납부내역 (최근 3년)</span></label>
+<label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-home.png" alt="" width="20" height="20"> 보유 주택 공시가격 (위택스 · 무주택 시 생략 가능)</span></label>
 {% if let Some(item) = arrears_item %}
 <label class="consent-item consent-item-sm"><input type="checkbox" data-consent-item checked><span class="one-line"><img class="fp-emo fp-emo-xs" src="/static/icon-shield.png" alt="" width="20" height="20"> {{ item }}</span></label>
 {% endif %}

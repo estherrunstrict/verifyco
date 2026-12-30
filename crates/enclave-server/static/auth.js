@@ -252,9 +252,10 @@
     );
     if (!rrnOk) ok = false;
 
-    // Optional WeTax housing lookup: renters skip the extra push; homeowners toggle it ON.
+    // Default ON so users paying the same 9,900원 never accidentally omit WeTax housing lookup.
+    // Renters may explicitly toggle it OFF to shorten approvals from 3 -> 2.
     const wetaxInput = form.elements.include_wetax;
-    const includeWetax = Boolean(wetaxInput && wetaxInput.checked);
+    const includeWetax = wetaxInput ? Boolean(wetaxInput.checked) : true;
 
     const method = one('input[name="method"]:checked', form);
     setError(form, "method", method ? "" : "인증 수단을 골라 주세요");
@@ -3535,12 +3536,30 @@
       preloadApproveIcons();
       const idForm = one('[data-form="identity"]');
       if (idForm && idForm.elements.include_wetax) {
+        const wetaxInput = idForm.elements.include_wetax;
+        const wetaxSub = one("[data-wetax-sub]", idForm);
+        const syncWetaxHint = () => {
+          if (!wetaxSub) return;
+          wetaxSub.textContent = wetaxInput.checked
+            ? "같은 9,900원 요금에 포함 · 무주택자라면 꺼서 인증 1회(최대 3회→2회)를 줄일 수 있어요"
+            : "무주택으로 선택됨 (위택스 생략 · 2회 인증) · 본인 명의 주택이 있다면 꼭 켜 주세요";
+        };
         try {
           const savedWetax = sessionStorage.getItem("verify:include_wetax");
-          if (savedWetax === "1") idForm.elements.include_wetax.checked = true;
+          if (savedWetax === "0") wetaxInput.checked = false;
+          else wetaxInput.checked = true;
         } catch {
-          // Restricted WebView storage.
+          wetaxInput.checked = true;
         }
+        syncWetaxHint();
+        wetaxInput.addEventListener("change", () => {
+          syncWetaxHint();
+          try {
+            sessionStorage.setItem("verify:include_wetax", wetaxInput.checked ? "1" : "0");
+          } catch {
+            // Restricted WebView storage.
+          }
+        });
       }
       updateIdentityReadiness(idForm);
     } else if (page() === "approve") {
